@@ -11,6 +11,7 @@ import {
   type ChatMessage,
   type ToolEvent,
 } from '../agent';
+import type { HookDispatcher, HookOrigin, ObserverEvent } from '../hooks';
 
 type Part = Parameters<typeof simulateReadableStream>[0]['chunks'][number];
 
@@ -107,7 +108,7 @@ describe('runAgent', () => {
       ],
     });
 
-    expect(execute).toHaveBeenCalledWith({ id: 'r1', enabled: false });
+    expect(execute).toHaveBeenCalledWith({ id: 'r1', enabled: false }, { callId: 'c1', origin: { source: 'chat' } });
     expect(result).toEqual({ status: 'done', reply: 'Desativei a rotina do carro.' });
     expect(model.doStreamCalls[0].tools?.map((t) => t.name)).toEqual(['routines__set_enabled']);
     expect(JSON.stringify(model.doStreamCalls[1].prompt)).toContain('Rotina \\"Spotify no carro\\" desativada.');
@@ -362,5 +363,69 @@ describe('CHAT_INSTRUCTIONS', () => {
     expect(CHAT_INSTRUCTIONS).not.toContain('reconhecimento de voz');
     expect(INSTRUCTIONS).toContain('reconhecimento de voz');
     expect(CHAT_INSTRUCTIONS).toContain('português do Brasil');
+  });
+});
+
+/** A dispatcher that records what the agent sends it. */
+function recordingHooks(addInstructions = '') {
+  const emitted: ObserverEvent[] = [];
+  const hooks: HookDispatcher = {
+    turnStart: jest.fn(async (e) => (addInstructions ? `${e.instructions}\n\n${addInstructions}` : e.instructions)),
+    toolBefore: jest.fn(async (e) => ({ input: e.input })),
+    emit: (o) => void emitted.push(o),
+    flush: async () => {},
+  };
+  return { hooks, emitted };
+}
+
+describe('hooks', () => {
+  const origin: HookOrigin = { source: 'routine', routineRunId: 7 };
+
+  it('sends the instructions turn.start returns and reports the turn and its steps with the origin', async () => {
+    const { hooks, emitted } = recordingHooks('Responda como pirata.');
+    const model = textModel(['Arr, anotado.']);
+    await runAgent({ messages: ask('anota pão'), settings, createModel: () => model, instructions: 'Base.', hooks, origin });
+
+    expect(hooks.turnStart).toHaveBeenCalledWith({ origin, model: 'autor/modelo', instructions: 'Base.', messages: ask('anota pão'), tools: [] });
+    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: 'Base.\n\nResponda como pirata.' });
+    expect(emitted.map((o) => o.name)).toEqual(['step.end', 'turn.end']);
+    expect(emitted[1].event).toEqual(expect.objectContaining({ origin, status: 'done', reply: 'Arr, anotado.', model: 'autor/modelo' }));
+  });
+
+  it('reports a failed turn to turn.end', async () => {
+    const { hooks, emitted } = recordingHooks();
+    await runAgent({ messages: ask('oi'), settings, createModel: () => failingModel(new Error('x')), hooks, origin });
+    expect(emitted.at(-1)).toEqual({ name: 'turn.end', event: expect.objectContaining({ status: 'failed', reply: MESSAGES.failed }) });
+  });
+
+  it('gives each tool call its id and the turn origin, for the tool hooks', async () => {
+    const execute = jest.fn(async () => ({ ok: true, reply: 'Anotado.' }));
+    await runAgent({
+      messages: ask('registra 38 reais de padaria'),
+      settings,
+      createModel: () => toolThenTextModel('Anotado.'),
+      tools: [addTool(execute)],
+      origin,
+    });
+    expect(execute).toHaveBeenCalledWith({ amount: 38, description: 'Padaria' }, { callId: 'c1', origin });
+  });
+
+  it('stops waiting for a turn.start handler when the turn is cancelled, and never calls the model', async () => {
+    const { hooks, emitted } = recordingHooks();
+    hooks.turnStart = jest.fn(() => new Promise<string>(() => {})); // a handler that never ends
+    const controller = new AbortController();
+    const model = textModel(['nunca']);
+    const pending = runAgent({ messages: ask('oi'), settings, createModel: () => model, hooks, signal: controller.signal });
+    controller.abort();
+    expect(await pending).toEqual({ status: 'cancelled', reply: '' });
+    expect(model.doStreamCalls).toHaveLength(0);
+    expect(emitted.at(-1)).toEqual({ name: 'turn.end', event: expect.objectContaining({ status: 'cancelled' }) });
+  });
+
+  it('fires no hook without a key or a model: nothing leaves the device', async () => {
+    const { hooks, emitted } = recordingHooks();
+    await runAgent({ messages: ask('oi'), settings: { apiKey: null, model: 'a/b' }, createModel: () => textModel(['x']), hooks });
+    expect(hooks.turnStart).not.toHaveBeenCalled();
+    expect(emitted).toEqual([]);
   });
 });

@@ -64,6 +64,11 @@ describe('registry', () => {
     expect(() => validatePlugins([{ ...todo, skills: [{ ...skill, when: ' ' }] }])).toThrow('needs a name');
   });
 
+  it('accepts only known hook names', () => {
+    expect(() => validatePlugins([{ ...todo, hooks: { 'tool.before': () => undefined } }])).not.toThrow();
+    expect(() => validatePlugins([{ ...todo, hooks: { 'tool.antes': () => undefined } as never }])).toThrow('unknown hook "tool.antes"');
+  });
+
   it('labels the core skill tools', () => {
     expect(toolLabel([], 'skills.load')).toBe('Skills · Ler skill');
   });

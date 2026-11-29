@@ -1,6 +1,18 @@
 import type { AgentRoutineRun, PendingCommand, PendingRoutineRun, RoutineToolRun } from '../../../modules/edji-assistant';
 import { MESSAGES, ROUTINE_INSTRUCTIONS, runAgent } from '@/agent/agent';
-import { agentInstructions, agentTools, messagesFor, processPendingCommands, processPendingRoutineRuns, routineReport, voiceChip, WAITING_POLL_MS } from '../runtime';
+import type { ToolBeforeEvent } from '@/agent/hooks';
+import { createDispatcher } from '../hooks';
+import {
+  agentInstructions,
+  agentTools,
+  messagesFor,
+  processPendingCommands,
+  processPendingRoutineRuns,
+  routineReport,
+  runRoutineTool,
+  voiceChip,
+  WAITING_POLL_MS,
+} from '../runtime';
 
 const mockDb: Record<string, jest.Mock> = {
   execAsync: jest.fn(),
@@ -86,6 +98,18 @@ describe('processPendingCommands', () => {
   });
 });
 
+describe('voice origin', () => {
+  it('marks an unsaved voice turn as voice, with its session', async () => {
+    mockNative.pendingCommands.mockResolvedValueOnce([{ ...command(1, 'oi'), sessionId: 's1' }]).mockResolvedValueOnce([]);
+    // Saving voice conversations is off; other reads (migrations) see nothing.
+    mockDb.getFirstAsync.mockImplementation(async (sql: string) => (sql.includes('FROM app_settings') ? { value: '0' } : null));
+    mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Oi.' });
+    await processPendingCommands();
+    expect(mockedRunAgent.mock.calls[0][0].origin).toEqual({ source: 'voice', voiceSessionId: 's1' });
+    mockDb.getFirstAsync.mockReset();
+  });
+});
+
 describe('messagesFor', () => {
   it('puts the new transcript after the session history', () => {
     const history = [
@@ -163,6 +187,24 @@ describe('processPendingRoutineRuns', () => {
     // Only routine actions: never routines tools, never finance.delete.
     expect(input.tools?.map((t) => t.name)).toEqual(['finance.add']);
     expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(7, 'done', 'Agente respondeu', 'Gasto de R$ 45,90 registrado.');
+  });
+
+  it('tells the agent the turn comes from the routine firing, for the hooks', async () => {
+    mockNative.pendingRoutineRuns.mockResolvedValueOnce([run(7)]);
+    mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Registrado.' });
+    await processPendingRoutineRuns();
+    expect(mockedRunAgent.mock.calls[0][0].origin).toEqual({ source: 'routine', routineRunId: 7 });
+  });
+
+  it('runs a run_tool firing through the tool hooks, which may veto it', async () => {
+    const seen: ToolBeforeEvent[] = [];
+    const hooks = createDispatcher(
+      [{ pluginId: 'guard', ctx: {} as never, hooks: { 'tool.before': (e) => (seen.push(e), { veto: 'Bloqueado pelo guarda.' }) } }],
+      jest.fn(),
+    );
+    const report = await runRoutineTool({ id: 8, tool: 'finance.add', args: { amount: 45.9, direction: 'out', description: 'PADARIA X' } }, hooks);
+    expect(report).toEqual({ outcome: 'failed', detail: 'Bloqueado pelo guarda.', notifyText: null });
+    expect(seen[0]).toEqual(expect.objectContaining({ callId: 'routine-8', origin: { source: 'routine', routineRunId: 8 }, name: 'finance.add' }));
   });
 
   it('does nothing when the queue is empty', async () => {

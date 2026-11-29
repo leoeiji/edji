@@ -1,6 +1,7 @@
 import { APICallError, isStepCount, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import type { ParameterSchema, ToolResult } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
+import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
 import { failedStepMetrics, stepMetrics, type StepMetrics } from './metrics';
 import type { ModelSettings } from './settings';
 
@@ -49,7 +50,8 @@ export type AgentTool = {
   name: string;
   description: string;
   parameters: ParameterSchema;
-  execute(params: Record<string, unknown>): Promise<ToolResult>;
+  /** [call] carries the model's tool call id and the turn's origin, for the plugins' tool hooks (ADR 0011). */
+  execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult>;
 };
 
 /**
@@ -78,6 +80,10 @@ export type AgentInput = {
   instructions?: string;
   /** Called with the metrics of each model step as it ends, failed steps included (ADR 0008). */
   onStep?(metrics: StepMetrics): void;
+  /** Plugin hooks (ADR 0011): `turn.start`, `turn.end` and `step.end` here; tool hooks wrap the tools themselves. */
+  hooks?: HookDispatcher;
+  /** Where this turn came from, for the hooks. Defaults to the chat. */
+  origin?: HookOrigin;
 };
 
 /** System instructions, in the brandbook tone: short, direct Portuguese for a small screen. */
@@ -130,22 +136,42 @@ export const MESSAGES = {
  * call the plugins' tools (up to [MAX_STEPS] steps) and streams the text
  * back. Never throws; every failure becomes a short reply the session can show.
  */
-export async function runAgent({
-  messages,
-  settings,
-  onText,
-  onActivity,
-  onToolEvent,
-  signal,
-  createModel,
-  tools,
-  instructions,
-  onStep,
-}: AgentInput): Promise<AgentResult> {
-  // Checked before anything leaves the device: no key, no network call.
+export async function runAgent(input: AgentInput): Promise<AgentResult> {
+  const { settings, messages, tools, signal, hooks = NO_HOOKS, origin = { source: 'chat' } } = input;
+  // Checked before anything leaves the device: no key, no network call, no hook event.
   if (!settings.apiKey) return { status: 'setup', reply: MESSAGES.noKey };
   if (!settings.model) return { status: 'setup', reply: MESSAGES.noModel };
 
+  const startedAt = Date.now();
+  const instructions = await unlessAborted(
+    hooks.turnStart({
+      origin,
+      model: settings.model,
+      instructions: input.instructions ?? INSTRUCTIONS,
+      messages,
+      tools: (tools ?? []).map((t) => t.name),
+      ...(signal ? { signal } : {}),
+    }),
+    signal,
+  );
+  const result: AgentResult =
+    instructions === null
+      ? { status: 'cancelled', reply: '' }
+      : await streamTurn({ ...input, hooks, origin }, settings.apiKey, settings.model, instructions);
+  hooks.emit({
+    name: 'turn.end',
+    event: { origin, model: settings.model, status: result.status, reply: result.reply, durationMs: Date.now() - startedAt },
+  });
+  return result;
+}
+
+/** The model call itself, once the key, the model and the final instructions are known. */
+async function streamTurn(
+  { messages, onText, onActivity, onToolEvent, signal, createModel, tools, onStep, hooks, origin }: AgentInput & { hooks: HookDispatcher; origin: HookOrigin },
+  apiKey: string,
+  model: string,
+  system: string,
+): Promise<AgentResult> {
   let text = '';
   let streamError: unknown = null;
   // Per call: when it started and whether the handler succeeded (the model only sees the reply).
@@ -153,14 +179,14 @@ export async function runAgent({
   const outcomes = new Map<string, boolean>();
   try {
     const result = streamText({
-      model: createModel(settings.apiKey, settings.model),
-      instructions: instructions ?? INSTRUCTIONS,
+      model: createModel(apiKey, model),
+      instructions: system,
       messages: toModelMessages(messages, { withTools: Boolean(tools?.length) }),
-      ...(tools?.length ? { tools: toToolSet(tools, outcomes), stopWhen: isStepCount(MAX_STEPS) } : {}),
+      ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin), stopWhen: isStepCount(MAX_STEPS) } : {}),
       abortSignal: signal,
       maxRetries: 1,
       onError: () => {}, // errors are read from fullStream below; the default logs to console.error
-      ...stepCallbacks(onStep),
+      ...stepCallbacks(withStepHook(onStep, hooks, origin)),
     });
     for await (const part of result.fullStream) {
       if (part.type === 'text-delta') {
@@ -197,6 +223,19 @@ export async function runAgent({
   if (streamError) return describeError(streamError);
   const reply = text.trim();
   return reply ? { status: 'done', reply } : { status: 'failed', reply: MESSAGES.empty };
+}
+
+/** [onStep] plus the `step.end` hook event; `undefined` when neither listens. */
+export function withStepHook(
+  onStep: ((metrics: StepMetrics) => void) | undefined,
+  hooks: HookDispatcher,
+  origin: HookOrigin,
+): ((metrics: StepMetrics) => void) | undefined {
+  if (hooks === NO_HOOKS) return onStep;
+  return (metrics) => {
+    onStep?.(metrics);
+    hooks.emit({ name: 'step.end', event: { origin, metrics } });
+  };
 }
 
 /**
@@ -302,16 +341,16 @@ function userContent(text: string, attachments: ModelAttachment[]): Extract<Mode
  * it can relay. Whether the handler succeeded goes to [outcomes], by call id,
  * so the chat can mark the card as failed.
  */
-function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>): ToolSet {
+function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>, origin: HookOrigin): ToolSet {
   return Object.fromEntries(
     tools.map((t) => [
       modelToolName(t.name),
       tool({
         description: t.description,
         inputSchema: jsonSchema<Record<string, unknown>>(t.parameters as never),
-        execute: async (params: Record<string, unknown>, { toolCallId }: { toolCallId: string }) => {
+        execute: async (params: Record<string, unknown>, { toolCallId, abortSignal }: { toolCallId: string; abortSignal?: AbortSignal }) => {
           try {
-            const result = await t.execute(params);
+            const result = await t.execute(params, { callId: toolCallId, origin, ...(abortSignal ? { signal: abortSignal } : {}) });
             outcomes.set(toolCallId, result.ok);
             return result.reply;
           } catch {

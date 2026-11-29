@@ -1,3 +1,4 @@
+import { HOOK_NAMES } from '@/agent/hooks';
 import type { Plugin, Tool } from './plugin';
 import { RESERVED_PLUGIN_IDS, skillToolLabel } from './skills/types';
 
@@ -63,6 +64,9 @@ export function validatePlugins(plugins: Plugin[]): void {
       if (!s.name.trim() || !s.when.trim() || !s.instructions.trim()) {
         throw new Error(`Skill "${p.id}.${s.id}" needs a name, a "when" and instructions`);
       }
+    }
+    for (const name of Object.keys(p.hooks ?? {})) {
+      if (!(HOOK_NAMES as string[]).includes(name)) throw new Error(`Plugin "${p.id}": unknown hook "${name}"`);
     }
     const versions = (p.migrations ?? []).map((m) => m.version);
     versions.forEach((v, i) => {

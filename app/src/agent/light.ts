@@ -1,5 +1,6 @@
 import { generateText, type LanguageModel } from 'ai';
-import { stepCallbacks } from './agent';
+import { stepCallbacks, withStepHook, type AgentStatus } from './agent';
+import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin } from './hooks';
 import type { StepMetrics } from './metrics';
 import type { ModelSettings } from './settings';
 
@@ -10,6 +11,10 @@ export type LightDeps = {
   signal?: AbortSignal;
   /** Metrics of the call, as [runAgent]'s `onStep` (ADR 0008). */
   onStep?(metrics: StepMetrics): void;
+  /** Plugin hooks (ADR 0011): `turn.start`, `step.end` and `turn.end`, as in [runAgent]. */
+  hooks?: HookDispatcher;
+  /** Defaults to `title`, the only light task so far. */
+  origin?: HookOrigin;
 };
 
 /**
@@ -20,19 +25,35 @@ export type LightDeps = {
 export async function runLight(deps: LightDeps, instructions: string, prompt: string): Promise<string | null> {
   const { apiKey, lightModel } = deps.settings;
   if (!apiKey || !lightModel) return null;
+  const { hooks = NO_HOOKS, origin = { source: 'title' } } = deps;
+  const startedAt = Date.now();
+  const { signal } = deps;
+  const system = await unlessAborted(
+    hooks.turnStart({ origin, model: lightModel, instructions, messages: [{ role: 'user', content: prompt }], tools: [], ...(signal ? { signal } : {}) }),
+    signal,
+  );
+  let reply: string | null = null;
+  let status: AgentStatus = 'failed';
+  if (system === null) {
+    hooks.emit({ name: 'turn.end', event: { origin, model: lightModel, status: 'cancelled', reply: '', durationMs: Date.now() - startedAt } });
+    return null;
+  }
   try {
     const { text } = await generateText({
       model: deps.createModel(apiKey, lightModel),
-      instructions,
+      instructions: system,
       prompt,
       maxRetries: 1,
       abortSignal: deps.signal,
-      ...stepCallbacks(deps.onStep),
+      ...stepCallbacks(withStepHook(deps.onStep, hooks, origin)),
     });
-    return text.trim() || null;
+    reply = text.trim() || null;
+    if (reply) status = 'done';
   } catch {
-    return null;
+    if (deps.signal?.aborted) status = 'cancelled';
   }
+  hooks.emit({ name: 'turn.end', event: { origin, model: lightModel, status, reply: reply ?? '', durationMs: Date.now() - startedAt } });
+  return reply;
 }
 
 /** Longest title, in words. Fits one line of the side panel. */
