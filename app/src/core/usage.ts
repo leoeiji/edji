@@ -11,9 +11,10 @@ export const USAGE_TOPIC = '_usage';
 
 /**
  * Where a model call came from: the text chat, a voice session, an
- * `ask_agent` routine, or the light model naming a conversation.
+ * `ask_agent` routine, or the light model naming a conversation or reading
+ * a finished turn for the memory (ADR 0012).
  */
-export type UsageSource = 'chat' | 'voice' | 'routine' | 'title';
+export type UsageSource = 'chat' | 'voice' | 'routine' | 'title' | 'memory';
 
 /**
  * One row per model step (ADR 0008), on the phone only. No foreign keys to

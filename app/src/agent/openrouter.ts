@@ -1,5 +1,5 @@
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import type { LanguageModel } from 'ai';
+import type { EmbeddingModel, LanguageModel } from 'ai';
 import { fetch as expoFetch } from 'expo/fetch';
 
 /**
@@ -17,6 +17,20 @@ export function openRouterModel(apiKey: string, model: string): LanguageModel {
     fetch: expoFetch as unknown as typeof globalThis.fetch,
   });
   return provider.chat(model, { usage: { include: true } });
+}
+
+/**
+ * OpenRouter embedding model (ADR 0012), same fetch and headers as the chat
+ * model. [dimensions] asks for shorter vectors where the model supports it;
+ * callers store the length that actually came back.
+ */
+export function openRouterEmbeddingModel(apiKey: string, model: string, dimensions?: number): EmbeddingModel {
+  const provider = createOpenRouter({
+    apiKey,
+    compatibility: 'strict',
+    fetch: expoFetch as unknown as typeof globalThis.fetch,
+  });
+  return provider.textEmbeddingModel(model, dimensions ? { extraBody: { dimensions } } : {});
 }
 
 let modelList: Promise<unknown> | null = null;

@@ -46,6 +46,7 @@ export const SOURCE_LABEL: Record<UsageSource, string> = {
   voice: 'Voz',
   routine: 'Rotinas · perguntar ao agente',
   title: 'Títulos · modelo leve',
+  memory: 'Memória · modelo leve',
 };
 
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];

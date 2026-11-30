@@ -12,8 +12,8 @@ describe('plugin skills', () => {
     expect(() => validatePlugins(PLUGINS)).not.toThrow();
   });
 
-  it('ship the routine and finance how-tos', () => {
-    expect(skills.map((s) => s.id)).toEqual(['routines.create_routine', 'routines.fix_failure', 'finance.categorize']);
+  it('ship the routine, finance and memory how-tos', () => {
+    expect(skills.map((s) => s.id)).toEqual(['routines.create_routine', 'routines.fix_failure', 'finance.categorize', 'memory.use']);
   });
 
   it('cite only tools that exist, by the name the model sees', () => {

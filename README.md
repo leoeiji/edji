@@ -1,41 +1,127 @@
 # Edji
 
-O Edji é um assistente pessoal para celular que roda localmente, no aparelho, sempre que possível. A ideia central é segurar o botão lateral (de ligar/desligar), falar um comando e deixar o assistente cuidar do resto, sem abrir app, sem digitar e sem mandar sua voz para a nuvem.
+O Edji é um assistente pessoal para Android. Você segura o botão lateral do celular, fala, e a resposta aparece por cima da tela que estava aberta, sem desbloquear nem abrir o app. Seus dados ficam no aparelho. O que vai para a nuvem é só o texto que o modelo precisa ler, e só depois de você colocar sua própria chave.
 
-> **Estado:** planejamento. Ainda não há código executável. O plano, as hipóteses e as decisões em aberto estão no [AGENTS.md](AGENTS.md).
+> **Estado:** em desenvolvimento, com versões de teste (`0.4.0-rc.N`). O app roda num Galaxy S26 Ultra, mas boa parte dele ainda não foi verificada formalmente no aparelho. Cada decisão registra o que já foi validado e o que ainda não foi ([`docs/decisions/`](docs/decisions/)). O roteiro e as questões em aberto estão no [AGENTS.md](AGENTS.md).
 
-## Primeira versão: lista de tarefas por voz
+## O que ele faz
 
-O MVP é um app Android com uma lista de tarefas:
+- **Voz pelo botão lateral.** Segurar o botão abre a sessão de voz em cerca de 160 ms, também com a tela bloqueada. A fala vira texto no próprio aparelho, sem mandar áudio para fora. A resposta aparece em partes num balão acima da roda, com um chip para cada ação que o agente executou. Tocar na roda abre o microfone de novo para continuar a conversa.
+- **Chat de texto.** É a tela inicial do app. Aceita fotos, PDFs e arquivos, e guarda o histórico de conversas na aba lateral. As conversas de voz também ficam guardadas, a menos que você desligue isso.
+- **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário e notificação. As rotinas rodam em Kotlin, mesmo com o app fechado.
+- **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: o que mudou, por categoria e quais contas se repetem.
+- **Memória.** O Edji guarda fatos sobre você e acontecimentos com data. O agente busca nessas memórias por palavra e por sentido. Com "Aprender com as conversas" ligado, ele anota sozinho o que você contou. Tudo pode ser visto, editado e apagado na tela "Memória".
+- **Skills.** São instruções que o agente carrega quando precisa. Algumas vêm com o app; outras você ou o próprio agente escrevem.
+- **Uso.** Cada resposta mostra os tokens que gastou. A tela "Uso" mostra o mês.
+- **Atualização pelo app.** O app baixa a versão nova do GitHub Releases e confere o hash e a assinatura antes de instalar.
 
-1. Segure o botão lateral do celular.
-2. Fale a tarefa, por exemplo "comprar pão".
-3. O Edji transcreve a fala no aparelho e adiciona o item à lista.
+## Instalar
 
-A tela do app mostra a lista. As tarefas ficam guardadas no próprio celular. Listar, concluir ou editar por voz, e o suporte a iOS, ficam para depois.
+1. Baixe o `edji-<versão>.apk` da [última release](https://github.com/leoeiji/edji/releases). As versões `-rc.N` são de teste.
+2. Instale o APK. O Android vai pedir permissão para instalar de fonte desconhecida.
+3. Em **Configurações** no Edji, preencha:
+   - a **chave do [OpenRouter](https://openrouter.ai/)**;
+   - o **modelo**, pelo ID do OpenRouter (`autor/modelo`);
+   - o **modelo leve**, um modelo barato usado para títulos de conversa e para a memória. Se ficar vazio, essas funções ficam desligadas.
+4. Em **Permissões**, defina o Edji como **assistente digital padrão**.
+5. Configure o botão lateral. Num Samsung com One UI 7 ou mais recente, vá em Configurações → Recursos avançados → Botão lateral → Pressionar e manter → **Assistente digital**. O menu de desligar passa para o painel rápido.
 
-## Princípios
+Para receber as versões de teste pelo próprio app, ligue **Versões de teste** nas Configurações.
 
-- **Local primeiro.** Reconhecimento de voz, interpretação do comando e dados rodam no aparelho por padrão. Qualquer uso de nuvem é opcional e precisa ser ativado explicitamente.
-- **Um gesto, um comando.** Ativar pelo botão lateral, falar e receber confirmação em poucos segundos.
-- **Começar pequeno.** Uma funcionalidade útil e verificável antes de ampliar o escopo.
+## Privacidade
+
+- **Sem chave, nada sai do aparelho.** Preencher a chave do OpenRouter é a autorização para usar a rede.
+- **Com a chave, vai para o OpenRouter:**
+  - o texto da conversa e os anexos que você mandar;
+  - o texto das memórias e das buscas, para gerar os embeddings;
+  - cada turno de conversa guardada, para o modelo leve, se a memória estiver aprendendo.
+- **O áudio nunca sai do aparelho**, e a transcrição é feita nele.
+- **Rotinas que perguntam ao agente** usam o texto de uma notificação sem você estar presente. Por isso têm uma autorização própria, desligada por padrão.
+- **Ficam no celular:** conversas, memórias, finanças, rotinas e métricas de uso.
+- **Procurar atualização** é uma consulta ao GitHub. Só acontece quando você toca em "Procurar" ou liga a verificação diária.
+
+Os detalhes estão em [Princípios, no AGENTS.md](AGENTS.md#princípios) e nas decisões de cada função.
+
+## Desenvolvimento
+
+Requisitos: Node LTS, JDK 17 (o do Android Studio serve), Android SDK e um Android real ou emulador. O Edji usa *development builds* do Expo, não o Expo Go.
+
+```sh
+cd app
+npm install
+npx expo run:android   # gera android/ com prebuild, compila e instala
+npm start              # Metro, para recarregar o JS
+```
+
+As pastas `app/android/` e `app/ios/` são geradas pelo `expo prebuild`. Não as edite à mão.
+
+Antes de abrir um PR:
+
+```sh
+cd app
+npm test               # Jest; SQL de verdade via node:sqlite
+npm run typecheck
+```
+
+Se mexeu no Kotlin, rode também em `app/android`, com `JAVA_HOME` e `ANDROID_HOME` definidos:
+
+```sh
+./gradlew :edji-assistant:testDebugUnitTest
+```
+
+### Como está organizado
+
+```
+app/
+  src/
+    App.tsx             casca: cabeçalho, tela atual e aba lateral
+    screens/            chat, configurações, permissões, skills, registro
+    agent/              agente (AI SDK + OpenRouter), modelo leve, hooks
+    core/               plugins, banco e migrações, conversas, uso, atualização
+    plugins/            routines, finance, usage, memory
+  modules/edji-assistant/
+    android/            Kotlin: sessão de voz, STT, caixa de entrada, motor de rotinas
+docs/decisions/         ADRs
+```
+
+A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você fala, ela acorda um runtime JS em segundo plano (Headless JS), que roda o agente e devolve a resposta em partes. As funções do agente vêm de plugins TypeScript compilados com o app. Cada plugin declara tools, skills, hooks, uma tela e as próprias tabelas no `edji.db`.
+
+### Decisões
+
+| ADR | Assunto |
+| --- | --- |
+| [0001](docs/decisions/0001-ativacao-pelo-botao-lateral-android.md) | Ativação pelo botão lateral no Android, validada no S26 |
+| [0002](docs/decisions/0002-stack-react-native-expo.md) | Stack: React Native + Expo |
+| [0003](docs/decisions/0003-arquitetura-de-plugins.md) | Arquitetura de plugins |
+| [0004](docs/decisions/0004-agente-com-ai-sdk-e-openrouter.md) | Agente com AI SDK e OpenRouter |
+| [0005](docs/decisions/0005-rotinas.md) | Rotinas e aba Permissões |
+| [0006](docs/decisions/0006-chat-com-historico.md) | Chat como início, histórico e modelo leve |
+| [0007](docs/decisions/0007-atualizacao-pelo-github-releases.md) | Atualização pelo GitHub Releases |
+| [0008](docs/decisions/0008-metricas-de-uso.md) | Métricas de uso |
+| [0009](docs/decisions/0009-anexos-no-chat.md) | Anexos no chat |
+| [0010](docs/decisions/0010-skills-do-agente.md) | Skills do agente |
+| [0011](docs/decisions/0011-hooks-do-agente.md) | Hooks do agente |
+| [0012](docs/decisions/0012-memoria.md) | Memória |
+
+### Lançar uma versão
+
+A versão vem só do `app/package.json`.
+
+- **Versão de teste:** `npm version X.Y.Z-rc.N` em `app/`, commit, e a tag `vX.Y.Z-rc.N`, que pode ficar na branch do PR. Ela sai como prerelease.
+- **Versão final:** `npm version X.Y.Z` e a tag `vX.Y.Z` na `main`, depois do merge.
+
+A tag dispara o workflow de release. Ele roda os testes, compila e assina o APK e publica no GitHub Releases.
 
 ## Plataformas
 
-| Plataforma | Ativação pelo botão lateral                                                                                     | Situação                  |
-| ---------- | --------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| Android    | Pressionar e segurar o botão liga o assistente padrão, que o usuário escolhe (o Edji precisaria ocupar esse papel). | Hipótese a validar; alvo inicial |
-| iOS        | O botão lateral é reservado à Siri. O equivalente mais próximo é o Action Button, que pode disparar um App Intent. | Em avaliação              |
-
-A stack ainda não foi decidida. A proposta preferida é um núcleo em Rust compartilhado com camadas nativas finas (Kotlin no Android, Swift no iOS), detalhada em [AGENTS.md](AGENTS.md#stack).
-
-## Como rodar
-
-Ainda não há o que rodar. Esta seção será preenchida quando o primeiro protótipo existir.
+| Plataforma | Situação |
+| --- | --- |
+| Android | Alvo atual. Ativação validada no Galaxy S26 Ultra (One UI 9). Pixel e Xiaomi ainda não foram testados. |
+| iOS | Depois. O botão lateral é da Siri; o caminho mais próximo é o Action Button com App Intents. |
 
 ## Contribuindo
 
-Consulte o [CONTRIBUTING.md](CONTRIBUTING.md).
+Veja o [CONTRIBUTING.md](CONTRIBUTING.md) e as convenções no [AGENTS.md](AGENTS.md).
 
 ## Licença
 
