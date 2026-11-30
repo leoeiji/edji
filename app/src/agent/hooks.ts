@@ -3,9 +3,10 @@ import type { StepMetrics } from './metrics';
 
 /**
  * Where a model call or tool call came from (ADR 0011): the text chat, a
- * voice session, a routine firing, or a conversation title (light model).
+ * voice session, a routine firing, a conversation title (light model), or
+ * the memory reading a finished turn (light model, ADR 0012).
  */
-export type HookSource = 'chat' | 'voice' | 'routine' | 'title';
+export type HookSource = 'chat' | 'voice' | 'routine' | 'title' | 'memory';
 
 /** What a hook event belongs to. Only `source` is always there: an unsaved voice session has no conversation. */
 export type HookOrigin = {

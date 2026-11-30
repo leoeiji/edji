@@ -166,9 +166,11 @@ describe('processPendingRoutineRuns', () => {
   });
 
   it('blocks a run_tool firing whose plugin is off or whose tool is not a routine action', async () => {
-    mockDb.getAllAsync.mockResolvedValueOnce([{ id: 'finance', enabled: 0 }]);
+    // Every read of the plugin states in this run (the hooks load them too) sees finance off.
+    mockDb.getAllAsync.mockImplementation(async (sql: string) => (sql.includes('plugin_state') ? [{ id: 'finance', enabled: 0 }] : []));
     mockNative.pendingRoutineRuns.mockResolvedValueOnce([toolRun(10, 'finance.add', {})]);
     await processPendingRoutineRuns();
+    mockDb.getAllAsync.mockImplementation(async () => []);
     expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(10, 'blocked', 'finance.add não está disponível (plugin desligado?)', null);
 
     mockNative.pendingRoutineRuns.mockResolvedValueOnce([toolRun(11, 'finance.summary', {})]);
