@@ -29,7 +29,7 @@ type Props = {
  */
 export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }: Props) {
   const t = useTheme();
-  const { messages, steps, live, busy, send, stop } = useChat(conversationId, onCreated);
+  const { messages, steps, live, busy, send, decide, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
   const [detail, setDetail] = useState<number | null>(null);
@@ -51,7 +51,12 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }
       case 'text':
         return <MessageBubble kind="text" text={item.text} />;
       case 'tool':
-        return <ToolCard tool={item.tool} />;
+        return (
+          <ToolCard
+            tool={item.tool}
+            onDecide={item.approve && !busy ? (approved) => decide(item.approve!.messageId, item.tool.id, approved) : undefined}
+          />
+        );
       case 'error':
         return <MessageBubble kind="error" text={item.text} onSettings={item.setup ? onOpenSettings : undefined} />;
       case 'thinking':

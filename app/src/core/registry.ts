@@ -1,4 +1,5 @@
 import { HOOK_NAMES } from '@/agent/hooks';
+import { mcpToolLabel } from './mcp/names';
 import type { Plugin, Tool } from './plugin';
 import { MAX_SKILL_INSTRUCTIONS, MAX_SKILL_NAME, MAX_SKILL_WHEN, RESERVED_PLUGIN_IDS, skillToolLabel } from './skills/types';
 
@@ -40,6 +41,8 @@ export function validatePlugins(plugins: Plugin[]): void {
   for (const p of plugins) {
     if (!/^[a-z][a-z0-9_]*$/.test(p.id)) throw new Error(`Invalid plugin id "${p.id}"`);
     if (RESERVED_PLUGIN_IDS.includes(p.id)) throw new Error(`Plugin id "${p.id}" is reserved`);
+    // MCP tools reach the model as `mcp_<server>__<tool>` (ADR 0013): a plugin named like that would clash.
+    if (p.id.startsWith('mcp_')) throw new Error(`Plugin id "${p.id}" is reserved`);
     if (ids.has(p.id)) throw new Error(`Duplicate plugin id "${p.id}"`);
     ids.add(p.id);
     for (const t of p.tools ?? []) {
@@ -84,7 +87,7 @@ export function validatePlugins(plugins: Plugin[]): void {
  * tool that no longer exists (plugin removed) shows its technical name.
  */
 export function toolLabel(plugins: Plugin[], name: string): string {
-  const skill = skillToolLabel(name);
+  const skill = skillToolLabel(name) ?? mcpToolLabel(name);
   if (skill) return skill;
   for (const p of plugins) {
     const t = p.tools?.find((x) => x.name === name);

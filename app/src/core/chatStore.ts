@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import type { AssistantPart, ChatMessage, ToolPart } from '@/agent/agent';
+import { UNANSWERED_TOOL, type AssistantPart, type ChatMessage, type ToolApproval, type ToolPart } from '@/agent/agent';
 import type { AttachmentPart, ModelAttachment } from '@/agent/attachments';
 import { removeFiles } from './attachmentFiles';
 import { emitChanged } from './events';
@@ -64,6 +64,14 @@ export const CHAT_MIGRATIONS: Migration[] = [
       ALTER TABLE chat_parts ADD COLUMN att_size INTEGER;
     `,
   },
+  {
+    // Tool calls that wait for the person's approval (ADR 0013): the SDK's approval id and the answer.
+    version: 3,
+    sql: `
+      ALTER TABLE chat_parts ADD COLUMN approval_id TEXT;
+      ALTER TABLE chat_parts ADD COLUMN approval_decision TEXT;
+    `,
+  },
 ];
 
 /** A stored part: what the assistant says and does, or a file the user attached. */
@@ -88,8 +96,8 @@ export type Conversation = {
   updatedAt: number;
 };
 
-/** `setup`: the turn needs a fix in the settings (key or model). */
-export type MessageStatus = 'streaming' | 'done' | 'failed' | 'cancelled' | 'setup';
+/** `setup`: the turn needs a fix in the settings (key or model). `approval`: paused on a tool call that waits for the person (ADR 0013). */
+export type MessageStatus = 'streaming' | 'done' | 'failed' | 'cancelled' | 'setup' | 'approval';
 
 export type StoredMessage = {
   id: number;
@@ -226,8 +234,9 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
   const file = part.type === 'attachment' ? part : null;
   await db.runAsync(
     `INSERT OR REPLACE INTO chat_parts
-       (message_id, seq, type, text, tool_call_id, tool_name, input_json, output, state, duration_ms, att_kind, att_uri, att_name, att_mime, att_size)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (message_id, seq, type, text, tool_call_id, tool_name, input_json, output, state, duration_ms, att_kind, att_uri, att_name, att_mime, att_size,
+        approval_id, approval_decision)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     messageId,
     seq,
     part.type,
@@ -243,6 +252,8 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
     file?.name ?? null,
     file?.mime ?? null,
     file?.size ?? null,
+    tool?.approval?.id ?? null,
+    tool?.approval?.decision ?? null,
   );
 }
 
@@ -252,11 +263,11 @@ export async function setMessageStatus(db: SQLiteDatabase, messageId: number, st
 
 /**
  * Turns left `streaming` by an app that died mid-reply into `cancelled`, and
- * their running tools into cut-off ones. Called once when the app opens.
+ * their running tools (or answered calls that were resuming) into cut-off ones. Called once when the app opens.
  */
 export async function closeInterruptedMessages(db: SQLiteDatabase): Promise<void> {
   await db.runAsync(
-    "UPDATE chat_parts SET state = 'failed' WHERE state = 'running' AND message_id IN (SELECT id FROM chat_messages WHERE status = 'streaming')",
+    "UPDATE chat_parts SET state = 'failed' WHERE state IN ('running', 'approval') AND message_id IN (SELECT id FROM chat_messages WHERE status = 'streaming')",
   );
   await db.runAsync("UPDATE chat_messages SET status = 'cancelled' WHERE status = 'streaming'");
 }
@@ -276,6 +287,8 @@ type PartRow = {
   att_name: string | null;
   att_mime: string | null;
   att_size: number | null;
+  approval_id: string | null;
+  approval_decision: ToolApproval['decision'] | null;
 };
 
 /** The messages of a conversation, oldest first, with their parts in order. */
@@ -318,6 +331,7 @@ function toPart(p: PartRow): ChatPart {
     state: p.state ?? 'failed',
     ...(p.output !== null ? { output: p.output } : {}),
     ...(p.duration_ms !== null ? { durationMs: p.duration_ms } : {}),
+    ...(p.approval_id ? { approval: { id: p.approval_id, ...(p.approval_decision ? { decision: p.approval_decision } : {}) } } : {}),
   };
 }
 
@@ -346,13 +360,59 @@ export function historyFor(messages: StoredMessage[], attachments: Map<number, M
     if (m.role === 'user') {
       const loaded = attachments.get(m.id);
       out.push({ role: 'user', content: messageText(m.parts), ...(loaded?.length ? { attachments: loaded } : {}) });
-    } else if (m.status === 'done' || m.status === 'cancelled') {
+    } else if (m.status === 'done' || m.status === 'cancelled' || m.status === 'approval') {
       const parts = m.parts.filter((p): p is AssistantPart => p.type !== 'attachment');
       if (parts.length === 0) continue;
       out.push({ role: 'assistant', content: messageText(parts), parts });
     }
   }
   return out;
+}
+
+/** The calls of a message still waiting for the person's answer (ADR 0013). */
+export function waitingApprovals(parts: ChatPart[]): ToolPart[] {
+  return parts.filter((p): p is ToolPart => p.type === 'tool' && p.state === 'approval' && !p.approval?.decision);
+}
+
+/**
+ * Stores the person's answer to a paused call. Returns the message's parts,
+ * or null when there is nothing to answer: the call is gone, already
+ * answered, or the message no longer waits (a newer turn expired it).
+ */
+export async function decideApproval(
+  db: SQLiteDatabase,
+  messageId: number,
+  toolCallId: string,
+  decision: 'approved' | 'denied',
+): Promise<ChatPart[] | null> {
+  const r = await db.runAsync(
+    `UPDATE chat_parts SET approval_decision = ?
+     WHERE message_id = ? AND tool_call_id = ? AND state = 'approval' AND approval_decision IS NULL
+       AND message_id IN (SELECT id FROM chat_messages WHERE status = 'approval')`,
+    decision,
+    messageId,
+    toolCallId,
+  );
+  if (r.changes === 0) return null;
+  emitChanged(CHAT_TOPIC);
+  const row = await db.getFirstAsync<{ conversation_id: number }>('SELECT conversation_id FROM chat_messages WHERE id = ?', messageId);
+  if (!row) return null;
+  return (await loadMessages(db, row.conversation_id)).find((m) => m.id === messageId)?.parts ?? null;
+}
+
+/**
+ * A new message while a reply waits for approval: the waiting calls never
+ * run. They end `failed` with [UNANSWERED_TOOL], which is also what the
+ * model reads, and the paused replies count as done.
+ */
+export async function expireApprovals(db: SQLiteDatabase, conversationId: number): Promise<void> {
+  const paused = `SELECT id FROM chat_messages WHERE conversation_id = ? AND status = 'approval'`;
+  await db.runAsync(
+    `UPDATE chat_parts SET state = 'failed', output = ? WHERE state = 'approval' AND message_id IN (${paused})`,
+    UNANSWERED_TOOL,
+    conversationId,
+  );
+  await db.runAsync(`UPDATE chat_messages SET status = 'done' WHERE id IN (${paused})`, conversationId);
 }
 
 /** Whether voice sessions are saved as conversations. On unless the user turned it off. */

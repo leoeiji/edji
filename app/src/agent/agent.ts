@@ -5,17 +5,27 @@ import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type Too
 import { failedStepMetrics, stepMetrics, type StepMetrics } from './metrics';
 import type { ModelSettings } from './settings';
 
-/** A tool call as the chat shows and stores it. `name` is the plugin's `<pluginId>.<action>`. */
+/**
+ * A tool call as the chat shows and stores it. `name` is the plugin's
+ * `<pluginId>.<action>`, or the model's name for an MCP tool
+ * (`mcp_<server>__<tool>`, ADR 0013). `approval`: the call waits for the
+ * person (ADR 0013); `approval.decision` is set once they answered, until the
+ * turn resumes and the call ends `done` or `failed`.
+ */
 export type ToolPart = {
   type: 'tool';
   id: string;
   name: string;
   input: Record<string, unknown>;
-  state: 'running' | 'done' | 'failed';
+  state: 'running' | 'done' | 'failed' | 'approval';
   /** The short reply the model saw. Missing while running, or when the turn was cut off. */
   output?: string;
   durationMs?: number;
+  approval?: ToolApproval;
 };
+
+/** The AI SDK's approval id for a paused call, and what the person decided. */
+export type ToolApproval = { id: string; decision?: 'approved' | 'denied' };
 
 export type TextPart = { type: 'text'; text: string };
 
@@ -35,9 +45,10 @@ export type ToolEvent = Omit<ToolPart, 'type'>;
 
 /**
  * How a turn ended. `setup` means the user has to fix something in the
- * settings (key or model); the session offers a button for it.
+ * settings (key or model); the session offers a button for it. `approval`:
+ * the turn paused on a tool call that waits for the person (ADR 0013).
  */
-export type AgentStatus = 'done' | 'setup' | 'failed' | 'cancelled';
+export type AgentStatus = 'done' | 'setup' | 'failed' | 'cancelled' | 'approval';
 
 export type AgentResult = { status: AgentStatus; reply: string };
 
@@ -48,8 +59,12 @@ export type AgentResult = { status: AgentStatus; reply: string };
  */
 export type AgentTool = {
   name: string;
+  /** The name the model sees, when it is not [modelToolName] of [name] (MCP tools, ADR 0013). */
+  modelName?: string;
   description: string;
   parameters: ParameterSchema;
+  /** Each call waits for the person's approval: the turn pauses and resumes once they answer (ADR 0013). */
+  needsApproval?: boolean;
   /** [call] carries the model's tool call id and the turn's origin, for the plugins' tool hooks (ADR 0011). */
   execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult>;
 };
@@ -111,6 +126,12 @@ export const CHAT_INSTRUCTIONS = [
 /** What a cut-off tool call returns when the history goes back to the model. */
 export const INTERRUPTED_TOOL = 'Interrompida antes de terminar.';
 
+/** What the model gets for a call the person refused (ADR 0013). */
+export const DENIED_TOOL = 'A pessoa recusou.';
+
+/** What the model gets for a call that waited for approval and the person moved on. */
+export const UNANSWERED_TOOL = 'Ficou sem aprovação; não rodou.';
+
 /** Instructions for an `ask_agent` routine: nobody reads the reply live, so act and report briefly. */
 export const ROUTINE_INSTRUCTIONS = [
   'Você é o Edji, um assistente no celular, executando uma rotina automática sem ninguém presente.',
@@ -128,6 +149,7 @@ export const MESSAGES = {
   offline: 'Sem internet. Tente de novo quando tiver conexão.',
   rateLimited: 'O OpenRouter pediu uma pausa. Tente de novo em instantes.',
   empty: 'Não veio resposta. Pode repetir?',
+  approval: 'Preciso da sua aprovação para continuar.',
   failed: 'Algo falhou ao falar com o modelo. Tente de novo.',
 } as const;
 
@@ -177,6 +199,14 @@ async function streamTurn(
   // Per call: when it started and whether the handler succeeded (the model only sees the reply).
   const started = new Map<string, number>();
   const outcomes = new Map<string, boolean>();
+  const names = new Map((tools ?? []).map((t) => [t.modelName ?? modelToolName(t.name), t.name]));
+  const nameOf = (modelName: string) => names.get(modelName) ?? pluginToolName(modelName);
+  // A resumed call reports its result without a new `tool-call`: its input comes from the stored part.
+  const inputs = new Map<string, Record<string, unknown>>();
+  for (const m of messages) {
+    if (m.role === 'assistant') for (const p of m.parts ?? []) if (p.type === 'tool' && p.state === 'approval') inputs.set(p.id, p.input);
+  }
+  let waiting = 0;
   try {
     const result = streamText({
       model: createModel(apiKey, model),
@@ -196,16 +226,36 @@ async function streamTurn(
         onActivity?.();
       } else if (part.type === 'tool-call') {
         started.set(part.toolCallId, Date.now());
+        inputs.set(part.toolCallId, asRecord(part.input));
         onActivity?.();
-        onToolEvent?.({ id: part.toolCallId, name: pluginToolName(part.toolName), input: asRecord(part.input), state: 'running' });
+        onToolEvent?.({ id: part.toolCallId, name: nameOf(part.toolName), input: asRecord(part.input), state: 'running' });
+      } else if (part.type === 'tool-approval-request') {
+        waiting++;
+        const call = part.toolCall;
+        onToolEvent?.({
+          id: call.toolCallId,
+          name: nameOf(call.toolName),
+          input: asRecord(call.input),
+          state: 'approval',
+          approval: { id: part.approvalId },
+        });
+      } else if (part.type === 'tool-output-denied') {
+        onActivity?.();
+        onToolEvent?.({
+          id: part.toolCallId,
+          name: nameOf(part.toolName),
+          input: inputs.get(part.toolCallId) ?? {},
+          state: 'failed',
+          output: DENIED_TOOL,
+        });
       } else if (part.type === 'tool-result' || part.type === 'tool-error') {
         onActivity?.();
         const ok = part.type === 'tool-result' && outcomes.get(part.toolCallId) !== false;
         const output = part.type === 'tool-result' && typeof part.output === 'string' ? part.output : TOOL_FAILED;
         onToolEvent?.({
           id: part.toolCallId,
-          name: pluginToolName(part.toolName),
-          input: asRecord(part.input),
+          name: nameOf(part.toolName),
+          input: asRecord(part.input ?? inputs.get(part.toolCallId)),
           state: ok ? 'done' : 'failed',
           output,
           durationMs: Date.now() - (started.get(part.toolCallId) ?? Date.now()),
@@ -222,6 +272,7 @@ async function streamTurn(
   if (signal?.aborted) return { status: 'cancelled', reply: text.trim() };
   if (streamError) return describeError(streamError);
   const reply = text.trim();
+  if (waiting > 0) return { status: 'approval', reply: reply || MESSAGES.approval };
   return reply ? { status: 'done', reply } : { status: 'failed', reply: MESSAGES.empty };
 }
 
@@ -315,7 +366,20 @@ export function toModelMessages(history: ChatMessage[], { withTools = true }: { 
       } else {
         const toolName = modelToolName(p.name);
         content.push({ type: 'tool-call', toolCallId: p.id, toolName, input: p.input });
-        results.push({ type: 'tool-result', toolCallId: p.id, toolName, output: { type: 'text', value: p.output ?? INTERRUPTED_TOOL } });
+        const decision = p.state === 'approval' ? p.approval?.decision : undefined;
+        if (p.approval && decision) {
+          // Answered and about to resume: the SDK runs (or refuses) the call from this pair.
+          content.push({ type: 'tool-approval-request', approvalId: p.approval.id, toolCallId: p.id });
+          results.push({
+            type: 'tool-approval-response',
+            approvalId: p.approval.id,
+            approved: decision === 'approved',
+            ...(decision === 'denied' ? { reason: DENIED_TOOL } : {}),
+          });
+        } else {
+          const value = p.output ?? (p.state === 'approval' ? UNANSWERED_TOOL : INTERRUPTED_TOOL);
+          results.push({ type: 'tool-result', toolCallId: p.id, toolName, output: { type: 'text', value } });
+        }
       }
     }
     flush();
@@ -344,9 +408,10 @@ function userContent(text: string, attachments: ModelAttachment[]): Extract<Mode
 function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>, origin: HookOrigin): ToolSet {
   return Object.fromEntries(
     tools.map((t) => [
-      modelToolName(t.name),
+      t.modelName ?? modelToolName(t.name),
       tool({
         description: t.description,
+        ...(t.needsApproval ? { needsApproval: true } : {}),
         inputSchema: jsonSchema<Record<string, unknown>>(t.parameters as never),
         execute: async (params: Record<string, unknown>, { toolCallId, abortSignal }: { toolCallId: string; abortSignal?: AbortSignal }) => {
           try {

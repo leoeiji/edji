@@ -11,7 +11,8 @@ import type { UsageSummary } from './usage';
 export type ChatRow =
   | { kind: 'user'; key: string; text: string; attachments: Attachment[] }
   | { kind: 'text'; key: string; text: string; streaming: boolean }
-  | { kind: 'tool'; key: string; tool: ToolPart }
+  /** [approve]: the call waits for the person in this stored message (ADR 0013); the card shows Permitir and Recusar. */
+  | { kind: 'tool'; key: string; tool: ToolPart; approve?: { messageId: number } }
   | { kind: 'error'; key: string; text: string; setup: boolean }
   | { kind: 'thinking'; key: string }
   | { kind: 'stopped'; key: string }
@@ -22,7 +23,14 @@ export type ChatRow =
  * goes, so stored messages from [fromMessageId] on are this same turn and
  * are left out while it is live.
  */
-export type LiveTurn = { userText: string; attachments?: Attachment[]; parts: AssistantPart[]; fromMessageId?: number };
+export type LiveTurn = {
+  userText: string;
+  attachments?: Attachment[];
+  parts: AssistantPart[];
+  fromMessageId?: number;
+  /** A paused reply going on after the person's answer (ADR 0013): [fromMessageId] is the reply itself, with no user row. */
+  resumed?: boolean;
+};
 
 /**
  * Rows oldest first; the screen's inverted list reverses them. A finished
@@ -36,19 +44,19 @@ export function chatRows(messages: StoredMessage[], live: LiveTurn | null, usage
     if (m.role === 'user') {
       rows.push({ kind: 'user', key: `m${m.id}`, text: partsText(m.parts), attachments: messageAttachments(m.parts) });
     } else {
-      rows.push(...replyRows(`m${m.id}`, m.parts.filter(isAssistantPart), m.status));
+      rows.push(...replyRows(`m${m.id}`, m.parts.filter(isAssistantPart), m.status, m.id));
       const u = usage.get(m.id);
       if (u && u.totalTokens > 0 && m.status !== 'streaming') rows.push({ kind: 'usage', key: `m${m.id}-usage`, messageId: m.id, usage: u });
     }
   }
   if (live) {
-    rows.push({ kind: 'user', key: 'live-user', text: live.userText, attachments: live.attachments ?? [] });
-    rows.push(...replyRows('live', live.parts, 'streaming'));
+    if (!live.resumed) rows.push({ kind: 'user', key: 'live-user', text: live.userText, attachments: live.attachments ?? [] });
+    rows.push(...replyRows(live.resumed ? `m${cut}` : 'live', live.parts, 'streaming'));
   }
   return rows;
 }
 
-function replyRows(key: string, parts: AssistantPart[], status: MessageStatus): ChatRow[] {
+function replyRows(key: string, parts: AssistantPart[], status: MessageStatus, messageId?: number): ChatRow[] {
   if (status === 'failed' || status === 'setup') {
     // The error text is the last part; what streamed before it (if anything) still shows.
     const before = parts.slice(0, -1);
@@ -58,15 +66,18 @@ function replyRows(key: string, parts: AssistantPart[], status: MessageStatus): 
       { kind: 'error', key: `${key}-error`, text: last?.type === 'text' ? last.text : '', setup: status === 'setup' },
     ];
   }
-  const rows = partRows(key, parts, status === 'streaming');
+  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined);
   if (status === 'streaming' && (parts.length === 0 || parts.at(-1)?.type === 'tool')) rows.push({ kind: 'thinking', key: `${key}-thinking` });
   if (status === 'cancelled') rows.push({ kind: 'stopped', key: `${key}-stopped` });
   return rows;
 }
 
-function partRows(key: string, parts: AssistantPart[], streaming: boolean): ChatRow[] {
+function partRows(key: string, parts: AssistantPart[], streaming: boolean, pausedMessageId?: number): ChatRow[] {
   return parts.flatMap((p, i): ChatRow[] => {
-    if (p.type === 'tool') return [{ kind: 'tool', key: `${key}-${i}`, tool: p }];
+    if (p.type === 'tool') {
+      const waits = pausedMessageId !== undefined && p.state === 'approval' && !p.approval?.decision;
+      return [{ kind: 'tool', key: `${key}-${i}`, tool: p, ...(waits ? { approve: { messageId: pausedMessageId } } : {}) }];
+    }
     const text = p.text.trim();
     return text ? [{ kind: 'text', key: `${key}-${i}`, text, streaming: streaming && i === parts.length - 1 }] : [];
   });

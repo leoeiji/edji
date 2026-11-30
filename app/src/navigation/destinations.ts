@@ -14,6 +14,9 @@ export const AGENT_GROUP_TITLE = 'Agente';
 /** The skills screen, first item of the Agente group (ADR 0010). */
 export const SKILLS: Destination = { key: 'skills', title: 'Skills', group: 'agent' };
 
+/** MCP servers and their tools (ADR 0013), right after Skills in the Agente group. */
+export const MCP: Destination = { key: 'mcp', title: 'MCP', group: 'agent' };
+
 /** The chat is home; the panel reaches it through the conversations, not as an item. */
 export const HOME: Destination = { key: 'home', title: 'Conversa' };
 
@@ -29,11 +32,11 @@ export function isFixed(d: Destination): boolean {
 }
 
 /**
- * Home, then the Agente group (Skills and the plugin views that ask for it,
- * like Uso), then the other enabled plugin views, then the fixed screens.
+ * Home, then the Agente group (Skills, MCP and the plugin views that ask for
+ * it, like Uso), then the other enabled plugin views, then the fixed screens.
  */
 export function destinationsFor(views: Plugin[]): Destination[] {
   const dest = (p: Plugin): Destination => ({ key: p.id, title: p.view!.title, ...(p.view!.group ? { group: p.view!.group } : {}) });
   const mapped = views.map(dest);
-  return [HOME, SKILLS, ...mapped.filter((d) => d.group === 'agent'), ...mapped.filter((d) => d.group !== 'agent'), ...FIXED];
+  return [HOME, SKILLS, MCP, ...mapped.filter((d) => d.group === 'agent'), ...mapped.filter((d) => d.group !== 'agent'), ...FIXED];
 }

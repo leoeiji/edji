@@ -1,12 +1,13 @@
 import type { LanguageModel } from 'ai';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { runAgent, type AgentResult, type AgentTool, type AssistantPart, type ToolEvent } from '@/agent/agent';
+import { INTERRUPTED_TOOL, runAgent, type AgentResult, type AgentTool, type AssistantPart, type ChatMessage, type ToolEvent } from '@/agent/agent';
 import { loadForModel, type Attachment, type AttachmentReader, type ModelAttachment } from '@/agent/attachments';
 import type { HookDispatcher } from '@/agent/hooks';
 import { generateTitle } from '@/agent/light';
 import type { ModelSettings } from '@/agent/settings';
 import {
   addMessage,
+  expireApprovals,
   historyFor,
   loadMessages,
   messageAttachments,
@@ -16,6 +17,8 @@ import {
   type ChatPart,
   type Conversation,
   type MessageStatus,
+  type StoredMessage,
+  waitingApprovals,
 } from './chatStore';
 import { recordStep, usageRecorder } from './usage';
 
@@ -53,27 +56,24 @@ export type TurnInput = {
 
 export type TurnResult = AgentResult & { messageId: number };
 
+/** A paused reply to continue (ADR 0013): every waiting call of [messageId] already has the person's answer. */
+export type ResumeInput = Omit<TurnInput, 'userText' | 'attachments' | 'onStored'> & { messageId: number };
+
 /**
  * One persisted turn, for the chat screen and the voice session alike: stores
  * the user message, runs the agent on the stored history (tools included),
  * and saves the reply as it streams, text and tool calls in order. Our own
  * error replies are stored with their status, so they show but never go
- * back to the model. Never throws for model or network trouble.
+ * back to the model. Never throws for model or network trouble. Calls still
+ * waiting for approval in this conversation expire first: the person moved on.
  */
 export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
   const { db, conversationId, userText } = input;
   const now = input.now ?? Date.now;
   const attachments = input.attachments ?? [];
+  await expireApprovals(db, conversationId);
   const stored = await loadMessages(db, conversationId);
-  // Earlier turns: text files in full, images and PDFs as a note (the user paid for them once).
-  const earlier = new Map<number, ModelAttachment[]>();
-  if (input.reader) {
-    for (const m of stored) {
-      const files = messageAttachments(m.parts);
-      if (m.role === 'user' && files.length) earlier.set(m.id, await loadForModel(files, input.reader, false));
-    }
-  }
-  const history = historyFor(stored, earlier);
+  const history = historyFor(stored, await earlierAttachments(stored, input.reader));
   const current = input.reader && attachments.length ? await loadForModel(attachments, input.reader, true) : [];
   const userParts: ChatPart[] = [
     ...attachments.map((a): ChatPart => ({ type: 'attachment', ...a })),
@@ -82,6 +82,48 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
   const userMessageId = await addMessage(db, conversationId, { role: 'user', status: 'done', parts: userParts, now: now() });
   input.onStored?.(userMessageId);
   const messageId = await addMessage(db, conversationId, { role: 'assistant', status: 'streaming', parts: [], now: now() });
+  const messages: ChatMessage[] = [...history, { role: 'user', content: userText, ...(current.length ? { attachments: current } : {}) }];
+  return streamReply(input, messageId, messages, []);
+}
+
+/**
+ * Continues a reply that paused for approval (ADR 0013), into the same
+ * message: the answered calls run (or are refused) and the model goes on.
+ * Returns null when the message is not paused or still has a call waiting.
+ */
+export async function resumePersistedTurn(input: ResumeInput): Promise<TurnResult | null> {
+  const { db, conversationId, messageId } = input;
+  const stored = await loadMessages(db, conversationId);
+  const at = stored.findIndex((m) => m.id === messageId);
+  const paused = stored[at];
+  if (!paused || paused.role !== 'assistant' || paused.status !== 'approval' || waitingApprovals(paused.parts).length) return null;
+  const upTo = stored.slice(0, at + 1);
+  const messages = historyFor(upTo, await earlierAttachments(upTo, input.reader));
+  await setMessageStatus(db, messageId, 'streaming');
+  const parts = paused.parts.filter((p): p is AssistantPart => p.type !== 'attachment');
+  return streamReply(input, messageId, messages, parts);
+}
+
+/** Earlier turns' files for the model: text files in full, images and PDFs as a note (the user paid for them once). */
+async function earlierAttachments(stored: StoredMessage[], reader: AttachmentReader | undefined): Promise<Map<number, ModelAttachment[]>> {
+  const earlier = new Map<number, ModelAttachment[]>();
+  if (!reader) return earlier;
+  for (const m of stored) {
+    const files = messageAttachments(m.parts);
+    if (m.role === 'user' && files.length) earlier.set(m.id, await loadForModel(files, reader, false));
+  }
+  return earlier;
+}
+
+/** Runs the agent on [messages] and saves its reply into [messageId] as it streams, after the [initial] parts. */
+async function streamReply(
+  input: Omit<TurnInput, 'userText' | 'attachments' | 'onStored'>,
+  messageId: number,
+  messages: ChatMessage[],
+  initial: AssistantPart[],
+): Promise<TurnResult> {
+  const { db, conversationId } = input;
+  const now = input.now ?? Date.now;
 
   // Writes run one after another: a slow text save must not land after the tool that followed it.
   let queue: Promise<void> = Promise.resolve();
@@ -89,8 +131,9 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
     queue = queue.then(fn).catch(() => {});
   };
 
-  const parts: AssistantPart[] = [];
-  let consumed = 0; // characters of the streamed text already in closed text parts
+  const parts: AssistantPart[] = initial.slice();
+  let streamed = ''; // the whole text of this run so far
+  let consumed = 0; // characters of [streamed] already in closed text parts
   let openText: number | null = null; // index of the text part still growing
   let textTimer: ReturnType<typeof setTimeout> | null = null;
   const saveText = () => {
@@ -104,7 +147,7 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
   const origin = { source: input.source ?? 'chat', conversationId, messageId, voiceSessionId: input.voiceSessionId ?? null };
 
   const result = await runAgent({
-    messages: [...history, { role: 'user', content: userText, ...(current.length ? { attachments: current } : {}) }],
+    messages,
     settings: input.settings,
     createModel: input.createModel,
     instructions: input.instructions,
@@ -118,6 +161,7 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
       write(() => recordStep(db, origin, m, at));
     },
     onText: (full) => {
+      streamed = full;
       const text = full.slice(consumed);
       if (openText === null) {
         if (!text.trim()) return;
@@ -139,8 +183,7 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
           saveText();
           openText = null;
         }
-        const text = parts.filter((p) => p.type === 'text').map((p) => (p.type === 'text' ? p.text : '')).join('');
-        consumed = Math.max(consumed, text.length);
+        consumed = Math.max(consumed, streamed.length);
       }
       const seq = at === -1 ? parts.length : at;
       const part: AssistantPart = { type: 'tool', ...e };
@@ -164,6 +207,15 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
     const part: AssistantPart = { type: 'text', text: result.reply };
     parts.push(part);
     write(() => savePart(db, messageId, seq, part));
+  }
+  if (result.status !== 'approval') {
+    // A resume that was cut off or failed: an answered call that never ran must not replay its approval on a later turn.
+    parts.forEach((p, seq) => {
+      if (p.type !== 'tool' || p.state !== 'approval') return;
+      const part: AssistantPart = { type: 'tool', id: p.id, name: p.name, input: p.input, state: 'failed', output: INTERRUPTED_TOOL };
+      parts[seq] = part;
+      write(() => savePart(db, messageId, seq, part));
+    });
   }
   const status: MessageStatus = result.status;
   write(() => setMessageStatus(db, messageId, status));
