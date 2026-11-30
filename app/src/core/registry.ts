@@ -1,6 +1,6 @@
 import { HOOK_NAMES } from '@/agent/hooks';
 import type { Plugin, Tool } from './plugin';
-import { RESERVED_PLUGIN_IDS, skillToolLabel } from './skills/types';
+import { MAX_SKILL_INSTRUCTIONS, MAX_SKILL_NAME, MAX_SKILL_WHEN, RESERVED_PLUGIN_IDS, skillToolLabel } from './skills/types';
 
 /** Enabled flag per plugin id, as stored. Missing ids fall back to the plugin default. */
 export type PluginStates = Record<string, boolean>;
@@ -63,6 +63,10 @@ export function validatePlugins(plugins: Plugin[]): void {
       skillIds.add(s.id);
       if (!s.name.trim() || !s.when.trim() || !s.instructions.trim()) {
         throw new Error(`Skill "${p.id}.${s.id}" needs a name, a "when" and instructions`);
+      }
+      // Same limits as the user's skills: the catalog line and the loaded text cost tokens.
+      if (s.name.length > MAX_SKILL_NAME || s.when.length > MAX_SKILL_WHEN || s.instructions.length > MAX_SKILL_INSTRUCTIONS) {
+        throw new Error(`Skill "${p.id}.${s.id}" is over the name, "when" or instructions limit`);
       }
     }
     for (const name of Object.keys(p.hooks ?? {})) {

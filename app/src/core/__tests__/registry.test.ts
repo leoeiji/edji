@@ -62,6 +62,7 @@ describe('registry', () => {
     expect(() => validatePlugins([{ ...todo, skills: [skill, skill] }])).toThrow('Duplicate skill "todo.analyze"');
     expect(() => validatePlugins([{ ...todo, skills: [{ ...skill, id: 'Analisar' }] }])).toThrow('Invalid skill id');
     expect(() => validatePlugins([{ ...todo, skills: [{ ...skill, when: ' ' }] }])).toThrow('needs a name');
+    expect(() => validatePlugins([{ ...todo, skills: [{ ...skill, when: 'x'.repeat(201) }] }])).toThrow('over the name');
   });
 
   it('accepts only known hook names', () => {

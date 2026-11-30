@@ -1,6 +1,7 @@
 import { EdjiAssistant } from '../../../modules/edji-assistant';
 import type { Plugin } from '@/core/plugin';
 import { RoutinesView } from './RoutinesView';
+import { ROUTINE_SKILLS } from './skills';
 import { routineTools } from './tools';
 
 /**
@@ -13,6 +14,7 @@ export const routinesPlugin: Plugin = {
   version: '1',
   enabledByDefault: true,
   tools: routineTools(),
+  skills: ROUTINE_SKILLS,
   view: { title: 'Rotinas', Component: RoutinesView },
   // Off means off: the native engine stops firing, not just the tab and tools.
   onEnabledChange: (enabled) => EdjiAssistant?.setRoutinesPaused(!enabled),

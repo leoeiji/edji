@@ -167,8 +167,7 @@ const STEPS_GUIDE =
   'Etapas transformam o que o gatilho entrega antes das ações. Saídas do gatilho: input.<nome> ' +
   '(notificação: app_name, notification_title, notification_message, notification_id, posted_at). ' +
   'Cada etapa tem id e saídas <id>.output.<nome>; use {"ref": ...} para passar um valor e {"template": "..."} para montar texto. ' +
-  'Nunca invente o formato de uma notificação: peça um exemplo real (routines.sample_notifications) e teste com routines.test antes de salvar. ' +
-  'Guarde os exemplos em examples. Para registrar dados de notificação, prefira run_tool a ask_agent, e passe input.notification_id como chave de duplicata quando o tool aceitar.';
+  'Nunca invente o formato de uma notificação; teste com routines.test antes de salvar. O passo a passo está na skill routines.create_routine.';
 
 /** Everything the tools need from the device; the native module in the app, a fake in tests. */
 export type RoutinesBackend = Pick<
