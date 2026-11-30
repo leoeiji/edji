@@ -12,6 +12,7 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 - **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: o que mudou, por categoria e quais contas se repetem.
 - **Memória.** O Edji guarda fatos sobre você e acontecimentos com data. O agente busca nessas memórias por palavra e por sentido. Com "Aprender com as conversas" ligado, ele anota sozinho o que você contou. Tudo pode ser visto, editado e apagado na tela "Memória".
 - **Skills.** São instruções que o agente carrega quando precisa. Algumas vêm com o app; outras você ou o próprio agente escrevem.
+- **Conexões MCP.** Você liga servidores MCP remotos, como o do GitHub, e o agente ganha as ferramentas deles. Na tela "MCP", cada ferramenta fica desligada, pede sua aprovação a cada uso ou roda sozinha. Quando uma pede aprovação, o chat mostra **Permitir** e **Recusar**, e a resposta continua depois do toque.
 - **Uso.** Cada resposta mostra os tokens que gastou. A tela "Uso" mostra o mês.
 - **Atualização pelo app.** O app baixa a versão nova do GitHub Releases e confere o hash e a assinatura antes de instalar.
 
@@ -36,8 +37,9 @@ Para receber as versões de teste pelo próprio app, ligue **Versões de teste**
   - o texto das memórias e das buscas, para gerar os embeddings;
   - cada turno de conversa guardada, para o modelo leve, se a memória estiver aprendendo.
 - **O áudio nunca sai do aparelho**, e a transcrição é feita nele.
+- **Servidores MCP que você ligar** recebem o que o agente manda nas chamadas às ferramentas que você liberou, junto com o seu token. A lista de ferramentas só é lida do servidor quando você toca em "Atualizar". O token fica no armazenamento seguro do aparelho. As rotinas nunca usam MCP.
 - **Rotinas que perguntam ao agente** usam o texto de uma notificação sem você estar presente. Por isso têm uma autorização própria, desligada por padrão.
-- **Ficam no celular:** conversas, memórias, finanças, rotinas e métricas de uso.
+- **Ficam no celular:** conversas, memórias, finanças, rotinas, métricas de uso e os tokens dos servidores MCP.
 - **Procurar atualização** é uma consulta ao GitHub. Só acontece quando você toca em "Procurar" ou liga a verificação diária.
 
 Os detalhes estão em [Princípios, no AGENTS.md](AGENTS.md#princípios) e nas decisões de cada função.
@@ -75,9 +77,9 @@ Se mexeu no Kotlin, rode também em `app/android`, com `JAVA_HOME` e `ANDROID_HO
 app/
   src/
     App.tsx             casca: cabeçalho, tela atual e aba lateral
-    screens/            chat, configurações, permissões, skills, registro
+    screens/            chat, configurações, permissões, skills, MCP, registro
     agent/              agente (AI SDK + OpenRouter), modelo leve, hooks
-    core/               plugins, banco e migrações, conversas, uso, atualização
+    core/               plugins, banco e migrações, conversas, uso, atualização, MCP
     plugins/            routines, finance, usage, memory
   modules/edji-assistant/
     android/            Kotlin: sessão de voz, STT, caixa de entrada, motor de rotinas
@@ -102,6 +104,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0010](docs/decisions/0010-skills-do-agente.md) | Skills do agente |
 | [0011](docs/decisions/0011-hooks-do-agente.md) | Hooks do agente |
 | [0012](docs/decisions/0012-memoria.md) | Memória |
+| [0013](docs/decisions/0013-conexoes-mcp.md) | Conexões MCP e aprovação de tools |
 
 ### Lançar uma versão
 

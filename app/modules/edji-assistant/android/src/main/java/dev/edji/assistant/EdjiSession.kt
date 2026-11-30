@@ -336,6 +336,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
             val mark = when (toolState) {
                 "running" -> "…"
                 "failed" -> "!"
+                "approval" -> "?"
                 else -> "✓"
             }
             chip.text = "$mark  $label"
@@ -344,6 +345,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         chip.contentDescription = "$label, " + when (toolState) {
             "running" -> "rodando"
             "failed" -> "falhou"
+            "approval" -> "precisa da sua aprovação"
             else -> "concluída"
         }
         armTimeout(id, STALL_TIMEOUT_MS)

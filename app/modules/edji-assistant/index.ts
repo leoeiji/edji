@@ -23,7 +23,8 @@ export type Turn = { role: 'user' | 'assistant'; content: string };
 export type PendingCommand = { id: number; text: string; createdAt: number; sessionId: string | null; history: Turn[] };
 
 /** Progress of a tool call, as the session's chip shows it. */
-export type ToolChipState = 'running' | 'done' | 'failed';
+/** `approval`: the call waits for the person, who answers in the chat (ADR 0013). */
+export type ToolChipState = 'running' | 'done' | 'failed' | 'approval';
 
 /** `skill` draws the chip with a book mark: the agent read a skill (ADR 0010). */
 export type ToolChipKind = 'tool' | 'skill';

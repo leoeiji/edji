@@ -5,13 +5,27 @@ import { fallbackTitle } from '@/agent/light';
 import { openRouterModel } from '@/agent/openrouter';
 import { loadModelSettings } from '@/agent/settings';
 import { attachmentReader } from '@/core/attachmentFiles';
-import { CHAT_TOPIC, createConversation, getConversation, loadMessages, type StoredMessage } from '@/core/chatStore';
-import { runPersistedTurn, titleConversation } from '@/core/chatTurn';
+import { CHAT_TOPIC, createConversation, decideApproval, getConversation, loadMessages, waitingApprovals, type StoredMessage } from '@/core/chatStore';
+import { resumePersistedTurn, runPersistedTurn, titleConversation } from '@/core/chatTurn';
 import type { LiveTurn } from '@/core/chatView';
 import { getDb } from '@/core/db';
 import { onChanged } from '@/core/events';
-import { agentInstructions, agentTools, ensureReady, loadHooks } from '@/core/runtime';
+import { agentInstructions, conversationTools, ensureReady, loadHooks } from '@/core/runtime';
 import { USAGE_TOPIC, conversationSteps, type UsageStep } from '@/core/usage';
+
+/** What every chat turn needs, new or resumed: settings, hooks, instructions and tools (MCP included, ADR 0013). */
+async function turnDeps() {
+  const settings = await loadModelSettings();
+  const hooks = await loadHooks();
+  return {
+    settings,
+    hooks,
+    createModel: openRouterModel,
+    reader: attachmentReader,
+    instructions: await agentInstructions(CHAT_INSTRUCTIONS),
+    tools: await conversationTools(hooks, { approvals: true }),
+  };
+}
 
 /**
  * One conversation of the text chat. `conversationId` null is a new chat:
@@ -80,19 +94,14 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
       let fromMessageId = conversation.id === conversationId ? lastShownId.current + 1 : 0;
       setLive({ conversationId: conversation.id, userText, attachments, parts: [], fromMessageId });
       try {
-        const settings = await loadModelSettings();
-        const hooks = await loadHooks();
+        const deps = await turnDeps();
+        const { settings, hooks } = deps;
         const result = await runPersistedTurn({
+          ...deps,
           db,
           conversationId: conversation.id,
           userText,
           attachments,
-          reader: attachmentReader,
-          settings,
-          createModel: openRouterModel,
-          instructions: await agentInstructions(CHAT_INSTRUCTIONS),
-          tools: await agentTools(undefined, hooks),
-          hooks,
           signal: abort.signal,
           onStored: (id) => {
             fromMessageId = id;
@@ -112,6 +121,42 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
     [conversationId, onCreated],
   );
 
+  /**
+   * The person's answer to a call that waits for approval (ADR 0013). Once
+   * the reply has no call left waiting, it goes on in the same message.
+   */
+  const decide = useCallback(
+    async (messageId: number, toolCallId: string, approved: boolean) => {
+      const id = shown.current;
+      if (id === null || controller.current) return;
+      await ensureReady();
+      const db = await getDb();
+      const parts = await decideApproval(db, messageId, toolCallId, approved ? 'approved' : 'denied');
+      if (!parts || waitingApprovals(parts).length) return reload();
+
+      const abort = new AbortController();
+      controller.current = abort;
+      setLive({ conversationId: id, userText: '', parts: [], fromMessageId: messageId, resumed: true });
+      try {
+        const deps = await turnDeps();
+        await resumePersistedTurn({
+          ...deps,
+          db,
+          conversationId: id,
+          messageId,
+          signal: abort.signal,
+          onParts: (p) => setLive({ conversationId: id, userText: '', parts: p, fromMessageId: messageId, resumed: true }),
+        });
+        controller.current = null;
+        if (shown.current === id) setMessages(await loadMessages(db, id));
+      } finally {
+        controller.current = null;
+        setLive(null);
+      }
+    },
+    [reload],
+  );
+
   const stop = useCallback(() => controller.current?.abort(), []);
 
   return {
@@ -120,6 +165,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
     live: live && live.conversationId === conversationId ? live : null,
     busy: live !== null,
     send,
+    decide,
     stop,
   };
 }

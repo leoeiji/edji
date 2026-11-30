@@ -17,6 +17,7 @@ import { ChatScreen } from '@/screens/ChatScreen';
 import { LogScreen } from '@/screens/LogScreen';
 import { PermissionsScreen } from '@/screens/PermissionsScreen';
 import { SettingsScreen } from '@/screens/SettingsScreen';
+import { McpScreen } from '@/screens/McpScreen';
 import { SkillsScreen } from '@/screens/SkillsScreen';
 import { useTheme } from '@/theme';
 
@@ -76,6 +77,7 @@ function Shell() {
     if (active.key === 'permissions') return <PermissionsScreen />;
     if (active.key === 'log') return <LogScreen />;
     if (active.key === 'skills') return <SkillsScreen selectedId={skillId} onSelect={setSkillId} />;
+    if (active.key === 'mcp') return <McpScreen />;
     const plugin = views.find((p) => p.id === active.key);
     const ctx = contexts[active.key];
     if (!plugin?.view || !ctx) return null;

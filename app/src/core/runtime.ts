@@ -1,6 +1,6 @@
 import { EdjiAssistant, assistantLog, type AgentRoutineRun, type PendingCommand, type RoutineToolRun } from '../../modules/edji-assistant';
 import { PLUGINS } from '@/plugins';
-import { INSTRUCTIONS, MESSAGES, ROUTINE_INSTRUCTIONS, runAgent, type AgentResult, type AgentTool, type ChatMessage } from '@/agent/agent';
+import { INSTRUCTIONS, MESSAGES, ROUTINE_INSTRUCTIONS, runAgent, type AgentResult, type AgentTool, type ChatMessage, type ToolEvent } from '@/agent/agent';
 import { NO_HOOKS, type HookDispatcher } from '@/agent/hooks';
 import { applyMigrations, getDb, loadPluginStates, migratePlugins } from './db';
 import { fallbackTitle } from '@/agent/light';
@@ -8,6 +8,8 @@ import { CHAT_MIGRATIONS, CHAT_SCHEMA_ID, createConversation, findVoiceConversat
 import { runPersistedTurn, titleConversation } from './chatTurn';
 import { emitChanged } from './events';
 import { createDispatcher, withHooks } from './hooks';
+import { MCP_MIGRATIONS, MCP_SCHEMA_ID } from './mcp/store';
+import { mcpTools } from './mcp/tools';
 import { catalogText, listSkills } from './skills/catalog';
 import { SKILLS_MIGRATIONS, SKILLS_SCHEMA_ID } from './skills/store';
 import { skillTools } from './skills/tools';
@@ -28,6 +30,7 @@ export function ensureReady(): Promise<void> {
     await applyMigrations(db, CHAT_SCHEMA_ID, CHAT_MIGRATIONS);
     await applyMigrations(db, USAGE_SCHEMA_ID, USAGE_MIGRATIONS);
     await applyMigrations(db, SKILLS_SCHEMA_ID, SKILLS_MIGRATIONS);
+    await applyMigrations(db, MCP_SCHEMA_ID, MCP_MIGRATIONS);
     await migratePlugins(db, PLUGINS);
   })();
   return ready;
@@ -86,6 +89,20 @@ export async function agentTools(
   return bound.flat();
 }
 
+/**
+ * Every tool of a chat or voice turn: the plugins' and the skills', then the
+ * MCP servers' (ADR 0013). Routines never come here: they get [agentTools]
+ * with their filter and no MCP. [approvals]: whether a paused call can wait
+ * in a saved conversation; without one, `ask` tools refuse to run.
+ */
+export async function conversationTools(hooks: HookDispatcher, { approvals }: { approvals: boolean }): Promise<AgentTool[]> {
+  const [own, mcp] = await Promise.all([agentTools(undefined, hooks), mcpTools(await getDb(), { hooks, approvals })]);
+  return [...own, ...mcp];
+}
+
+/** What the voice session says when a call waits for approval: the person answers in the chat. */
+export const VOICE_APPROVAL = 'Preciso da sua aprovação. Toque em Abrir no Edji para responder.';
+
 /** [base] followed by the skill catalog (ADR 0010), when there is any enabled skill. */
 export async function agentInstructions(base: string): Promise<string> {
   const catalog = catalogText(await listSkills(await getDb(), PLUGINS));
@@ -131,7 +148,8 @@ async function run(): Promise<number> {
     if (commands.length === 0) break;
     for (const c of commands) {
       const { result, afterReply, hooks } = await answer(c);
-      await EdjiAssistant.completeCommand(c.id, result.status, result.reply);
+      // Only a saved turn can pause for approval, and [answer] turns that into a reply; never `approval` here.
+      await EdjiAssistant.completeCommand(c.id, result.status === 'approval' ? 'done' : result.status, result.reply);
       assistantLog(`agente: comando ${c.id} → ${result.status}${result.status === 'done' ? '' : `: ${result.reply}`}`);
       // The title's hook events go to the same queue, so flush after it.
       afterReplies.push((afterReply?.() ?? Promise.resolve()).catch(() => {}).then(() => hooks?.flush()));
@@ -164,13 +182,14 @@ async function answer(c: PendingCommand): Promise<Answer> {
     const settings = await loadModelSettings();
     const skills = await listSkills(db, PLUGINS);
     const hooks = await loadHooks();
+    const saving = Boolean(c.sessionId) && (await savesVoiceConversations(db));
     const live = {
       instructions: await agentInstructions(INSTRUCTIONS),
       signal: controller.signal,
       createModel: openRouterModel,
-      tools: await agentTools(undefined, hooks),
+      tools: await conversationTools(hooks, { approvals: saving }),
       hooks,
-      onToolEvent: (e: { id: string; name: string; input: Record<string, unknown>; state: 'running' | 'done' | 'failed' }) => {
+      onToolEvent: (e: ToolEvent) => {
         const chip = voiceChip(e.name, skills, e.input);
         if (!assistant.pushTool(c.id, e.id, chip.label, e.state, chip.kind)) controller.abort();
       },
@@ -185,11 +204,11 @@ async function answer(c: PendingCommand): Promise<Answer> {
         if (!assistant.heartbeat(c.id)) controller.abort();
       },
     };
-    if (c.sessionId && (await savesVoiceConversations(db))) {
+    if (saving && c.sessionId) {
       const conversation =
         (await findVoiceConversation(db, c.sessionId)) ??
         (await createConversation(db, { title: fallbackTitle(c.text), origin: 'voice', voiceSessionId: c.sessionId }));
-      const result = await runPersistedTurn({
+      const turn = await runPersistedTurn({
         db,
         conversationId: conversation.id,
         userText: c.text,
@@ -199,6 +218,8 @@ async function answer(c: PendingCommand): Promise<Answer> {
         ...live,
       });
       assistant.markSaved(c.id);
+      // A paused turn is answered in the chat: the session says so and offers "Abrir no Edji".
+      const result: AgentResult = turn.status === 'approval' ? { status: 'done', reply: VOICE_APPROVAL } : turn;
       return {
         result,
         afterReply: () => titleConversation(db, conversation, c.text, result, { settings, createModel: openRouterModel, hooks }),
@@ -314,6 +335,9 @@ export function routineReport(run: Pick<AgentRoutineRun, 'reply'>, result: Agent
       return { outcome: 'blocked', detail: result.reply, notifyText: null };
     case 'cancelled':
       return { outcome: 'retry', detail: 'Interrompida', notifyText: null };
+    case 'approval':
+      // Routines never get tools that ask (ADR 0013); kept for the exhaustive switch.
+      return { outcome: 'blocked', detail: 'Pediu aprovação sem ninguém presente', notifyText: null };
     case 'failed':
       return RETRYABLE.includes(result.reply)
         ? { outcome: 'retry', detail: result.reply, notifyText: null }

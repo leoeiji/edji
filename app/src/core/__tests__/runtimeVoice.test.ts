@@ -2,7 +2,9 @@ import { simulateReadableStream } from 'ai';
 import type { PendingCommand } from '../../../modules/edji-assistant';
 import { listConversations, loadMessages, SAVE_VOICE_SETTING, setSetting } from '../chatStore';
 import { getDb } from '../db';
-import { processPendingCommands } from '../runtime';
+import { addServer, setToolAccess, syncTools } from '../mcp/store';
+import { NEEDS_CHAT } from '../mcp/tools';
+import { VOICE_APPROVAL, ensureReady, processPendingCommands } from '../runtime';
 
 type Part = Parameters<typeof simulateReadableStream>[0]['chunks'][number];
 const usage = {
@@ -109,5 +111,40 @@ describe('voice commands with saving off', () => {
     expect(await listConversations(await getDb())).toEqual([]);
     expect(mockNative.markSaved).not.toHaveBeenCalled();
     expect(JSON.stringify(mockPrompts[0])).toContain('Olá.');
+  });
+});
+
+describe('voice commands with an MCP tool that asks (ADR 0013)', () => {
+  const call = { type: 'tool-call', toolCallId: 'c1', toolName: 'mcp_github__issue_write', input: '{"title":"Roda"}' } as Part;
+
+  beforeEach(async () => {
+    await ensureReady();
+    const db = await getDb();
+    await db.execAsync('DELETE FROM mcp_tools; DELETE FROM mcp_servers;');
+    const s = await addServer(db, { name: 'GitHub', url: 'https://api.githubcopilot.com/mcp/x/issues' });
+    await syncTools(db, s.id, [
+      { name: 'issue_write', title: null, description: 'Abre issue.', parameters: { type: 'object', properties: {} }, readOnly: false, destructive: null },
+    ]);
+    await setToolAccess(db, s.id, 'issue_write', 'ask');
+  });
+
+  it('pause in a saved session, which sends the person to the chat to answer', async () => {
+    mockSteps = [step([call], 'tool-calls')];
+    mockNative.pendingCommands.mockResolvedValueOnce([voice(1, 'abre uma issue da roda')]).mockResolvedValueOnce([]);
+    await processPendingCommands();
+    expect(mockNative.pushTool).toHaveBeenCalledWith(1, 'c1', 'MCP github · issue_write', 'approval', 'tool');
+    expect(mockNative.completeCommand).toHaveBeenCalledWith(1, 'done', VOICE_APPROVAL);
+    const [conversation] = await listConversations(await getDb());
+    const [, reply] = await loadMessages(await getDb(), conversation.id);
+    expect(reply.status).toBe('approval');
+  });
+
+  it('refuse to run in a session that is not saved, since nobody could approve', async () => {
+    await setSetting(await getDb(), SAVE_VOICE_SETTING, '0');
+    mockSteps = [step([call], 'tool-calls'), step(say('Peça pelo chat.'))];
+    mockNative.pendingCommands.mockResolvedValueOnce([voice(1, 'abre uma issue da roda')]).mockResolvedValueOnce([]);
+    await processPendingCommands();
+    expect(JSON.stringify(mockPrompts[1])).toContain(NEEDS_CHAT);
+    expect(mockNative.completeCommand).toHaveBeenCalledWith(1, 'done', 'Peça pelo chat.');
   });
 });
