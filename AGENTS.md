@@ -169,7 +169,7 @@ Consulte `docs/references/edji-brandbook-01.html` (Brandbook 01, conceito v1.0) 
 
 - `AGENTS.md`: contexto e instruções vivas do repositório.
 - `CONTRIBUTING.md`: orientações de contribuição e template de descrição de PR.
-- `README.md`: apresentação do projeto.
+- `README.md`: apresentação, instalação, privacidade, desenvolvimento e lançamento; atualize-o quando mudar o que o app faz.
 - `app/`: app Expo (TypeScript). Configuração em `app.config.ts` (também assina a release com a chave do Edji quando `EDJI_KEYSTORE_FILE` existe); a versão vem só do `package.json` (`versionName`; `versionCode` = MAJOR×1.000.000 + MINOR×10.000 + PATCH×100 + N, com N da candidata `-rc.N` ou 99 na final, copiado em `src/core/version.ts` porque o config do Expo não importa TS local; ADR 0007). Para lançar: `npm version X.Y.Z` em `app/`, commit e tag `vX.Y.Z` na `main` depois do merge. Candidata: `npm version X.Y.Z-rc.N` e tag `vX.Y.Z-rc.N`, que pode ser na branch do PR para testar no aparelho; sai como prerelease e só chega a quem ligou "Versões de teste". `npm test` (Jest) e `npm run typecheck`. Pastas `android/` e `ios/` são geradas por `npx expo prebuild` e ignoradas; nunca edite à mão.
   - `index.ts` (entrada do Expo): carrega `src/polyfills.ts` primeiro, registra a task Headless JS `EdjiCommand` e o `src/App.tsx`.
   - `src/`, com imports pelo alias `@/` (`tsconfig.json` `paths` e `moduleNameMapper` do Jest):
