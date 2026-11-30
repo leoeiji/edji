@@ -16,6 +16,56 @@ export const MAX_MCP_REPLY = 8000;
 
 const CUT = '\n… (resposta cortada)';
 
+/** The part of `@ai-sdk/mcp`'s client a session uses. */
+export type RawMcpClient = {
+  listTools(o: { params?: { cursor: string }; options?: { signal: AbortSignal } }): Promise<{ tools: unknown[]; nextCursor?: string }>;
+  callTool(o: { name: string; arguments: Record<string, unknown>; options?: { signal: AbortSignal } }): Promise<unknown>;
+  close(): Promise<void>;
+};
+
+/** Pages of `tools/list` read at most: a server with more tools than that is cut. */
+export const MAX_LIST_PAGES = 10;
+
+/**
+ * A session over [client]. The tool list is read once per session before the
+ * first call, even though turns take the tools from the store: the client
+ * learns there which arguments go also as `Mcp-Param-*` headers
+ * (`x-mcp-header` in the schema), and servers like GitHub's refuse a call
+ * without them.
+ */
+export function wrapClient(client: RawMcpClient): McpConnection {
+  let listed: Promise<DiscoveredTool[]> | null = null;
+  async function readList(signal?: AbortSignal): Promise<DiscoveredTool[]> {
+    const tools: ListedTool[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_LIST_PAGES; page++) {
+      const r = await client.listTools({ ...(cursor ? { params: { cursor } } : {}), ...(signal ? { options: { signal } } : {}) });
+      tools.push(...(r.tools as ListedTool[]));
+      cursor = r.nextCursor;
+      if (!cursor) break;
+    }
+    return toDiscovered(tools);
+  }
+  return {
+    listTools(signal) {
+      listed = readList(signal);
+      return listed;
+    },
+    async callTool(name, args, signal) {
+      if (!listed) listed = readList(signal);
+      try {
+        await listed;
+      } catch (e) {
+        listed = null;
+        throw e;
+      }
+      const r = await client.callTool({ name, arguments: args, ...(signal ? { options: { signal } } : {}) });
+      return toToolResult(r as { content?: CallContent[]; isError?: boolean; toolResult?: unknown });
+    },
+    close: () => client.close(),
+  };
+}
+
 /** A tool as `tools/list` returns it. */
 export type ListedTool = {
   name: string;
@@ -66,13 +116,34 @@ export function toToolResult(result: { content?: CallContent[]; isError?: boolea
   return { ok: true, reply: reply || 'Feito.' };
 }
 
-/** A short Portuguese reason a connection or call failed. Never includes the token or the server's text. */
+/** The longest server reason kept in an error: enough to tell what broke, short enough for a card. */
+const MAX_ERROR_DETAIL = 200;
+
+/**
+ * A short Portuguese reason a connection or call failed. Known HTTP statuses
+ * get a fixed sentence; anything else names the server and adds its short
+ * reason (first line, cut), so the person and the model can tell what broke.
+ * Tokens are masked, in case a server echoes one.
+ */
 export function describeMcpError(error: unknown, serverName: string): string {
   const status = httpStatus(error);
   if (status === 401 || status === 403) return `O token do ${serverName} não funcionou. Confira na tela MCP.`;
   if (status === 404) return `O ${serverName} não respondeu nesse endereço. Confira a URL na tela MCP.`;
   if (status === 429) return `O ${serverName} pediu uma pausa. Tente de novo em instantes.`;
-  return `Não consegui falar com o ${serverName}.`;
+  const detail = errorDetail(error);
+  return detail ? `Não consegui falar com o ${serverName}: ${detail}` : `Não consegui falar com o ${serverName}.`;
+}
+
+function errorDetail(error: unknown): string | null {
+  const message = error && typeof error === 'object' ? (error as { message?: unknown }).message : undefined;
+  if (typeof message !== 'string') return null;
+  const line = message
+    .split('\n')[0]
+    .replace(/^MCP HTTP Transport Error:\s*/i, '')
+    .replace(/\b(Bearer\s+\S+|github_pat_\w+|gh[pousr]_\w+)/gi, '…')
+    .trim();
+  if (!line) return null;
+  return line.length > MAX_ERROR_DETAIL ? `${line.slice(0, MAX_ERROR_DETAIL - 1)}…` : line;
 }
 
 function httpStatus(error: unknown, depth = 0): number | undefined {

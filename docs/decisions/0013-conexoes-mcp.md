@@ -30,7 +30,7 @@ O celular não roda processos locais, então só servidores remotos por HTTP. O 
   - O token fica no `expo-secure-store` (`mcp_token_<servidor>`), nunca no banco.
 - **Acesso por tool, três estados:** `off` (o modelo não vê), `ask` (o modelo vê, mas cada chamada espera a aprovação da pessoa) e `allow` (roda direto). Todo tool descoberto entra `off`, inclusive um que aparece numa atualização. As anotações (`readOnlyHint`, `destructiveHint`) vêm do servidor e não são confiáveis: viram só um selo na tela ("Só leitura", "Escreve", "Pode apagar"), nunca uma permissão.
 - **Atualizar a lista é um toque** ("Atualizar ferramentas" na tela). Isso conecta, chama `tools/list` e grava `mcp_tools`, mantendo o acesso dos que já existiam. Tools que sumiram do servidor saem da lista.
-- **No turno:** os tools com acesso `ask` ou `allow` dos servidores ligados vêm do banco, sem rede. A sessão MCP abre na primeira chamada e fica aberta para as próximas, fechando depois de 60 s sem uso; URL ou token novos abrem outra. Servidor fora do ar vira erro do tool ("Não consegui falar com o GitHub."), e o turno segue; a sessão é descartada para a próxima chamada tentar de novo. A resposta do tool é cortada em 8.000 caracteres. O modelo vê a descrição com o prefixo "[GitHub, via MCP]".
+- **No turno:** os tools com acesso `ask` ou `allow` dos servidores ligados vêm do banco, sem rede. A sessão MCP abre na primeira chamada e lê o `tools/list` uma vez antes dela, sem mexer no banco: é ali que o `@ai-sdk/mcp` aprende quais argumentos vão também como header `Mcp-Param-<nome>` (`x-mcp-header` no schema), e o GitHub recusa a chamada sem eles (`-32020 header mismatch`). A sessão fica aberta para as próximas chamadas, fechando depois de 60 s sem uso; URL ou token novos abrem outra. Servidor fora do ar vira erro do tool ("Não consegui falar com o GitHub: <motivo>", com a primeira linha do erro cortada em 200 caracteres e tokens mascarados), e o turno segue; a sessão é descartada para a próxima chamada tentar de novo. A resposta do tool é cortada em 8.000 caracteres. O modelo vê a descrição com o prefixo "[GitHub, via MCP]".
 - **Nomes:** o modelo vê `mcp_<servidor>__<tool>`, com caracteres fora de `[A-Za-z0-9_-]` trocados por `_` e cortado em 64; é também o nome guardado na chamada (`chat_parts.tool_name`) e o dos eventos de hook. O `AgentTool` ganhou `modelName`, e o agente monta um mapa por turno do nome do modelo para o do tool, sem passar pelo `pluginToolName`. Ids de plugin `mcp` e `mcp_*` são reservados. O cartão e o chip mostram "MCP github · issue_write".
 - **Hooks (0011):** os tools MCP passam pelo `withHooks` como qualquer outro, com o nome do modelo no evento. Um plugin pode vetar ou auditar uma chamada MCP.
 
@@ -59,12 +59,13 @@ O celular não roda processos locais, então só servidores remotos por HTTP. O 
 
 ## Privacidade
 
-Cada servidor ligado é um destino de rede novo, e ligá-lo é o opt-in. Vão ao servidor só os argumentos dos tools que o modelo chama e a pessoa permitiu. A lista de tools só se atualiza com um toque. Descrições e respostas dos tools (ex.: o corpo de uma issue) são texto de terceiros e vão ao modelo como qualquer resultado de tool, então podem tentar instruir o modelo. Por isso os tools começam desligados, as escritas pedem aprovação e as rotinas não veem MCP. O token fica só no aparelho, no `expo-secure-store`.
+Cada servidor ligado é um destino de rede novo, e ligá-lo é o opt-in. Vão ao servidor só os argumentos dos tools que o modelo chama e a pessoa permitiu. A lista de tools que o modelo vê só se atualiza com um toque; a sessão relê a lista do servidor uma vez, antes da primeira chamada, sem gravá-la. Descrições e respostas dos tools (ex.: o corpo de uma issue) são texto de terceiros e vão ao modelo como qualquer resultado de tool, então podem tentar instruir o modelo. Por isso os tools começam desligados, as escritas pedem aprovação e as rotinas não veem MCP. O token fica só no aparelho, no `expo-secure-store`.
 
 ## Consequências
 
 - O agente ganha tools de fora sem nova versão do app, só por configuração.
 - `chat_parts` ganha um estado novo e o turno ganha um caminho de continuação (`useChat`, `chatTurn`, `ToolCard`).
 - Mais uma dependência (`@ai-sdk/mcp`, com `pkce-challenge`), travada na versão que divide o `@ai-sdk/provider-utils` com o `ai`.
+- Verificado só pelo Node contra o servidor real: sem a leitura da lista na sessão, toda chamada com `owner`/`repo` falhava (achado no S26 com a `rc.5`).
 - A validar no aparelho: o streaming pelo `expo/fetch` contra o servidor do GitHub, a aprovação no chat e a passagem da voz para o chat.
 - Fica para depois: OAuth, `resources` e prompts MCP, "Sempre permitir" direto no cartão e o nome do servidor (em vez do id) no cartão.

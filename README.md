@@ -37,7 +37,7 @@ Para receber as versões de teste pelo próprio app, ligue **Versões de teste**
   - o texto das memórias e das buscas, para gerar os embeddings;
   - cada turno de conversa guardada, para o modelo leve, se a memória estiver aprendendo.
 - **O áudio nunca sai do aparelho**, e a transcrição é feita nele.
-- **Servidores MCP que você ligar** recebem o que o agente manda nas chamadas às ferramentas que você liberou, junto com o seu token. A lista de ferramentas só é lida do servidor quando você toca em "Atualizar". O token fica no armazenamento seguro do aparelho. As rotinas nunca usam MCP.
+- **Servidores MCP que você ligar** recebem o que o agente manda nas chamadas às ferramentas que você liberou, junto com o seu token. A lista de ferramentas que o agente vê só muda quando você toca em "Atualizar"; numa conversa, o app relê a lista do servidor uma vez por sessão, antes da primeira chamada, porque o servidor exige. O token fica no armazenamento seguro do aparelho. As rotinas nunca usam MCP.
 - **Rotinas que perguntam ao agente** usam o texto de uma notificação sem você estar presente. Por isso têm uma autorização própria, desligada por padrão.
 - **Ficam no celular:** conversas, memórias, finanças, rotinas, métricas de uso e os tokens dos servidores MCP.
 - **Procurar atualização** é uma consulta ao GitHub. Só acontece quando você toca em "Procurar" ou liga a verificação diária.

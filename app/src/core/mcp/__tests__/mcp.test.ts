@@ -4,7 +4,7 @@ import { openTestDb } from '@/testing/nodeSqlite';
 import { applyMigrations } from '../../db';
 import { toolLabel, validatePlugins } from '../../registry';
 import type { Plugin } from '../../plugin';
-import { MAX_MCP_REPLY, describeMcpError, toDiscovered, toToolResult, type McpConnection } from '../client';
+import { MAX_MCP_REPLY, describeMcpError, toDiscovered, toToolResult, wrapClient, type McpConnection, type RawMcpClient } from '../client';
 import type { McpDeps } from '../deps';
 import { mcpModelName, parseMcpName } from '../names';
 import {
@@ -197,7 +197,7 @@ describe('MCP tools in a turn', () => {
     await withTools({ issue_read: 'allow' });
     const fake = fakeDeps({ connectError: new TypeError('Network request failed') });
     const [read] = await mcpTools(db, { approvals: true, deps: fake.deps });
-    expect(await read.execute({}, { callId: 'c1', origin: { source: 'chat' } })).toEqual({ ok: false, reply: 'Não consegui falar com o GitHub.' });
+    expect(await read.execute({}, { callId: 'c1', origin: { source: 'chat' } })).toEqual({ ok: false, reply: 'Não consegui falar com o GitHub: Network request failed' });
   });
 
   it('goes through the plugin hooks: a veto stops the call', async () => {
@@ -260,9 +260,54 @@ describe('MCP names and replies', () => {
     });
   });
 
-  it('never echoes the server text in connection errors', () => {
+  it('names the reason of a failure, short and without the token', () => {
     expect(describeMcpError(new Error('HTTP 403: token ghp_segredo inválido'), 'GitHub')).toBe('O token do GitHub não funcionou. Confira na tela MCP.');
     expect(describeMcpError({ status: 429 }, 'GitHub')).toBe('O GitHub pediu uma pausa. Tente de novo em instantes.');
-    expect(describeMcpError(new Error('boom'), 'GitHub')).toBe('Não consegui falar com o GitHub.');
+    expect(describeMcpError(new Error('header mismatch: missing Mcp-Param-owner header for parameter "owner"'), 'GitHub')).toBe(
+      'Não consegui falar com o GitHub: header mismatch: missing Mcp-Param-owner header for parameter "owner"',
+    );
+    const leaky = describeMcpError(new Error('MCP HTTP Transport Error: falhou com Bearer github_pat_11ABC e ghp_xyz\ncorpo inteiro'), 'GitHub');
+    expect(leaky).toBe('Não consegui falar com o GitHub: falhou com … e …');
+    expect(describeMcpError(new Error('x'.repeat(500)), 'GitHub').length).toBeLessThan(260);
+    expect(describeMcpError(null, 'GitHub')).toBe('Não consegui falar com o GitHub.');
+  });
+
+  it('reads the tool list once per session before the first call, so the client knows the Mcp-Param headers', async () => {
+    const log: string[] = [];
+    const raw: RawMcpClient = {
+      listTools: async (o) => {
+        log.push(`list ${o.params?.cursor ?? ''}`.trim());
+        return o.params?.cursor ? { tools: [] } : { tools: [{ name: 'list_issues', inputSchema: {} }], nextCursor: 'p2' };
+      },
+      callTool: async (o) => {
+        log.push(`call ${o.name}`);
+        return { content: [{ type: 'text', text: 'ok' }] };
+      },
+      close: async () => {},
+    };
+    const session = wrapClient(raw);
+    expect(await session.callTool('list_issues', { owner: 'leoeiji' })).toEqual({ ok: true, reply: 'ok' });
+    await session.callTool('list_issues', { owner: 'leoeiji' });
+    expect(log).toEqual(['list', 'list p2', 'call list_issues', 'call list_issues']);
+  });
+
+  it('tries the list again on the next call when it failed', async () => {
+    let fail = true;
+    const calls: string[] = [];
+    const session = wrapClient({
+      listTools: async () => {
+        if (fail) throw new Error('caiu');
+        return { tools: [] };
+      },
+      callTool: async (o) => {
+        calls.push(o.name);
+        return { content: [] };
+      },
+      close: async () => {},
+    });
+    await expect(session.callTool('a', {})).rejects.toThrow('caiu');
+    fail = false;
+    await session.callTool('a', {});
+    expect(calls).toEqual(['a']);
   });
 });
