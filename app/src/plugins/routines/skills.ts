@@ -1,0 +1,47 @@
+import type { PluginSkill } from '@/core/skills/types';
+
+/**
+ * How-tos the agent loads on demand (ADR 0010). The step-by-step lives here,
+ * not in the tool descriptions, so it costs tokens only when a routine is
+ * being made or fixed. Tool names are as the model sees them (`routines__create`).
+ */
+export const ROUTINE_SKILLS: PluginSkill[] = [
+  {
+    id: 'create_routine',
+    name: 'Criar uma rotina',
+    when: 'Quando a pessoa pedir para o celular fazer algo sozinho quando algo acontecer ("quando eu...", "toda vez que...", "às 8h...").',
+    instructions: [
+      'Como criar uma rotina (gatilho, etapas opcionais, ações):',
+      '1. Entenda o gatilho e as ações. Se faltar um dos dois, pergunte uma coisa só.',
+      '2. Gatilho, sem inventar ids nem formatos:',
+      '- Bluetooth, Wi-Fi ou lugar: routines__find_target. Lugar ainda não salvo: peça que a pessoa esteja lá e use routines__save_place.',
+      '- Horário: hora HH:MM e dias da semana (vazio = todo dia).',
+      '- Notificação: ache o app com routines__find_app e leia um exemplo real com routines__sample_notifications. Sem exemplo na tela, peça que a pessoa cole um ou espere chegar o próximo.',
+      '3. Ações, na ordem pedida: abrir app (pacote de routines__find_app), abrir link, mostrar aviso, modo de som.',
+      '- Para registrar dados, prefira run_tool com um tool disponível (ex.: finance.add) a ask_agent.',
+      '- ask_agent só quando a ação precisa de julgamento; ele depende de um opt-in desligado por padrão.',
+      '4. Etapas só quando a ação usa algo do gatilho: match para filtrar, extract para tirar um valor com regex, number para converter. Passe valores com {"ref": "<etapa>.output.<nome>"}.',
+      '- Em notificação, passe input.notification_id como chave de duplicata (dedupKey) e input.posted_at como data quando o tool aceitar.',
+      '5. Com etapas, guarde 2 ou 3 exemplos em examples, incluindo um que deve ser ignorado (skip). Rode routines__test até todos passarem; não salve antes.',
+      '6. Crie com routines__create. Se a resposta citar permissão ou opt-in faltando, repita isso para a pessoa: resolve-se na aba Permissões.',
+      '7. Confirme em uma frase: "Quando <gatilho>, <ações>."',
+    ].join('\n'),
+  },
+  {
+    id: 'fix_failure',
+    name: 'Consertar uma rotina que falhou',
+    when: 'Quando a pessoa disser que uma rotina falhou, não funcionou ou deixou de registrar algo.',
+    instructions: [
+      'Como consertar uma rotina:',
+      '1. routines__list_failures (com routineId, se souber qual): onde e por que falhou, e a entrada guardada.',
+      '2. Se o motivo for permissão, opt-in ou plugin desligado, não mexa na rotina: diga o que falta e onde resolver.',
+      '3. Reproduza com routines__test, passando a rotina atual e os failureIds.',
+      '4. Corrija só o que falhou, em geral o regex de uma etapa. A entrada guardada é o formato real; não invente outro.',
+      '5. Acrescente a entrada que falhou em examples, com a saída esperada, ou skip se era para ignorar.',
+      '6. Rode routines__test de novo, com os exemplos e os failureIds, até tudo passar.',
+      '7. Salve com routines__update mandando a rotina completa, depois reprocesse cada falha com routines__retry_failure.',
+      '8. Diga em uma ou duas frases o que estava errado e quantas falhas foram reprocessadas.',
+      'Descartar uma falha (routines__discard_failure) só quando a pessoa pedir.',
+    ].join('\n'),
+  },
+];

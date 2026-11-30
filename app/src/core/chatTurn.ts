@@ -2,6 +2,7 @@ import type { LanguageModel } from 'ai';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { runAgent, type AgentResult, type AgentTool, type AssistantPart, type ToolEvent } from '@/agent/agent';
 import { loadForModel, type Attachment, type AttachmentReader, type ModelAttachment } from '@/agent/attachments';
+import type { HookDispatcher } from '@/agent/hooks';
 import { generateTitle } from '@/agent/light';
 import type { ModelSettings } from '@/agent/settings';
 import {
@@ -33,6 +34,8 @@ export type TurnInput = {
   createModel(apiKey: string, model: string): LanguageModel;
   instructions?: string;
   tools?: AgentTool[];
+  /** Plugin hooks (ADR 0011); the tools must be wrapped by the same dispatcher. */
+  hooks?: HookDispatcher;
   signal?: AbortSignal;
   /** The reply's parts so far, after every change: for the chat screen. */
   onParts?(parts: AssistantPart[]): void;
@@ -98,6 +101,7 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
     write(() => savePart(db, messageId, seq, part));
   };
   const changed = () => input.onParts?.(parts.slice());
+  const origin = { source: input.source ?? 'chat', conversationId, messageId, voiceSessionId: input.voiceSessionId ?? null };
 
   const result = await runAgent({
     messages: [...history, { role: 'user', content: userText, ...(current.length ? { attachments: current } : {}) }],
@@ -107,9 +111,10 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
     tools: input.tools,
     signal: input.signal,
     onActivity: input.onActivity,
+    hooks: input.hooks,
+    origin,
     onStep: (m) => {
       const at = now();
-      const origin = { source: input.source ?? 'chat', conversationId, messageId, voiceSessionId: input.voiceSessionId ?? null };
       write(() => recordStep(db, origin, m, at));
     },
     onText: (full) => {
@@ -176,11 +181,12 @@ export async function titleConversation(
   conversation: Pick<Conversation, 'id' | 'titleStatus'>,
   userText: string,
   result: AgentResult,
-  deps: { settings: ModelSettings; createModel(apiKey: string, model: string): LanguageModel },
+  deps: { settings: ModelSettings; createModel(apiKey: string, model: string): LanguageModel; hooks?: HookDispatcher },
 ): Promise<void> {
   if (conversation.titleStatus !== 'pending' || result.status !== 'done') return;
-  const usage = usageRecorder(db, { source: 'title', conversationId: conversation.id });
-  const title = await generateTitle(userText, result.reply, { ...deps, onStep: usage.onStep });
+  const origin = { source: 'title' as const, conversationId: conversation.id };
+  const usage = usageRecorder(db, origin);
+  const title = await generateTitle(userText, result.reply, { ...deps, origin, onStep: usage.onStep });
   await usage.flush();
   await settleTitle(db, conversation.id, title);
 }

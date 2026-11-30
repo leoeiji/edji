@@ -1,5 +1,6 @@
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
+import type { HookDispatcher, ObserverEvent } from '../hooks';
 import { cleanTitle, fallbackTitle, generateTitle, runLight } from '../light';
 
 const usage = {
@@ -68,5 +69,26 @@ describe('fallbackTitle', () => {
     expect(fallbackTitle('registra 38 reais de padaria')).toBe('Registra 38 reais de padaria');
     expect(fallbackTitle('quero uma rotina pro spotify quando eu entrar no carro')).toBe('Quero uma rotina pro spotify quando…');
     expect(fallbackTitle('   ')).toBe('Conversa');
+  });
+});
+
+describe('runLight hooks', () => {
+  it('lets turn.start add instructions and reports the call as a title turn', async () => {
+    const emitted: ObserverEvent[] = [];
+    const hooks: HookDispatcher = {
+      turnStart: jest.fn(async (e) => `${e.instructions}\n\nEm inglês.`),
+      toolBefore: async (e) => ({ input: e.input }),
+      emit: (o) => void emitted.push(o),
+      flush: async () => {},
+    };
+    const model = answering('Bread recipe');
+    expect(await runLight({ settings, createModel: () => model, hooks }, 'Dê um título.', 'Pedido: receita de pão')).toBe('Bread recipe');
+
+    expect(hooks.turnStart).toHaveBeenCalledWith(
+      expect.objectContaining({ origin: { source: 'title' }, model: 'autor/leve', tools: [], messages: [{ role: 'user', content: 'Pedido: receita de pão' }] }),
+    );
+    expect(model.doGenerateCalls[0].prompt[0]).toEqual({ role: 'system', content: 'Dê um título.\n\nEm inglês.' });
+    expect(emitted.map((o) => o.name)).toEqual(['step.end', 'turn.end']);
+    expect(emitted[1].event).toEqual(expect.objectContaining({ status: 'done', reply: 'Bread recipe' }));
   });
 });

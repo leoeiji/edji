@@ -10,7 +10,7 @@ import { runPersistedTurn, titleConversation } from '@/core/chatTurn';
 import type { LiveTurn } from '@/core/chatView';
 import { getDb } from '@/core/db';
 import { onChanged } from '@/core/events';
-import { agentTools, ensureReady } from '@/core/runtime';
+import { agentInstructions, agentTools, ensureReady, loadHooks } from '@/core/runtime';
 import { USAGE_TOPIC, conversationSteps, type UsageStep } from '@/core/usage';
 
 /**
@@ -81,6 +81,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
       setLive({ conversationId: conversation.id, userText, attachments, parts: [], fromMessageId });
       try {
         const settings = await loadModelSettings();
+        const hooks = await loadHooks();
         const result = await runPersistedTurn({
           db,
           conversationId: conversation.id,
@@ -89,8 +90,9 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
           reader: attachmentReader,
           settings,
           createModel: openRouterModel,
-          instructions: CHAT_INSTRUCTIONS,
-          tools: await agentTools(),
+          instructions: await agentInstructions(CHAT_INSTRUCTIONS),
+          tools: await agentTools(undefined, hooks),
+          hooks,
           signal: abort.signal,
           onStored: (id) => {
             fromMessageId = id;
@@ -101,7 +103,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
         controller.current = null;
         if (shown.current === conversation.id) setMessages(await loadMessages(db, conversation.id));
         setLive(null);
-        await titleConversation(db, conversation, userText || attachments[0]?.name || 'Anexo', result, { settings, createModel: openRouterModel });
+        await titleConversation(db, conversation, userText || attachments[0]?.name || 'Anexo', result, { settings, createModel: openRouterModel, hooks });
       } finally {
         controller.current = null;
         setLive(null);

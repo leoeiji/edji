@@ -1,11 +1,17 @@
 import { EdjiAssistant, assistantLog, type AgentRoutineRun, type PendingCommand, type RoutineToolRun } from '../../modules/edji-assistant';
 import { PLUGINS } from '@/plugins';
-import { MESSAGES, ROUTINE_INSTRUCTIONS, runAgent, type AgentResult, type AgentTool, type ChatMessage } from '@/agent/agent';
+import { INSTRUCTIONS, MESSAGES, ROUTINE_INSTRUCTIONS, runAgent, type AgentResult, type AgentTool, type ChatMessage } from '@/agent/agent';
+import { NO_HOOKS, type HookDispatcher } from '@/agent/hooks';
 import { applyMigrations, getDb, loadPluginStates, migratePlugins } from './db';
 import { fallbackTitle } from '@/agent/light';
 import { CHAT_MIGRATIONS, CHAT_SCHEMA_ID, createConversation, findVoiceConversation, savesVoiceConversations } from './chatStore';
 import { runPersistedTurn, titleConversation } from './chatTurn';
 import { emitChanged } from './events';
+import { createDispatcher, withHooks } from './hooks';
+import { catalogText, listSkills } from './skills/catalog';
+import { SKILLS_MIGRATIONS, SKILLS_SCHEMA_ID } from './skills/store';
+import { skillTools } from './skills/tools';
+import { skillDisplayName, type Skill } from './skills/types';
 import { USAGE_MIGRATIONS, USAGE_SCHEMA_ID, usageRecorder } from './usage';
 import { openRouterModel } from '@/agent/openrouter';
 import type { PluginContext, Tool } from './plugin';
@@ -21,6 +27,7 @@ export function ensureReady(): Promise<void> {
     const db = await getDb();
     await applyMigrations(db, CHAT_SCHEMA_ID, CHAT_MIGRATIONS);
     await applyMigrations(db, USAGE_SCHEMA_ID, USAGE_MIGRATIONS);
+    await applyMigrations(db, SKILLS_SCHEMA_ID, SKILLS_MIGRATIONS);
     await migratePlugins(db, PLUGINS);
   })();
   return ready;
@@ -35,24 +42,63 @@ export async function contextFor(pluginId: string): Promise<PluginContext> {
   };
 }
 
-/** Tools of the enabled plugins that pass [include], bound to their context, for the agent. */
-export async function agentTools(include: (tool: Tool<any>, pluginId: string) => boolean = () => true): Promise<AgentTool[]> {
+/**
+ * The hooks of the enabled plugins (ADR 0011), in [PLUGINS] order, each
+ * bound to its plugin's context. Load once per turn or run: a plugin turned
+ * off mid-turn keeps its hooks until the turn ends, like its tools.
+ */
+export async function loadHooks(): Promise<HookDispatcher> {
+  if (!PLUGINS.some((p) => p.hooks)) return NO_HOOKS;
+  const states = await loadPluginStates(await getDb());
+  const withHooksOn = enabledPlugins(PLUGINS, states).filter((p) => p.hooks);
+  const entries = await Promise.all(withHooksOn.map(async (p) => ({ pluginId: p.id, hooks: p.hooks!, ctx: await contextFor(p.id) })));
+  return createDispatcher(entries, assistantLog);
+}
+
+/**
+ * Tools of the enabled plugins that pass [include], bound to their context
+ * and wrapped by [hooks] (`tool.before`, `tool.after`),
+ * for the agent, plus the core's `skills.*` tools (ADR 0010; plugin id
+ * `skills` for [include]). The routine filter drops the skill tools: they
+ * are not `routineAction`.
+ */
+export async function agentTools(
+  include: (tool: Tool<any>, pluginId: string) => boolean = () => true,
+  hooks: HookDispatcher = NO_HOOKS,
+): Promise<AgentTool[]> {
   const states = await loadPluginStates(await getDb());
   const plugins = enabledPlugins(PLUGINS, states);
-  const bound = await Promise.all(
-    plugins.map(async (p) => {
-      const ctx = await contextFor(p.id);
-      return (p.tools ?? []).filter((t) => include(t, p.id)).map(
+  const bind = async (pluginId: string, tools: Tool<any>[]) => {
+    const ctx = await contextFor(pluginId);
+    return tools
+      .filter((t) => include(t, pluginId))
+      .map((t) => withHooks(t, hooks))
+      .map(
         (t): AgentTool => ({
           name: t.name,
           description: t.description,
           parameters: t.parameters,
-          execute: (params) => t.run(params, ctx),
+          execute: (params, call) => t.run(params, ctx, call),
         }),
       );
-    }),
-  );
+  };
+  const bound = await Promise.all([...plugins.map((p) => bind(p.id, p.tools ?? [])), bind('skills', skillTools(PLUGINS))]);
   return bound.flat();
+}
+
+/** [base] followed by the skill catalog (ADR 0010), when there is any enabled skill. */
+export async function agentInstructions(base: string): Promise<string> {
+  const catalog = catalogText(await listSkills(await getDb(), PLUGINS));
+  return catalog ? `${base}\n\n${catalog}` : base;
+}
+
+/** How a tool call reads on the voice session's chip; skills are read as "Leu a skill X" with a book. */
+export function voiceChip(name: string, skills: Pick<Skill, 'id' | 'name'>[], input: Record<string, unknown>): { label: string; kind: 'tool' | 'skill' } {
+  if (name === 'skills.load') {
+    const id = typeof input.id === 'string' ? input.id : '';
+    return { label: `Leu a skill ${skillDisplayName(id, skills)}`, kind: 'skill' };
+  }
+  return { label: toolLabel(PLUGINS, name), kind: 'tool' };
 }
 
 let processing: Promise<number> | null = null;
@@ -84,10 +130,11 @@ async function run(): Promise<number> {
     const commands = await EdjiAssistant.pendingCommands();
     if (commands.length === 0) break;
     for (const c of commands) {
-      const { result, afterReply } = await answer(c);
+      const { result, afterReply, hooks } = await answer(c);
       await EdjiAssistant.completeCommand(c.id, result.status, result.reply);
       assistantLog(`agente: comando ${c.id} → ${result.status}${result.status === 'done' ? '' : `: ${result.reply}`}`);
-      if (afterReply) afterReplies.push(afterReply().catch(() => {}));
+      // The title's hook events go to the same queue, so flush after it.
+      afterReplies.push((afterReply?.() ?? Promise.resolve()).catch(() => {}).then(() => hooks?.flush()));
       total++;
     }
   }
@@ -95,7 +142,7 @@ async function run(): Promise<number> {
   return total;
 }
 
-type Answer = { result: AgentResult; afterReply?: () => Promise<void> };
+type Answer = { result: AgentResult; afterReply?: () => Promise<void>; hooks?: HookDispatcher };
 
 /**
  * Answers one voice command. With saving on (the default), the session is a
@@ -115,12 +162,17 @@ async function answer(c: PendingCommand): Promise<Answer> {
   try {
     const db = await getDb();
     const settings = await loadModelSettings();
+    const skills = await listSkills(db, PLUGINS);
+    const hooks = await loadHooks();
     const live = {
+      instructions: await agentInstructions(INSTRUCTIONS),
       signal: controller.signal,
       createModel: openRouterModel,
-      tools: await agentTools(),
-      onToolEvent: (e: { id: string; name: string; state: 'running' | 'done' | 'failed' }) => {
-        if (!assistant.pushTool(c.id, e.id, toolLabel(PLUGINS, e.name), e.state)) controller.abort();
+      tools: await agentTools(undefined, hooks),
+      hooks,
+      onToolEvent: (e: { id: string; name: string; input: Record<string, unknown>; state: 'running' | 'done' | 'failed' }) => {
+        const chip = voiceChip(e.name, skills, e.input);
+        if (!assistant.pushTool(c.id, e.id, chip.label, e.state, chip.kind)) controller.abort();
       },
       onText: (text: string) => {
         if (first) {
@@ -149,13 +201,15 @@ async function answer(c: PendingCommand): Promise<Answer> {
       assistant.markSaved(c.id);
       return {
         result,
-        afterReply: () => titleConversation(db, conversation, c.text, result, { settings, createModel: openRouterModel }),
+        afterReply: () => titleConversation(db, conversation, c.text, result, { settings, createModel: openRouterModel, hooks }),
+        hooks,
       };
     }
-    const usage = usageRecorder(db, { source: 'voice', voiceSessionId: c.sessionId ?? null });
-    const result = await runAgent({ messages: messagesFor(c), settings, onStep: usage.onStep, ...live });
+    const origin = { source: 'voice' as const, voiceSessionId: c.sessionId ?? null };
+    const usage = usageRecorder(db, origin);
+    const result = await runAgent({ messages: messagesFor(c), settings, onStep: usage.onStep, origin, ...live });
     await usage.flush();
-    return { result };
+    return { result, hooks };
   } finally {
     clearInterval(poll);
   }
@@ -191,14 +245,15 @@ async function runRoutines(): Promise<number> {
   await ensureReady();
   const runs = await EdjiAssistant.pendingRoutineRuns();
   if (runs.length === 0) return 0;
+  const hooks = await loadHooks();
   // The model and its tools load only when some firing asks the agent.
   let agent: Promise<[ModelSettings, AgentTool[]]> | null = null;
   for (const run of runs) {
     let report: RoutineReport;
     if (run.kind === 'run_tool') {
-      report = await runRoutineTool(run);
+      report = await runRoutineTool(run, hooks);
     } else {
-      agent ??= Promise.all([loadModelSettings(), agentTools((t) => t.routineAction === true)]);
+      agent ??= Promise.all([loadModelSettings(), agentTools((t) => t.routineAction === true, hooks)]);
       const [settings, tools] = await agent;
       const usage = usageRecorder(await getDb(), { source: 'routine' });
       const result = await runAgent({
@@ -208,6 +263,8 @@ async function runRoutines(): Promise<number> {
         instructions: ROUTINE_INSTRUCTIONS,
         createModel: openRouterModel,
         onStep: usage.onStep,
+        hooks,
+        origin: { source: 'routine', routineRunId: run.id },
       });
       await usage.flush();
       report = routineReport(run, result);
@@ -215,6 +272,7 @@ async function runRoutines(): Promise<number> {
     await EdjiAssistant.completeRoutineRun(run.id, report.outcome, report.detail, report.notifyText);
     assistantLog(`rotina: execução ${run.id} → ${report.outcome}`);
   }
+  await hooks.flush();
   return runs.length;
 }
 
@@ -226,14 +284,16 @@ const MAX_DETAIL_LENGTH = 120;
 /**
  * Calls the tool of a `run_tool` firing. Checked again here: the plugin may
  * have been turned off, or the tool unmarked, since the routine was saved.
+ * Goes through the tool hooks like any agent call (ADR 0011).
  */
-export async function runRoutineTool(run: Pick<RoutineToolRun, 'tool' | 'args'>): Promise<RoutineReport> {
+export async function runRoutineTool(run: Pick<RoutineToolRun, 'id' | 'tool' | 'args'>, hooks: HookDispatcher = NO_HOOKS): Promise<RoutineReport> {
   const states = await loadPluginStates(await getDb());
   const plugin = enabledPlugins(PLUGINS, states).find((p) => p.tools?.some((t) => t.name === run.tool && t.routineAction));
   const tool = plugin?.tools?.find((t) => t.name === run.tool);
   if (!plugin || !tool) return { outcome: 'blocked', detail: `${run.tool} não está disponível (plugin desligado?)`, notifyText: null };
   try {
-    const result = await tool.run(run.args, await contextFor(plugin.id));
+    const call = { callId: `routine-${run.id}`, origin: { source: 'routine' as const, routineRunId: run.id } };
+    const result = await withHooks(tool, hooks).run(run.args, await contextFor(plugin.id), call);
     // A success reply may quote the notification ("gasto em PADARIA X"), so the run log keeps a generic detail.
     if (result.ok) return { outcome: 'done', detail: `${run.tool}: feito`, notifyText: null };
     return { outcome: 'failed', detail: result.reply.slice(0, MAX_DETAIL_LENGTH), notifyText: null };

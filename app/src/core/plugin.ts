@@ -1,5 +1,16 @@
 import type { ComponentType } from 'react';
 import type { SQLiteDatabase } from 'expo-sqlite';
+import type {
+  StepEndEvent,
+  ToolAfterEvent,
+  ToolBeforeEvent,
+  ToolBeforeResult,
+  ToolCall,
+  TurnEndEvent,
+  TurnStartEvent,
+  TurnStartResult,
+} from '@/agent/hooks';
+import type { PluginSkill } from './skills/types';
 
 /** What a plugin's tools and views receive. */
 export type PluginContext = {
@@ -38,7 +49,8 @@ export type Tool<P = Record<string, unknown>> = {
   label: string;
   description: string;
   parameters: ParameterSchema;
-  run(params: P, ctx: PluginContext): Promise<ToolResult>;
+  /** [call] says who called (ADR 0011): chat, voice, routine; absent when the app calls a tool itself. */
+  run(params: P, ctx: PluginContext, call?: ToolCall): Promise<ToolResult>;
   /**
    * A routine may call it with no model and nobody present (`run_tool`, ADR
    * 0005). Only local tools (no network) with flat parameters (string,
@@ -51,7 +63,28 @@ export type Tool<P = Record<string, unknown>> = {
 /** A screen shown as an item of the app's side panel. */
 export type PluginView = {
   title: string;
+  /** `agent` puts the item inside the side panel's "Agente" group, after Skills. */
+  group?: 'agent';
   Component: ComponentType<{ ctx: PluginContext }>;
+};
+
+type Maybe<T> = T | Promise<T>;
+
+/**
+ * Functions a plugin runs around the agent's actions (ADR 0011). They fire for
+ * every source (`event.origin.source`: chat, voice, routine, title) while the
+ * plugin is on, in [PLUGINS] order, with no timeout: a slow interceptor delays
+ * the reply. A handler that throws is logged and skipped. `turn.start` and
+ * `tool.before` intercept; the rest only observe and never delay the reply.
+ */
+export type PluginHooks = {
+  /** May add instructions for this model call. */
+  'turn.start'?(event: TurnStartEvent, ctx: PluginContext): Maybe<TurnStartResult>;
+  'turn.end'?(event: TurnEndEvent, ctx: PluginContext): Maybe<void>;
+  'step.end'?(event: StepEndEvent, ctx: PluginContext): Maybe<void>;
+  /** May veto the call (`{ veto: 'reply' }`) or replace its input (`{ input }`); the next plugin sees the new input. */
+  'tool.before'?(event: ToolBeforeEvent, ctx: PluginContext): Maybe<ToolBeforeResult>;
+  'tool.after'?(event: ToolAfterEvent, ctx: PluginContext): Maybe<void>;
 };
 
 /** A schema step for the plugin's own tables (prefixed with the plugin id). */
@@ -67,7 +100,11 @@ export type Plugin = {
   version: string;
   enabledByDefault: boolean;
   tools?: Tool<any>[];
+  /** Skills the agent can load while this plugin is on (ADR 0010). Read-only for the user. */
+  skills?: PluginSkill[];
   view?: PluginView;
+  /** Functions run around the agent's actions (ADR 0011). */
+  hooks?: PluginHooks;
   migrations?: Migration[];
   /**
    * Called with the plugin's state at startup and whenever the user flips

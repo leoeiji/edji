@@ -1,6 +1,18 @@
 import type { AgentRoutineRun, PendingCommand, PendingRoutineRun, RoutineToolRun } from '../../../modules/edji-assistant';
 import { MESSAGES, ROUTINE_INSTRUCTIONS, runAgent } from '@/agent/agent';
-import { messagesFor, processPendingCommands, processPendingRoutineRuns, routineReport, WAITING_POLL_MS } from '../runtime';
+import type { ToolBeforeEvent } from '@/agent/hooks';
+import { createDispatcher } from '../hooks';
+import {
+  agentInstructions,
+  agentTools,
+  messagesFor,
+  processPendingCommands,
+  processPendingRoutineRuns,
+  routineReport,
+  runRoutineTool,
+  voiceChip,
+  WAITING_POLL_MS,
+} from '../runtime';
 
 const mockDb: Record<string, jest.Mock> = {
   execAsync: jest.fn(),
@@ -86,6 +98,18 @@ describe('processPendingCommands', () => {
   });
 });
 
+describe('voice origin', () => {
+  it('marks an unsaved voice turn as voice, with its session', async () => {
+    mockNative.pendingCommands.mockResolvedValueOnce([{ ...command(1, 'oi'), sessionId: 's1' }]).mockResolvedValueOnce([]);
+    // Saving voice conversations is off; other reads (migrations) see nothing.
+    mockDb.getFirstAsync.mockImplementation(async (sql: string) => (sql.includes('FROM app_settings') ? { value: '0' } : null));
+    mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Oi.' });
+    await processPendingCommands();
+    expect(mockedRunAgent.mock.calls[0][0].origin).toEqual({ source: 'voice', voiceSessionId: 's1' });
+    mockDb.getFirstAsync.mockReset();
+  });
+});
+
 describe('messagesFor', () => {
   it('puts the new transcript after the session history', () => {
     const history = [
@@ -165,6 +189,24 @@ describe('processPendingRoutineRuns', () => {
     expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(7, 'done', 'Agente respondeu', 'Gasto de R$ 45,90 registrado.');
   });
 
+  it('tells the agent the turn comes from the routine firing, for the hooks', async () => {
+    mockNative.pendingRoutineRuns.mockResolvedValueOnce([run(7)]);
+    mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Registrado.' });
+    await processPendingRoutineRuns();
+    expect(mockedRunAgent.mock.calls[0][0].origin).toEqual({ source: 'routine', routineRunId: 7 });
+  });
+
+  it('runs a run_tool firing through the tool hooks, which may veto it', async () => {
+    const seen: ToolBeforeEvent[] = [];
+    const hooks = createDispatcher(
+      [{ pluginId: 'guard', ctx: {} as never, hooks: { 'tool.before': (e) => (seen.push(e), { veto: 'Bloqueado pelo guarda.' }) } }],
+      jest.fn(),
+    );
+    const report = await runRoutineTool({ id: 8, tool: 'finance.add', args: { amount: 45.9, direction: 'out', description: 'PADARIA X' } }, hooks);
+    expect(report).toEqual({ outcome: 'failed', detail: 'Bloqueado pelo guarda.', notifyText: null });
+    expect(seen[0]).toEqual(expect.objectContaining({ callId: 'routine-8', origin: { source: 'routine', routineRunId: 8 }, name: 'finance.add' }));
+  });
+
   it('does nothing when the queue is empty', async () => {
     mockNative.pendingRoutineRuns.mockResolvedValueOnce([]);
     expect(await processPendingRoutineRuns()).toBe(0);
@@ -189,5 +231,25 @@ describe('routineReport', () => {
   it('blocks when the key or model is missing and fails on other errors', () => {
     expect(routineReport({ reply: 'notify' }, { status: 'setup', reply: MESSAGES.noKey }).outcome).toBe('blocked');
     expect(routineReport({ reply: 'notify' }, { status: 'failed', reply: MESSAGES.noCredits }).outcome).toBe('failed');
+  });
+});
+
+describe('skills in the agent', () => {
+  it('appends the skill catalog to the instructions', async () => {
+    const text = await agentInstructions('Base.');
+    expect(text.startsWith('Base.\n\nSkills:')).toBe(true);
+    expect(text).toContain('system.write_skill');
+  });
+
+  it('offers the skill tools to chat and voice, never to routines', async () => {
+    expect((await agentTools()).map((t) => t.name)).toEqual(expect.arrayContaining(['skills.load', 'skills.create']));
+    expect((await agentTools((t) => t.routineAction === true)).map((t) => t.name).filter((n) => n.startsWith('skills.'))).toEqual([]);
+  });
+
+  it('shows a skill read as a book chip with the skill name', () => {
+    const skills = [{ id: 'user.mercado', name: 'Mercado' }];
+    expect(voiceChip('skills.load', skills, { id: 'user.mercado' })).toEqual({ label: 'Leu a skill Mercado', kind: 'skill' });
+    expect(voiceChip('skills.load', skills, { id: 'user.apagada' })).toEqual({ label: 'Leu a skill apagada', kind: 'skill' });
+    expect(voiceChip('skills.create', skills, {})).toEqual({ label: 'Skills · Criar skill', kind: 'tool' });
   });
 });
