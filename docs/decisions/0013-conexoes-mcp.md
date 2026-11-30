@@ -1,6 +1,6 @@
 # 0013: Conexões MCP no agente
 
-- **Status:** aceita; testes JS e JVM passam, nada verificado em aparelho
+- **Status:** aceita; no S26 com a `0.4.0-rc.6`, o agente abriu uma issue no GitHub pelo MCP; aprovação e voz ainda sem verificação em aparelho
 - **Data:** 2026-11-30
 - **Relacionadas:** emenda a [0004](0004-agente-com-ai-sdk-e-openrouter.md) e [0006](0006-chat-com-historico.md); [0003](0003-arquitetura-de-plugins.md), [0005](0005-rotinas.md), [0011](0011-hooks-do-agente.md)
 
@@ -67,5 +67,6 @@ Cada servidor ligado é um destino de rede novo, e ligá-lo é o opt-in. Vão ao
 - `chat_parts` ganha um estado novo e o turno ganha um caminho de continuação (`useChat`, `chatTurn`, `ToolCard`).
 - Mais uma dependência (`@ai-sdk/mcp`, com `pkce-challenge`), travada na versão que divide o `@ai-sdk/provider-utils` com o `ai`.
 - Verificado só pelo Node contra o servidor real: sem a leitura da lista na sessão, toda chamada com `owner`/`repo` falhava (achado no S26 com a `rc.5`).
-- A validar no aparelho: o streaming pelo `expo/fetch` contra o servidor do GitHub, a aprovação no chat e a passagem da voz para o chat.
+- Verificado no S26 (`rc.6`): conexão pelo `expo/fetch` com o servidor do GitHub e uma issue aberta pelo agente.
+- A validar no aparelho: a aprovação no chat e a passagem da voz para o chat.
 - Fica para depois: OAuth, `resources` e prompts MCP, "Sempre permitir" direto no cartão e o nome do servidor (em vez do id) no cartão.
