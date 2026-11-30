@@ -184,11 +184,16 @@ export async function addServer(db: SQLiteDatabase, input: { name: string; url: 
   return (await getServer(db, id))!;
 }
 
-/** Renames or moves a server. A new URL keeps the tools and their access: refresh to see what changed. */
+/**
+ * Renames or moves a server. A new URL turns every tool off: the same name
+ * may do something else on another server, so the person picks again.
+ */
 export async function updateServer(db: SQLiteDatabase, id: string, input: { name: string; url: string }): Promise<void> {
   const error = validateServer(input);
   if (error) throw new Error(error);
+  const before = await getServer(db, id);
   await db.runAsync('UPDATE mcp_servers SET name = ?, url = ? WHERE id = ?', input.name.trim(), input.url.trim(), id);
+  if (before && before.url !== input.url.trim()) await db.runAsync("UPDATE mcp_tools SET access = 'off' WHERE server_id = ?", id);
   emitChanged(MCP_TOPIC);
 }
 

@@ -1,6 +1,6 @@
 import type { LanguageModel } from 'ai';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { runAgent, type AgentResult, type AgentTool, type AssistantPart, type ChatMessage, type ToolEvent } from '@/agent/agent';
+import { INTERRUPTED_TOOL, runAgent, type AgentResult, type AgentTool, type AssistantPart, type ChatMessage, type ToolEvent } from '@/agent/agent';
 import { loadForModel, type Attachment, type AttachmentReader, type ModelAttachment } from '@/agent/attachments';
 import type { HookDispatcher } from '@/agent/hooks';
 import { generateTitle } from '@/agent/light';
@@ -207,6 +207,15 @@ async function streamReply(
     const part: AssistantPart = { type: 'text', text: result.reply };
     parts.push(part);
     write(() => savePart(db, messageId, seq, part));
+  }
+  if (result.status !== 'approval') {
+    // A resume that was cut off or failed: an answered call that never ran must not replay its approval on a later turn.
+    parts.forEach((p, seq) => {
+      if (p.type !== 'tool' || p.state !== 'approval') return;
+      const part: AssistantPart = { type: 'tool', id: p.id, name: p.name, input: p.input, state: 'failed', output: INTERRUPTED_TOOL };
+      parts[seq] = part;
+      write(() => savePart(db, messageId, seq, part));
+    });
   }
   const status: MessageStatus = result.status;
   write(() => setMessageStatus(db, messageId, status));

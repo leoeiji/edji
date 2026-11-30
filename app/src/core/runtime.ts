@@ -222,7 +222,8 @@ async function answer(c: PendingCommand): Promise<Answer> {
       const result: AgentResult = turn.status === 'approval' ? { status: 'done', reply: VOICE_APPROVAL } : turn;
       return {
         result,
-        afterReply: () => titleConversation(db, conversation, c.text, result, { settings, createModel: openRouterModel, hooks }),
+        // A paused turn is titled once it resumes in the chat (`turn`, not the canned voice reply).
+        afterReply: () => titleConversation(db, conversation, c.text, turn, { settings, createModel: openRouterModel, hooks }),
         hooks,
       };
     }

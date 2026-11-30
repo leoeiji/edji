@@ -17,6 +17,7 @@ import {
   setServerEnabled,
   setToolAccess,
   syncTools,
+  updateServer,
   validateServer,
   type DiscoveredTool,
 } from '../store';
@@ -126,6 +127,16 @@ describe('tool list', () => {
     expect(await refreshServerTools(db, s.id, { deps: denied.deps })).toBe('O token do GitHub não funcionou. Confira na tela MCP.');
     // The old list stays: a failed refresh never wipes the person's choices.
     expect(await listServerTools(db, s.id)).toHaveLength(1);
+  });
+
+  it('turns every tool off when the server moves to another URL, but not on a rename', async () => {
+    const s = await github();
+    await syncTools(db, s.id, [tool('issue_write')]);
+    await setToolAccess(db, s.id, 'issue_write', 'allow');
+    await updateServer(db, s.id, { name: 'GitHub do Edji', url: s.url });
+    expect((await listServerTools(db, s.id))[0].access).toBe('allow');
+    await updateServer(db, s.id, { name: 'GitHub do Edji', url: 'https://outro.exemplo.com/mcp' });
+    expect((await listServerTools(db, s.id))[0].access).toBe('off');
   });
 
   it('deletes the server with its tools and token', async () => {

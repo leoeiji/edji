@@ -39,6 +39,8 @@ O celular não roda processos locais, então só servidores remotos por HTTP. O 
 - O tool com acesso `ask` vai ao AI SDK com `needsApproval: true`. O passo termina com um `tool-approval-request`, e o turno termina com o status novo `approval` (do agente e da mensagem).
 - **Gravado:** a chamada pendente vira uma parte `tool` com estado `approval` em `chat_parts`, com `approval_id` e, depois do toque, `approval_decision` (migração 3 do `_chat`). Fechar o app não perde nada: a mensagem continua esperando.
 - **No chat:** o cartão abre sozinho, mostra a entrada e os botões **Permitir** e **Recusar**. Cada toque grava a decisão; quando nenhuma chamada da mensagem espera mais, a resposta **continua na mesma mensagem** (`resumePersistedTurn`): o `toModelMessages` manda o par `tool-approval-request`/`tool-approval-response`, o AI SDK roda (ou recusa) a chamada e o modelo segue. Recusado vai ao modelo como "A pessoa recusou." Depois disso, a chamada fica `done` ou `failed` com a resposta, como qualquer outra.
+- **Continuação interrompida:** se a continuação é cancelada ou falha antes de rodar a chamada, ela fica `failed` com "Interrompida antes de terminar.". Uma aprovação nunca volta ao modelo num turno depois, para não rodar uma escrita fora de hora.
+- **Título:** um primeiro turno que pausa ganha o título do modelo leve só quando a resposta termina, depois da aprovação.
 - **Seguiu sem responder:** uma mensagem nova na conversa vence as aprovações pendentes. As chamadas ficam `failed` com "Ficou sem aprovação; não rodou.", que é também o que o modelo lê.
 - **Na voz:** o chip ganha o estado `approval` ("?", "precisa da sua aprovação") e a sessão responde "Preciso da sua aprovação. Toque em Abrir no Edji para responder." (o comando termina `done`; o Kotlin não ganhou outro estado). A pessoa aprova no chat. Com "guardar a voz" desligado, não há onde a chamada esperar: o tool responde "Isso precisa da sua aprovação. Peça pelo chat do Edji." e nada roda.
 - Uma aprovação vale só para aquela chamada. Para não perguntar mais, a pessoa muda o tool para Permitir na tela MCP.
@@ -52,6 +54,7 @@ O celular não roda processos locais, então só servidores remotos por HTTP. O 
 
 - Lista os servidores: nome, URL, ligado e o estado da última atualização.
 - Adicionar servidor: nome, URL (só `https`) e token. O GitHub vem como predefinição (`https://api.githubcopilot.com/mcp/x/issues`), com a dica de criar um token *fine-grained* só com **Issues: leitura e escrita** no repositório do Edji. Adicionar já lê a lista de tools, porque é um toque da pessoa.
+- Trocar a URL de um servidor desliga todos os tools dele: o mesmo nome pode fazer outra coisa em outro servidor.
 - O detalhe do servidor tem o interruptor, a lista de tools com a descrição, os selos e um seletor de três estados (Desligado, Perguntar, Permitir), "Atualizar ferramentas", editar (o token vazio mantém o atual) e remover. Remover apaga o servidor, os tools e o token.
 
 ## Privacidade

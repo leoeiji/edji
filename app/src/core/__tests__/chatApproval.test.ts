@@ -1,7 +1,7 @@
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { DENIED_TOOL, UNANSWERED_TOOL, type AgentTool, type ToolPart } from '@/agent/agent';
+import { DENIED_TOOL, INTERRUPTED_TOOL, UNANSWERED_TOOL, type AgentTool, type ToolPart } from '@/agent/agent';
 import { openTestDb } from '@/testing/nodeSqlite';
 import { applyMigrations } from '../db';
 import { CHAT_MIGRATIONS, CHAT_SCHEMA_ID, closeInterruptedMessages, createConversation, decideApproval, loadMessages } from '../chatStore';
@@ -143,6 +143,23 @@ describe('a turn that waits for approval (ADR 0013)', () => {
     await decideApproval(db, messageId, 'c2', 'approved');
     expect((await resumePersistedTurn({ ...deps, messageId }))?.status).toBe('done');
     expect(runs).toEqual([{ title: 'Um' }, { title: 'Dois' }]);
+  });
+
+  it('never replays an approval when the resume was cut off: the call shows as interrupted and never runs later', async () => {
+    const runs: Record<string, unknown>[] = [];
+    const { c, model, deps, result } = await pausedTurn(runs, [step(text('b', ['Certo.']))]);
+    await decideApproval(db, result.messageId, 'c1', 'approved');
+    const stopped = new AbortController();
+    stopped.abort();
+    expect((await resumePersistedTurn({ ...deps, messageId: result.messageId, signal: stopped.signal }))?.status).toBe('cancelled');
+    const [, reply] = await loadMessages(db, c.id);
+    expect(reply.parts[1]).toMatchObject({ state: 'failed', output: INTERRUPTED_TOOL });
+
+    await runPersistedTurn({ ...deps, userText: 'e aí?' });
+    expect(runs).toEqual([]);
+    const prompt = JSON.stringify(model.doStreamCalls.at(-1)!.prompt);
+    expect(prompt).toContain(INTERRUPTED_TOOL);
+    expect(prompt).not.toContain('approval');
   });
 
   it('keeps a paused reply waiting when the app reopens', async () => {

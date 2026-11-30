@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CHAT_INSTRUCTIONS } from '@/agent/agent';
+import { CHAT_INSTRUCTIONS, type AssistantPart } from '@/agent/agent';
 import type { Attachment } from '@/agent/attachments';
 import { fallbackTitle } from '@/agent/light';
 import { openRouterModel } from '@/agent/openrouter';
 import { loadModelSettings } from '@/agent/settings';
 import { attachmentReader } from '@/core/attachmentFiles';
-import { CHAT_TOPIC, createConversation, decideApproval, getConversation, loadMessages, waitingApprovals, type StoredMessage } from '@/core/chatStore';
+import {
+  CHAT_TOPIC,
+  createConversation,
+  decideApproval,
+  getConversation,
+  loadMessages,
+  messageText,
+  waitingApprovals,
+  type StoredMessage,
+} from '@/core/chatStore';
 import { resumePersistedTurn, runPersistedTurn, titleConversation } from '@/core/chatTurn';
 import type { LiveTurn } from '@/core/chatView';
 import { getDb } from '@/core/db';
@@ -136,10 +145,12 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
 
       const abort = new AbortController();
       controller.current = abort;
-      setLive({ conversationId: id, userText: '', parts: [], fromMessageId: messageId, resumed: true });
+      // Starts from what the reply already shows, so it doesn't blink empty until the first event.
+      const shownParts = parts.filter((p): p is AssistantPart => p.type !== 'attachment');
+      setLive({ conversationId: id, userText: '', parts: shownParts, fromMessageId: messageId, resumed: true });
       try {
         const deps = await turnDeps();
-        await resumePersistedTurn({
+        const result = await resumePersistedTurn({
           ...deps,
           db,
           conversationId: id,
@@ -148,7 +159,14 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
           onParts: (p) => setLive({ conversationId: id, userText: '', parts: p, fromMessageId: messageId, resumed: true }),
         });
         controller.current = null;
-        if (shown.current === id) setMessages(await loadMessages(db, id));
+        const stored = await loadMessages(db, id);
+        if (shown.current === id) setMessages(stored);
+        // A first turn that paused had no title yet: it comes from the finished reply.
+        const conversation = await getConversation(db, id);
+        const asked = stored.filter((m) => m.role === 'user' && m.id < messageId).at(-1);
+        if (result && conversation && asked) {
+          await titleConversation(db, conversation, messageText(asked.parts) || 'Anexo', result, { settings: deps.settings, createModel: deps.createModel, hooks: deps.hooks });
+        }
       } finally {
         controller.current = null;
         setLive(null);
