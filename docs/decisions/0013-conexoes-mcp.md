@@ -25,11 +25,11 @@ O celular não roda processos locais, então só servidores remotos por HTTP. O 
 
 - **Cliente:** `@ai-sdk/mcp` (entrada principal, sem a `mcp-stdio`), com Streamable HTTP e `fetch` do `expo/fetch`, porque o `fetch` do React Native não lê respostas em streaming (`text/event-stream`). Fica atrás de dependências injetáveis (`core/mcp/deps.ts`), como a memória faz, para os testes usarem um servidor falso. Versão travada (`2.0.104`) na que usa o mesmo `@ai-sdk/provider-utils` do `ai`, para não duplicar no bundle; ao subir o `ai`, suba os dois juntos. O bundle do Metro (`expo export`) passou com ele.
 - **Banco** (`edji.db`, id de núcleo `_mcp`, como `_chat`, `_usage` e `_skills`):
-  - `mcp_servers`: id (slug), nome, URL, ligado, tipo de autenticação (`bearer`), data da última atualização da lista.
-  - `mcp_tools`: servidor, nome, descrição, JSON Schema de entrada, anotações (`readOnlyHint`, `destructiveHint`), **acesso** (`off`, `ask`, `allow`), visto pela última vez.
-  - O token fica no `expo-secure-store` (`mcp-token-<servidor>`), nunca no banco.
+  - `mcp_servers`: id (slug), nome, URL, ligado, tipo de autenticação (`bearer`), data e erro da última atualização da lista.
+  - `mcp_tools`: servidor, nome, descrição, JSON Schema de entrada, anotações (`readOnlyHint`, `destructiveHint`), **acesso** (`off`, `ask`, `allow`).
+  - O token fica no `expo-secure-store` (`mcp_token_<servidor>`), nunca no banco.
 - **Acesso por tool, três estados:** `off` (o modelo não vê), `ask` (o modelo vê, mas cada chamada espera a aprovação da pessoa) e `allow` (roda direto). Todo tool descoberto entra `off`, inclusive um que aparece numa atualização. As anotações (`readOnlyHint`, `destructiveHint`) vêm do servidor e não são confiáveis: viram só um selo na tela ("Só leitura", "Escreve", "Pode apagar"), nunca uma permissão.
-- **Atualizar a lista é um toque** ("Atualizar tools" na tela). Isso conecta, chama `tools/list` e grava `mcp_tools`, mantendo o acesso dos que já existiam. Tools que sumiram do servidor saem da lista.
+- **Atualizar a lista é um toque** ("Atualizar ferramentas" na tela). Isso conecta, chama `tools/list` e grava `mcp_tools`, mantendo o acesso dos que já existiam. Tools que sumiram do servidor saem da lista.
 - **No turno:** os tools com acesso `ask` ou `allow` dos servidores ligados vêm do banco, sem rede. A sessão MCP abre na primeira chamada e fica aberta para as próximas, fechando depois de 60 s sem uso; URL ou token novos abrem outra. Servidor fora do ar vira erro do tool ("Não consegui falar com o GitHub."), e o turno segue; a sessão é descartada para a próxima chamada tentar de novo. A resposta do tool é cortada em 8.000 caracteres. O modelo vê a descrição com o prefixo "[GitHub, via MCP]".
 - **Nomes:** o modelo vê `mcp_<servidor>__<tool>`, com caracteres fora de `[A-Za-z0-9_-]` trocados por `_` e cortado em 64; é também o nome guardado na chamada (`chat_parts.tool_name`) e o dos eventos de hook. O `AgentTool` ganhou `modelName`, e o agente monta um mapa por turno do nome do modelo para o do tool, sem passar pelo `pluginToolName`. Ids de plugin `mcp` e `mcp_*` são reservados. O cartão e o chip mostram "MCP github · issue_write".
 - **Hooks (0011):** os tools MCP passam pelo `withHooks` como qualquer outro, com o nome do modelo no evento. Um plugin pode vetar ou auditar uma chamada MCP.
@@ -65,6 +65,6 @@ Cada servidor ligado é um destino de rede novo, e ligá-lo é o opt-in. Vão ao
 
 - O agente ganha tools de fora sem nova versão do app, só por configuração.
 - `chat_parts` ganha um estado novo e o turno ganha um caminho de continuação (`useChat`, `chatTurn`, `ToolCard`).
-- Mais uma dependência (`@ai-sdk/mcp`, com `pkce-challenge`) e um `@ai-sdk/provider-utils` em versão próxima à do `ai` (5.0.86 contra 5.0.83), que pode duplicar no bundle.
+- Mais uma dependência (`@ai-sdk/mcp`, com `pkce-challenge`), travada na versão que divide o `@ai-sdk/provider-utils` com o `ai`.
 - A validar no aparelho: o streaming pelo `expo/fetch` contra o servidor do GitHub, a aprovação no chat e a passagem da voz para o chat.
 - Fica para depois: OAuth, `resources` e prompts MCP, "Sempre permitir" direto no cartão e o nome do servidor (em vez do id) no cartão.
