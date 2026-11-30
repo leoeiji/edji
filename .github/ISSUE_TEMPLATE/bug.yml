@@ -1,0 +1,54 @@
+name: Bug
+description: Algo no Edji não funciona como deveria.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Não cole tokens, chaves nem dados pessoais (notificações do banco, conversas, endereços).
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu
+      description: Uma ou duas frases.
+      placeholder: Ao iniciar o modo de voz, a música continua tocando.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Tocar uma música.
+        2. Segurar o botão lateral.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Esperado
+      placeholder: A música pausa enquanto a sessão de voz está aberta.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Onde
+      options: [Chat, Voz, Rotinas, Finanças, Memória, Skills, MCP, Configurações, Atualização, Outro]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versão do app
+      description: Configurações → Atualizações.
+      placeholder: 0.4.0-rc.6
+  - type: input
+    id: device
+    attributes:
+      label: Aparelho
+      placeholder: Galaxy S26 Ultra, One UI 9
+  - type: textarea
+    id: details
+    attributes:
+      label: Detalhes
+      description: Mensagem de erro, trecho do Registro, prints.

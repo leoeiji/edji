@@ -1,0 +1,35 @@
+name: Ideia
+description: Algo novo ou uma melhoria no Edji.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Não cole tokens, chaves nem dados pessoais.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema
+      description: O que é difícil ou impossível hoje.
+      placeholder: Para saber quanto gastei no mercado, preciso abrir Finanças e somar na mão.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta
+      description: Como o Edji resolveria.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Exemplo
+      description: Uma frase em português que a pessoa diria e o que o Edji faria.
+      placeholder: '"Quanto gastei no mercado esse mês?" → "R$ 812, 14 compras."'
+  - type: dropdown
+    id: area
+    attributes:
+      label: Onde
+      options: [Chat, Voz, Rotinas, Finanças, Memória, Skills, MCP, Configurações, Atualização, Outro]
+    validations:
+      required: true
