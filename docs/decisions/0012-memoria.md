@@ -31,7 +31,7 @@ Cada conversa começava do zero: o agente não sabia onde a pessoa mora, do que 
   - `memory.search`: busca híbrida, FTS5 e cosseno sobre os vetores, juntos por RRF (k = 60). Só aqui o embedding da consulta vai à rede, e só quando o modelo decide buscar.
   - `memory.events` (`from`, `to`, `person`): consulta por data, sem rede.
 - **Skill `memory.use`:** quando buscar, quando anotar e quando esquecer, e o que nunca anotar.
-- **Extração automática no `turn.end`**, depois da resposta e sem atrasá-la. O modelo leve recebe o texto da pessoa, a resposta, a data e as memórias já conhecidas (60 fatos e 20 acontecimentos), e devolve JSON com no máximo 5 itens. Nunca recebe anexos nem resultados de tool. Requisitos: origem `chat` ou `voice`, conversa guardada, resposta `done`, interruptor ligado, chave e modelo leve. **Sessão de voz não guardada não vira memória.** Texto já conhecido (sem diferenciar maiúsculas e acentos) é descartado.
+- **Extração automática no `turn.end`**, depois da resposta e sem atrasá-la. O modelo leve recebe o texto da pessoa, a resposta e a mensagem do assistente antes dela (só para entender a que a pessoa respondeu), a data e as memórias já conhecidas (60 fatos e 20 acontecimentos), e devolve JSON com no máximo 3 itens, cada um com o trecho exato da fala da pessoa que o sustenta (`quote`). O código descarta o item cujo trecho não está no texto da pessoa, que traz um número que ela não disse (a conta do assistente) ou que começa com "você"/"seu". Na primeira rc, só com as instruções, o modelo anotou o andamento da tarefa, deduções, contas do assistente e respostas curtas fora de contexto ("sem problemas em inglês"). Nunca recebe anexos nem resultados de tool. Requisitos: origem `chat` ou `voice`, conversa guardada, resposta `done`, interruptor ligado, chave e modelo leve. **Sessão de voz não guardada não vira memória.** Texto já conhecido (sem diferenciar maiúsculas e acentos) é descartado.
 - **Origem `memory`** em `HookSource` e `UsageSource`: a chamada do modelo leve conta no Uso como "Memória · modelo leve". Ela roda sem hooks, para não disparar a si mesma.
 - **Embeddings pela OpenRouter:** `openai/text-embedding-3-small`, pedindo 512 dimensões (fica guardada a dimensão que vier). Sem chave, a busca é só por texto.
 - **Tela:** a busca da tela é só FTS, no aparelho. O detalhe mostra as memórias "parecidas" a partir dos vetores já guardados, sem rede, para a pessoa apagar a antiga se quiser. Também dá para editar o texto (o vetor antigo é apagado) e "Esquecer tudo".
@@ -40,7 +40,7 @@ Cada conversa começava do zero: o agente não sabia onde a pessoa mora, do que 
 
 - **Privacidade, sob o opt-in da chave.** Com a chave preenchida, vão à OpenRouter:
   - o texto de cada memória e de cada busca, para o embedding;
-  - o texto de cada turno guardado, para o modelo leve, se o interruptor estiver ligado.
+  - o texto de cada turno guardado e a mensagem do assistente antes dele, para o modelo leve, se o interruptor estiver ligado.
 
   As memórias ficam só no aparelho. Hooks de outros plugins não veem a extração.
 - **Custo:** uma chamada do modelo leve por turno guardado, mais embeddings baratos. Os embeddings ainda não entram nas métricas da 0008, que contam passos de modelo de linguagem.

@@ -7,7 +7,7 @@ import { applyMigrations } from '@/core/db';
 import { USAGE_MIGRATIONS, USAGE_SCHEMA_ID } from '@/core/usage';
 import { openTestDb } from '@/testing/nodeSqlite';
 import type { MemoryDeps } from '../deps';
-import { MAX_PER_TURN, canLearnFrom, extractFromTurn, parseExtraction } from '../extract';
+import { MAX_PER_TURN, canLearnFrom, extractFromTurn, parseExtraction, ungrounded } from '../extract';
 import { MEMORY_MIGRATIONS, addMemory, listMemories, setLearning } from '../store';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
@@ -47,29 +47,62 @@ beforeEach(async () => {
 });
 
 /** A saved conversation with one answered turn; returns the `turn.end` event of it. */
-async function turn(userText: string, reply: string, source: 'chat' | 'voice' = 'chat'): Promise<TurnEndEvent> {
+async function turn(userText: string, reply: string, source: 'chat' | 'voice' = 'chat', before?: string): Promise<TurnEndEvent> {
   const c = await createConversation(db, { title: 'Conversa', origin: 'app', now: 1 });
+  if (before) {
+    await addMessage(db, c.id, { role: 'user', status: 'done', parts: [{ type: 'text', text: 'Oi' }], now: 1 });
+    await addMessage(db, c.id, { role: 'assistant', status: 'done', parts: [{ type: 'text', text: before }], now: 1 });
+  }
   await addMessage(db, c.id, { role: 'user', status: 'done', parts: [{ type: 'text', text: userText }], now: 2 });
   const messageId = await addMessage(db, c.id, { role: 'assistant', status: 'done', parts: [{ type: 'text', text: reply }], now: 3 });
   return { origin: { source, conversationId: c.id, messageId }, model: 'autor/grande', status: 'done', reply, durationMs: 10 };
 }
 
+const SAID = 'Me mudei pra Curitiba e ontem jantei com a Marina';
 const JSON_REPLY =
-  '```json\n{"memories":[{"kind":"fact","text":"Mudou para Curitiba"},{"kind":"event","text":"Jantou com a Marina","date":"2026-11-28","people":["Marina"]},{"kind":"nota","text":"inválida"}]}\n```';
+  '```json\n{"memories":[{"kind":"fact","text":"Mudou para Curitiba","quote":"me mudei pra Curitiba"},' +
+  '{"kind":"event","text":"Jantou com a Marina","quote":"ontem jantei com a Marina","date":"2026-11-28","people":["Marina"]},' +
+  '{"kind":"nota","text":"inválida","quote":"Marina"}]}\n```';
 
 describe('parseExtraction', () => {
   it('reads JSON wrapped in fences or prose and drops what does not validate', () => {
-    expect(parseExtraction(JSON_REPLY, '2026-11-29')).toEqual([
+    expect(parseExtraction(JSON_REPLY, '2026-11-29', SAID)).toEqual([
       { kind: 'fact', text: 'Mudou para Curitiba', occurredOn: null, people: [], place: null },
       { kind: 'event', text: 'Jantou com a Marina', occurredOn: '2026-11-28', people: ['Marina'], place: null },
     ]);
-    expect(parseExtraction('Nada a anotar.', '2026-11-29')).toEqual([]);
-    expect(parseExtraction('{"memories": "x"}', '2026-11-29')).toEqual([]);
+    expect(parseExtraction('Nada a anotar.', '2026-11-29', SAID)).toEqual([]);
+    expect(parseExtraction('{"memories": "x"}', '2026-11-29', SAID)).toEqual([]);
   });
 
   it('keeps at most a few per turn', () => {
-    const many = JSON.stringify({ memories: Array.from({ length: 9 }, (_, i) => ({ kind: 'fact', text: `Fato ${i}` })) });
-    expect(parseExtraction(many, '2026-11-29')).toHaveLength(MAX_PER_TURN);
+    const many = JSON.stringify({ memories: Array.from({ length: 9 }, (_, i) => ({ kind: 'fact', text: `Fato ${i}`, quote: 'Curitiba' })) });
+    expect(parseExtraction(many.replace(/Fato \d/g, 'Mora em Curitiba'), '2026-11-29', SAID)).toHaveLength(MAX_PER_TURN);
+  });
+
+  it('drops what the person did not say: no quote, a deduction, the assistant arithmetic, a sentence to someone', () => {
+    const said = 'Sou CLT e ganho 9.000 por mês; 40% cai no dia 15';
+    const reply = JSON.stringify({
+      memories: [
+        { kind: 'fact', text: 'É CLT', quote: 'sou CLT' },
+        { kind: 'fact', text: 'Mora no Brasil' },
+        { kind: 'fact', text: 'Mora no Brasil', quote: 'moro no Brasil' },
+        { kind: 'fact', text: 'Recebe 3.600 no dia 15', quote: '40% cai no dia 15' },
+        { kind: 'fact', text: 'Seu nome é Ana', quote: 'Sou CLT' },
+      ],
+    });
+    expect(parseExtraction(reply, '2026-11-29', said).map((m) => m.text)).toEqual(['É CLT']);
+  });
+});
+
+describe('ungrounded', () => {
+  const said = 'Ganho 9.000 por mês,   e 40% CAI no dia 15.';
+  it('accepts a quote despite case, accents, spacing and punctuation, and numbers the person wrote', () => {
+    expect(ungrounded({ text: 'Recebe 9000 por mês; 40% no dia 15', quote: 'ganho 9000 por mes e 40% cai' }, said)).toBeNull();
+  });
+  it('names why it rejects', () => {
+    expect(ungrounded({ text: 'Recebe bem', quote: 42 }, said)).toBe('quote');
+    expect(ungrounded({ text: 'Recebe 3.600 no dia 15', quote: 'cai no dia 15' }, said)).toBe('number');
+    expect(ungrounded({ text: 'Você recebe no dia 15', quote: 'cai no dia 15' }, said)).toBe('person');
   });
 });
 
@@ -87,7 +120,7 @@ describe('canLearnFrom', () => {
 
 describe('extractFromTurn', () => {
   it('stores what the light model found, from that conversation', async () => {
-    const event = await turn('Me mudei pra Curitiba e ontem jantei com a Marina', 'Que legal! Bem-vindo a Curitiba.');
+    const event = await turn(SAID, 'Que legal! Bem-vindo a Curitiba.');
     const prompts: unknown[] = [];
     const { deps: d, createModel } = deps(JSON_REPLY, prompts);
     const added = await extractFromTurn(db, event, d);
@@ -99,6 +132,13 @@ describe('extractFromTurn', () => {
     ]);
     expect(JSON.stringify(prompts)).toContain('Pessoa: Me mudei pra Curitiba e ontem jantei com a Marina');
     expect(JSON.stringify(prompts)).toContain('2026-11-29');
+  });
+
+  it('shows the question the person answered, as context only', async () => {
+    const event = await turn('Pode sim, sem problemas', 'Combinado.', 'chat', 'Quer que eu responda em inglês?');
+    const prompts: unknown[] = [];
+    await extractFromTurn(db, event, deps('{"memories":[]}', prompts).deps);
+    expect(JSON.stringify(prompts)).toContain('Assistente, antes (só contexto): Quer que eu responda em inglês?');
   });
 
   it('counts the light model call as memory usage, never on the reply it read', async () => {
@@ -113,7 +153,7 @@ describe('extractFromTurn', () => {
     await addMemory(db, { kind: 'fact', text: 'Mudou para Curitiba', occurredOn: null, people: [], place: null }, { source: 'user', now: 1 });
     const event = await turn('Moro em Curitiba agora', 'Certo.');
     const prompts: unknown[] = [];
-    const added = await extractFromTurn(db, event, deps('{"memories":[{"kind":"fact","text":"mudou para curitiba"}]}', prompts).deps);
+    const added = await extractFromTurn(db, event, deps('{"memories":[{"kind":"fact","text":"mudou para curitiba","quote":"Moro em Curitiba"}]}', prompts).deps);
     expect(added).toEqual([]);
     expect(JSON.stringify(prompts)).toContain('- Mudou para Curitiba');
   });
