@@ -101,10 +101,12 @@ describe('extractFromTurn', () => {
     expect(JSON.stringify(prompts)).toContain('2026-11-29');
   });
 
-  it('counts the light model call as memory usage', async () => {
+  it('counts the light model call as memory usage, never on the reply it read', async () => {
     const event = await turn('Tenho dois gatos', 'Anotado.');
     await extractFromTurn(db, event, deps('{"memories":[]}').deps);
-    expect(await db.getAllAsync('SELECT source, conversation_id FROM usage_steps')).toEqual([{ source: 'memory', conversation_id: event.origin.conversationId }]);
+    expect(await db.getAllAsync('SELECT source, conversation_id, message_id FROM usage_steps')).toEqual([
+      { source: 'memory', conversation_id: event.origin.conversationId, message_id: null },
+    ]);
   });
 
   it('does not store again what is already known', async () => {

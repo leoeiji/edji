@@ -97,7 +97,8 @@ export async function extractFromTurn(db: SQLiteDatabase, event: TurnEndEvent, d
 
   const now = deps.now();
   const known = [...(await listMemories(db, 'fact', KNOWN_FACTS)), ...(await listMemories(db, 'event', KNOWN_EVENTS))];
-  const origin = { source: 'memory' as const, conversationId, messageId };
+  // Like titles, the usage row carries only the conversation: with the message id it would add to that reply's token line.
+  const origin = { source: 'memory' as const, conversationId };
   const usage = usageRecorder(db, origin);
   const raw = await runLight(
     { settings, createModel: deps.createModel, origin, onStep: usage.onStep },
