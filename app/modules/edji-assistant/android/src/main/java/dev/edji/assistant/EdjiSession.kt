@@ -29,7 +29,8 @@ import java.util.UUID
  * reply, with a chip per tool call. Full screen: the question on top and the
  * Edji below ([BalloonView]), whose eyes follow the voice; when it answers, its
  * body grows into the [SpeechCard] that holds the reply. Tapping either starts
- * the next turn; the mic never reopens on its own. Closing the session (the
+ * the next turn; the mic never reopens on its own. Media pauses for as long as
+ * the session is shown ([VoiceAudioFocus]). Closing the session (the
  * button or going back) cancels whatever is pending; the conversation stays in the app's history
  * when the JS side saved it ("Abrir no Edji"), and is gone otherwise.
  */
@@ -39,6 +40,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     private val main = Handler(Looper.getMainLooper())
     private var capture: VoiceCapture? = null
+    private val audioFocus by lazy { VoiceAudioFocus.hold(context) }
     private var shownAt = 0L
     private var sessionId: String? = null
     private var state = State.IDLE
@@ -163,6 +165,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         if (leftovers > 0) AssistantLog.log("inbox: $leftovers comando(s) antigo(s) cancelado(s)")
         sessionId = UUID.randomUUID().toString()
         paintSystemBars()
+        audioFocus.acquire() // before the mic, so the media is not picked up
         startListening()
         // Boot JS while the user speaks; the mic is already opening.
         EdjiCommandTaskService.start(context, "warmup")
@@ -185,10 +188,11 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         super.onDestroy()
     }
 
-    /** Stops the mic, cancels a pending reply and forgets the conversation. */
+    /** Stops the mic, lets the media resume, cancels a pending reply and forgets the conversation. */
     private fun endSession() {
         capture?.destroy()
         capture = null
+        audioFocus.release()
         waitingId?.let { CommandInbox.get(context).cancel(it) }
         waitingId = null
         sessionId = null

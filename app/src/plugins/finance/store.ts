@@ -23,7 +23,10 @@ export type UncategorizedGroup = { description: string; count: number; outCents:
  * Schema of the `finance` plugin, in `edji.db`. `dedup_key` is unique so a
  * retried routine never records twice. 2: user categories; an entry points
  * to one or to none. `category_by_description` is 0 when the category was set
- * for that entry only, so new entries don't inherit it.
+ * for that entry only, so new entries don't inherit it. 3: bare dates used to
+ * be read as UTC midnight, the evening before west of Greenwich (issue #20);
+ * entries stored at exactly that instant move to noon of the day that was
+ * meant, in the phone's time zone.
  */
 export const FINANCE_MIGRATIONS = [
   {
@@ -55,6 +58,14 @@ export const FINANCE_MIGRATIONS = [
       ALTER TABLE finance_transactions ADD COLUMN category_by_description INTEGER NOT NULL DEFAULT 1;
       CREATE INDEX finance_transactions_category ON finance_transactions (category_id);
       CREATE INDEX finance_transactions_description ON finance_transactions (description COLLATE NOCASE);
+    `,
+  },
+  {
+    version: 3,
+    sql: `
+      UPDATE finance_transactions
+      SET occurred_at = CAST(strftime('%s', date(occurred_at / 1000, 'unixepoch'), '+12 hours', 'utc') AS INTEGER) * 1000
+      WHERE occurred_at % 86400000 = 0;
     `,
   },
 ];
@@ -129,8 +140,15 @@ export async function monthCategoryTotals(db: Db, year: number, month: number): 
   return rows.map((r) => ({ name: r.name ?? null, outCents: r.out_cents }));
 }
 
-export async function recentTransactions(db: Db, limit: number): Promise<Transaction[]> {
-  const rows = await db.getAllAsync<Row>(`${SELECT_TX} ORDER BY t.occurred_at DESC, t.id DESC LIMIT ?`, limit);
+/** The newest entries after skipping [skip], of one local month when [month] is given. */
+export async function recentTransactions(db: Db, limit: number, skip = 0, month?: [number, number]): Promise<Transaction[]> {
+  const range = month ? monthRange(...month) : null;
+  const rows = await db.getAllAsync<Row>(
+    `${SELECT_TX} ${range ? 'WHERE t.occurred_at >= ? AND t.occurred_at < ?' : ''} ORDER BY t.occurred_at DESC, t.id DESC LIMIT ? OFFSET ?`,
+    ...(range ?? []),
+    limit,
+    skip,
+  );
   return rows.map(fromRow);
 }
 
