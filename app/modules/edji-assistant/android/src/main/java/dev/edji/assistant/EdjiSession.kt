@@ -4,10 +4,9 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +15,7 @@ import android.service.voice.VoiceInteractionSession
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
+import android.view.WindowInsetsController
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -27,10 +26,11 @@ import java.util.UUID
  *
  * Each turn: open the mic natively (no JS), show the transcript as it comes,
  * write it to [CommandInbox] and wait while the JS agent streams the model's
- * reply into the bubble above the wheel, with a chip per tool call. The wheel
- * ([VoiceWheel]) trembles with the voice while listening. Tapping it starts
- * the next turn; the mic never reopens on its own. Closing the session
- * cancels whatever is pending; the conversation stays in the app's history
+ * reply, with a chip per tool call. Full screen: the question on top and the
+ * Edji below ([BalloonView]), whose eyes follow the voice; when it answers, its
+ * body grows into the [SpeechCard] that holds the reply. Tapping either starts
+ * the next turn; the mic never reopens on its own. Closing the session (the
+ * button or going back) cancels whatever is pending; the conversation stays in the app's history
  * when the JS side saved it ("Abrir no Edji"), and is gone otherwise.
  */
 class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCapture.Listener {
@@ -46,15 +46,19 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     private var scroll: ScrollView? = null
     private var messages: LinearLayout? = null
-    private var wheel: VoiceWheel? = null
+    private var balloon: BalloonView? = null
     private var status: TextView? = null
     private var openInApp: TextView? = null
     /** Whether the JS side saved this session as a conversation (ADR 0006). */
     private var saved = false
+    /** Whether a tool of the current turn waits for the person, who answers in the app (ADR 0013). */
+    private var asked = false
     /** Tool chips of the current turn, by tool call id. */
     private val chips = mutableMapOf<String, TextView>()
-    private var userBubble: TextView? = null
-    private var replyBubble: TextView? = null
+    /** The current turn: the question, the reply and the space that keeps the reply at the bottom. */
+    private var question: TextView? = null
+    private var reply: SpeechCard? = null
+    private var spacer: View? = null
 
     private val density get() = context.resources.displayMetrics.density
     private fun px(dp: Int) = (dp * density).toInt()
@@ -63,83 +67,89 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     override fun onCreateContentView(): View {
         val ctx = context
-        val root = FrameLayout(ctx).apply {
-            setPadding(0, px(96), 0, 0)
-            setOnClickListener { cancel("toque fora") }
-        }
-
-        val sheet = LinearLayout(ctx).apply {
+        val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(20), px(20), px(20), px(40))
-            background = GradientDrawable().apply {
-                setColor(PAPER)
-                val r = 28 * density
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            setBackgroundColor(EdjiColors.MINT)
+            isClickable = true // nothing behind gets the touches
+            setOnApplyWindowInsetsListener { v, insets ->
+                @Suppress("DEPRECATION")
+                v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+                insets
             }
-            isClickable = true // taps on the sheet don't close the session
         }
 
-        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val scrollView = MaxHeightScrollView(ctx).apply {
-            maxHeight = ctx.resources.displayMetrics.heightPixels - px(96 + 220)
+        val close = textButton("Fechar") { cancel("botão") }
+        root.addView(close, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            gravity = Gravity.END
+            marginEnd = px(12)
+        })
+
+        val list = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(24), px(4), px(24), px(8))
+        }
+        val scrollView = object : ScrollView(ctx) {
+            override fun getTopFadingEdgeStrength() = if (canScrollVertically(-1)) 1f else 0f
+            override fun getBottomFadingEdgeStrength() = 0f
+        }.apply {
+            isFillViewport = true
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(px(48))
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(list)
+            addView(list, ViewGroup.LayoutParams(MATCH, WRAP))
         }
-        sheet.addView(scrollView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(scrollView, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        // The wheel: pine disc, mint ring and the five bars; it trembles with the voice.
-        val wheelSize = px(132)
-        val wheelView = VoiceWheel(ctx).apply {
+        val balloonView = BalloonView(ctx).apply {
             contentDescription = "Falar de novo"
-            setOnClickListener { if (this@EdjiSession.state == State.IDLE) startListening() }
+            setOnClickListener { talkAgain() }
         }
-        sheet.addView(
-            wheelView,
-            LinearLayout.LayoutParams(wheelSize, wheelSize).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = px(20)
-            },
-        )
+        root.addView(balloonView, LinearLayout.LayoutParams(px(300), px(300)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = px(24)
+        })
 
+        val bar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(px(24), 0, px(12), px(16))
+        }
         val statusView = TextView(ctx).apply {
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(INK)
-            gravity = Gravity.CENTER
+            textSize = 16f
+            includeFontPadding = false
+            setTextColor(EdjiColors.PINE)
+            minHeight = px(48)
+            gravity = Gravity.CENTER_VERTICAL
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setOnClickListener { talkAgain() }
         }
-        sheet.addView(
-            statusView,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(12) },
-        )
-
-        val openView = TextView(ctx).apply {
-            text = "Abrir no Edji"
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(PINE)
-            gravity = Gravity.CENTER
-            minHeight = px(44)
-            visibility = View.GONE
-            setOnClickListener { openConversation() }
-        }
-        sheet.addView(
-            openView,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = px(4)
-            },
-        )
-
-        root.addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        val openView = textButton("Abrir no Edji") { openConversation() }.apply { visibility = View.GONE }
+        bar.addView(statusView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        bar.addView(openView, LinearLayout.LayoutParams(WRAP, WRAP))
+        root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
 
         scroll = scrollView
         messages = list
-        wheel = wheelView
+        balloon = balloonView
         status = statusView
         openInApp = openView
         return root
+    }
+
+    private fun textButton(title: String, onClick: () -> Unit) = TextView(context).apply {
+        text = title
+        textSize = 16f
+        typeface = EdjiFont.BOLD.get(context)
+        includeFontPadding = false
+        setTextColor(EdjiColors.PINE)
+        gravity = Gravity.CENTER
+        minHeight = px(48)
+        setPadding(px(12), 0, px(12), 0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun talkAgain() {
+        if (state == State.IDLE) startListening()
     }
 
     // --- Lifecycle ---
@@ -152,9 +162,17 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         val leftovers = CommandInbox.get(context).cancelAllPending()
         if (leftovers > 0) AssistantLog.log("inbox: $leftovers comando(s) antigo(s) cancelado(s)")
         sessionId = UUID.randomUUID().toString()
+        paintSystemBars()
         startListening()
         // Boot JS while the user speaks; the mic is already opening.
         EdjiCommandTaskService.start(context, "warmup")
+    }
+
+    /** The session is mint up to the edges, so the system bars need dark icons. */
+    private fun paintSystemBars() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window?.window?.insetsController?.setSystemBarsAppearance(light, light)
     }
 
     override fun onHide() {
@@ -175,16 +193,18 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         waitingId = null
         sessionId = null
         main.removeCallbacksAndMessages(null)
-        wheel?.stop()
+        balloon?.stop()
         resetConversation()
     }
 
     private fun resetConversation() {
         messages?.removeAllViews()
-        userBubble = null
-        replyBubble = null
+        question = null
+        reply = null
+        spacer = null
         chips.clear()
         saved = false
+        asked = false
         openInApp?.visibility = View.GONE
         state = State.IDLE
     }
@@ -197,8 +217,8 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
             setIdle("Permita o microfone no app do Edji.")
             return
         }
+        closeTurn()
         setState(State.LISTENING, "Ouvindo...")
-        userBubble = null
         Haptics.listening(context)
         capture?.destroy()
         capture = VoiceCapture(context, this).also { it.start() }
@@ -210,13 +230,12 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     override fun onRms(rmsDb: Float) {
         if (state != State.LISTENING) return
-        wheel?.setLevel(WheelShape.levelFromRms(rmsDb))
+        balloon?.setLevel(BalloonShape.levelFromRms(rmsDb))
     }
 
     override fun onPartial(text: String) {
         if (state != State.LISTENING || text.isBlank()) return
-        val bubble = userBubble ?: addBubble(user = true).also { userBubble = it }
-        bubble.text = text
+        (question ?: addQuestion()).text = text
         scrollToEnd()
     }
 
@@ -225,28 +244,25 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         capture = null
         val spoken = text.trim()
         if (spoken.isEmpty()) {
-            userBubble?.let { messages?.removeView(it) }
-            userBubble = null
-            setIdle("Não ouvi direito. Toque para falar de novo.")
+            dropQuestion()
+            setIdle("Não ouvi direito. Toque para falar de novo.", Mood.FAILED)
             return
         }
-        (userBubble ?: addBubble(user = true)).text = spoken
-        userBubble = null
+        (question ?: addQuestion()).text = spoken
         send(spoken)
     }
 
     override fun onError(code: Int, name: String) {
         capture?.destroy()
         capture = null
-        userBubble?.let { messages?.removeView(it) }
-        userBubble = null
+        dropQuestion()
         val message = when (code) {
             6, 7 -> "Não ouvi nada. Toque para falar de novo."
             9 -> "Sem permissão de microfone."
             12, 13 -> "Reconhecimento em português indisponível neste aparelho."
             else -> "Algo falhou no microfone ($name). Toque para tentar de novo."
         }
-        setIdle(message)
+        setIdle(message, Mood.FAILED)
     }
 
     // --- Turn: waiting for the agent ---
@@ -255,8 +271,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         val session = sessionId ?: return
         setState(State.THINKING, "Pensando...")
         chips.clear()
-        val bubble = addBubble(user = false).also { replyBubble = it }
-        startDots(bubble)
+        asked = false
 
         val inbox = CommandInbox.get(context)
         val id = try {
@@ -291,10 +306,9 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         if (waitingId != id) return
         if (state == State.THINKING) {
             AssistantLog.log("gesto → primeiro texto: ${SystemClock.elapsedRealtime() - shownAt} ms")
-            stopDots()
             setState(State.REPLYING, "Respondendo...")
         }
-        replyBubble?.text = text
+        (reply ?: addReply(Mood.REPLYING)).text(text)
         scrollToEnd()
         armTimeout(id, STALL_TIMEOUT_MS)
     }
@@ -303,10 +317,11 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         if (waitingId != id) return
         waitingId = null
         main.removeCallbacks(timeout)
-        stopDots()
         when (st) {
             "done" -> {
-                replyBubble?.text = reply
+                val card = this.reply ?: addReply(Mood.IDLE)
+                card.text(reply)
+                card.mood = if (asked) Mood.ASKING else Mood.IDLE
                 Haptics.replied(context)
                 setIdle("Toque para falar de novo")
                 if (saved) openInApp?.visibility = View.VISIBLE
@@ -315,11 +330,10 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
             "cancelled" -> setIdle("Toque para falar de novo")
             else -> showError(reply, setup = false)
         }
-        replyBubble = null
         scrollToEnd()
     }
 
-    /** Adds or updates the chip of a tool call, just above the reply bubble. */
+    /** Adds or updates the chip of a tool call, under the question. */
     private fun onTool(id: Long, toolCallId: String, label: String, toolState: String, kind: String) {
         if (waitingId != id) return
         val skill = kind == "skill"
@@ -328,10 +342,8 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         if (skill && !failed) {
             // A skill read is a quiet "book + name" chip with no state mark (ADR 0010).
             chip.text = label
-            chip.setTextColor(SKILL_TEXT)
-            chip.compoundDrawablePadding = px(7)
-            chip.setCompoundDrawablesRelativeWithIntrinsicBounds(BookDrawable(SKILL_TEXT, density), null, null, null)
-            (chip.background as? GradientDrawable)?.setColor(SKILL_BG)
+            chip.compoundDrawablePadding = px(8)
+            chip.setCompoundDrawablesRelativeWithIntrinsicBounds(BookDrawable(EdjiColors.PINE, density), null, null, null)
         } else {
             val mark = when (toolState) {
                 "running" -> "…"
@@ -340,7 +352,8 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
                 else -> "✓"
             }
             chip.text = "$mark  $label"
-            chip.setTextColor(if (failed) ERROR_TEXT else PINE)
+            chip.setTextColor(if (failed) EdjiColors.RED else EdjiColors.PINE)
+            if (toolState == "approval") asked = true
         }
         chip.contentDescription = "$label, " + when (toolState) {
             "running" -> "rodando"
@@ -354,21 +367,20 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     private fun addChip(): TextView {
         val chip = TextView(context).apply {
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(px(12), px(6), px(14), px(6))
+            textSize = 14f
+            typeface = EdjiFont.BOLD.get(context)
+            includeFontPadding = false
+            setTextColor(EdjiColors.PINE)
+            setPadding(px(12), px(7), px(14), px(7))
             background = GradientDrawable().apply {
-                setColor(MIST)
-                cornerRadius = 999 * density
+                setColor(EdjiColors.MIST)
+                cornerRadii = SpeechCard.corners(15 * density, bl = 4 * density)
             }
         }
         val list = messages ?: return chip
-        val at = replyBubble?.let { list.indexOfChild(it) }?.takeIf { it >= 0 } ?: list.childCount
-        val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.START
-            topMargin = px(8)
-        }
-        list.addView(chip, at, params)
+        // Above the space and the reply, when they are there.
+        val at = (spacer ?: reply)?.let { list.indexOfChild(it) }?.takeIf { it >= 0 } ?: list.childCount
+        list.addView(chip, at, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = px(8) })
         return chip
     }
 
@@ -382,7 +394,6 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
             AssistantLog.log("agente: sem texto novo em $ms ms; comando $id cancelado")
             CommandInbox.get(context).cancel(id)
             waitingId = null
-            stopDots()
             showError("Demorou demais. Tente de novo.", setup = false)
         }
         main.postDelayed(timeout, ms)
@@ -390,64 +401,94 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     // --- Views ---
 
-    private fun setState(next: State, label: String) {
+    private fun setState(next: State, label: String, idle: Mood = Mood.IDLE) {
         state = next
         status?.text = label
-        status?.textSize = if (next == State.IDLE) 15f else 18f
-        status?.setTextColor(if (next == State.IDLE) MUTED else INK)
-        status?.typeface = if (next == State.IDLE) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
-        wheel?.state = when (next) {
-            State.LISTENING -> WheelState.LISTENING
-            State.THINKING -> WheelState.THINKING
-            State.REPLYING -> WheelState.REPLYING
-            State.IDLE -> WheelState.IDLE
+        status?.typeface = (if (next == State.IDLE) EdjiFont.REGULAR else EdjiFont.BOLD).get(context)
+        balloon?.mood = when (next) {
+            State.LISTENING -> Mood.LISTENING
+            State.THINKING -> Mood.THINKING
+            State.REPLYING -> Mood.REPLYING
+            State.IDLE -> idle
         }
+        balloon?.visibility = if (reply == null) View.VISIBLE else View.GONE
         if (next == State.LISTENING) openInApp?.visibility = View.GONE
     }
 
-    private fun setIdle(label: String) = setState(State.IDLE, label)
+    private fun setIdle(label: String, mood: Mood = Mood.IDLE) = setState(State.IDLE, label, mood)
 
-    /** Replaces the pending reply bubble with an error card; [setup] adds a button to the settings. */
-    private fun showError(message: String, setup: Boolean) {
-        stopDots()
-        replyBubble?.let { messages?.removeView(it) }
-        replyBubble = null
-        val ctx = context
-        val card = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(px(16), px(14), px(16), px(14))
+    /** The question of the current turn, large; it fills in as the person speaks. */
+    private fun addQuestion(): TextView {
+        val view = TextView(context).apply {
+            textSize = 32f
+            typeface = EdjiFont.EXTRABOLD.get(context)
+            includeFontPadding = false
+            letterSpacing = -0.03f
+            setLineSpacing(0f, 1.05f)
+            setTextColor(EdjiColors.PINE)
+        }
+        messages?.addView(view, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(if ((messages?.childCount ?: 0) > 0) 20 else 0) })
+        question = view
+        return view
+    }
+
+    private fun dropQuestion() {
+        question?.let { messages?.removeView(it) }
+        question = null
+    }
+
+    /** The Edji answering with its body, at the bottom of the screen. Takes the balloon's place. */
+    private fun addReply(mood: Mood): SpeechCard {
+        question?.textSize = 24f
+        val space = View(context)
+        messages?.addView(space, LinearLayout.LayoutParams(MATCH, px(20), 1f))
+        spacer = space
+        val card = SpeechCard(context).apply {
+            this.mood = mood
+            setOnClickListener { talkAgain() }
+        }
+        messages?.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        reply = card
+        balloon?.visibility = View.GONE
+        return card
+    }
+
+    /** Turns the last turn into lines of the conversation, above the one that starts. */
+    private fun closeTurn() {
+        val maxWidth = (context.resources.displayMetrics.widthPixels * 0.72f).toInt()
+        question?.apply {
+            textSize = 16f
+            letterSpacing = 0f
+            typeface = EdjiFont.REGULAR.get(context)
+            setLineSpacing(0f, 1.2f)
+            setPadding(px(18), px(12), px(18), px(12))
+            this.maxWidth = maxWidth
             background = GradientDrawable().apply {
-                setColor(ERROR_BG)
-                setStroke(px(1), ERROR_LINE)
-                cornerRadii = radii(bottomLeft = 6)
+                setColor(EdjiColors.MIST)
+                cornerRadii = SpeechCard.corners(24 * density, br = 6 * density)
+            }
+            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
+                width = WRAP
+                gravity = Gravity.END
             }
         }
-        card.addView(TextView(ctx).apply {
-            text = message
-            textSize = 17f
-            setTextColor(INK)
-            setLineSpacing(0f, 1.2f)
-        })
-        if (setup) {
-            card.addView(
-                TextView(ctx).apply {
-                    text = "Abrir configurações"
-                    textSize = 15f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    minHeight = px(44)
-                    setPadding(px(18), 0, px(18), 0)
-                    background = GradientDrawable().apply {
-                        setColor(PINE)
-                        cornerRadius = 999 * density
-                    }
-                    setOnClickListener { openSettings() }
-                },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(12) },
-            )
+        spacer?.let { messages?.removeView(it) }
+        reply?.apply {
+            compact(maxWidth)
+            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { topMargin = px(8) }
         }
-        messages?.addView(card, bubbleParams(user = false, fill = true))
+        question = null
+        reply = null
+        spacer = null
+        chips.clear()
+    }
+
+    /** Shows our own message as the reply; [setup] puts the Edji to sleep and adds a button to the settings. */
+    private fun showError(message: String, setup: Boolean) {
+        val card = reply ?: addReply(Mood.FAILED)
+        card.mood = if (setup) Mood.ASLEEP else Mood.FAILED
+        card.text(message)
+        if (setup) card.action("Abrir configurações") { openSettings() }
         setIdle(if (setup) "Sua fala não foi enviada." else "Toque para falar de novo")
         scrollToEnd()
     }
@@ -472,77 +513,13 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         hide()
     }
 
-    private fun addBubble(user: Boolean): TextView {
-        val bubble = TextView(context).apply {
-            textSize = 17f
-            setLineSpacing(0f, 1.2f)
-            setPadding(px(16), px(12), px(16), px(12))
-            setTextColor(if (user) Color.WHITE else INK)
-            maxWidth = (context.resources.displayMetrics.widthPixels * if (user) 0.8f else 0.88f).toInt()
-            background = GradientDrawable().apply {
-                setColor(if (user) PINE else MIST)
-                cornerRadii = if (user) radii(bottomRight = 6) else radii(bottomLeft = 6)
-            }
-        }
-        messages?.addView(bubble, bubbleParams(user, fill = false))
-        return bubble
-    }
-
-    private fun bubbleParams(user: Boolean, fill: Boolean) = LinearLayout.LayoutParams(
-        if (fill) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-    ).apply {
-        gravity = if (user) Gravity.END else Gravity.START
-        if ((messages?.childCount ?: 0) > 0) topMargin = px(10)
-    }
-
-    /** Corner radii: 20 dp everywhere except the corner pointing at the speaker. */
-    private fun radii(bottomRight: Int = 20, bottomLeft: Int = 20): FloatArray {
-        val r = 20 * density
-        val br = bottomRight * density
-        val bl = bottomLeft * density
-        return floatArrayOf(r, r, r, r, br, br, bl, bl)
-    }
-
     private fun scrollToEnd() {
         scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
-    }
-
-    private var dots = Runnable {}
-
-    /** "•", "• •", "• • •" while waiting for the first words. */
-    private fun startDots(bubble: TextView) {
-        stopDots()
-        var n = 0
-        dots = object : Runnable {
-            override fun run() {
-                bubble.text = List(n % 3 + 1) { "•" }.joinToString(" ")
-                n++
-                main.postDelayed(this, 350)
-            }
-        }
-        dots.run()
-    }
-
-    private fun stopDots() {
-        main.removeCallbacks(dots)
     }
 
     private fun cancel(reason: String) {
         AssistantLog.log("sessão fechada: $reason")
         hide()
-    }
-
-    /** A ScrollView that grows with its content up to [maxHeight], then scrolls. */
-    private class MaxHeightScrollView(context: Context) : ScrollView(context) {
-        var maxHeight = Int.MAX_VALUE
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
-        }
-
-        override fun getTopFadingEdgeStrength() = if (canScrollVertically(-1)) 1f else 0f
-        override fun getBottomFadingEdgeStrength() = 0f
     }
 
     companion object {
@@ -552,15 +529,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         /** Gives up if the reply stops for this long mid-stream. */
         const val STALL_TIMEOUT_MS = 15_000L
 
-        private val PINE = Color.parseColor("#073E2B")
-        private val INK = Color.parseColor("#152019")
-        private val PAPER = Color.parseColor("#F7F9F5")
-        private val MIST = Color.parseColor("#E8EFE8")
-        private val MUTED = Color.parseColor("#5E6A61")
-        private val ERROR_BG = Color.parseColor("#FBEDEA")
-        private val ERROR_LINE = Color.parseColor("#E7C4BD")
-        private val ERROR_TEXT = Color.parseColor("#9A2A1F")
-        private val SKILL_TEXT = Color.parseColor("#0B6B45")
-        private val SKILL_BG = Color.parseColor("#E3F4E8")
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }
 }

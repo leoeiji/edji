@@ -1,4 +1,5 @@
-import { formatWhen, routineFooter, runLabel } from '../format';
+import { formatWhen } from '@/core/when';
+import { routineFooter, runLabel } from '../format';
 
 const now = new Date(2026, 10, 25, 21, 0).getTime();
 

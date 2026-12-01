@@ -3,7 +3,7 @@ import { describeMissing, missingPermissions, type PermissionId } from '@/core/p
 import type { ObjectSchema, Tool, ToolResult, ValueSchema } from '@/core/plugin';
 import type { PluginContext } from '@/core/plugin';
 import { describeRoutine } from './describe';
-import { formatWhen } from './format';
+import { formatWhen } from '@/core/when';
 import { requiredPermissions, usesNetwork } from './requirements';
 import { parseRoutineDraft, type DraftResult } from './schema';
 import { MAX_ACTIONS, MAX_EXAMPLES, MAX_STEPS, type Place, type RetryResult, type Routine, type TestCaseResult } from './types';

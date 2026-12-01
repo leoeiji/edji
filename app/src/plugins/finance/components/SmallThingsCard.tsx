@@ -1,54 +1,30 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '@/theme';
-import { formatBRL, formatBRLRounded } from '../money';
+import { Stack, Text, ValueRow } from '@/ui';
 import type { MonthStory } from '../insights';
+import { formatBRL, formatBRLRounded } from '../money';
 
 /** Small purchases repeated many times, and charges that come back every month, with what they cost in a year. */
 export function SmallThingsCard({ small, recurring }: Pick<MonthStory, 'small' | 'recurring'>) {
-  const t = useTheme();
   return (
     <>
       {small.map((s) => (
-        <View key={s.description} style={styles.item}>
-          <View style={styles.top}>
-            <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>
-              {s.description}
-            </Text>
-            <Text style={[styles.value, { color: t.text }]}>{formatBRL(s.totalCents)}</Text>
-          </View>
-          <Text style={[styles.caption, { color: t.muted }]}>
-            {s.count} vezes, {formatBRL(s.avgCents)} cada. No ritmo do mês, <Text style={{ color: t.more, fontWeight: '700' }}>{formatBRLRounded(s.yearlyCents)}</Text> por ano.
+        <Stack key={s.description} gap="xs">
+          <ValueRow label={s.description} value={formatBRL(s.totalCents)} />
+          <Text variant="caption" color="muted">
+            {s.count} vezes, {formatBRL(s.avgCents)} cada. No ritmo do mês, {formatBRLRounded(s.yearlyCents)} por ano.
           </Text>
-        </View>
+        </Stack>
       ))}
       {recurring.items.length > 0 && (
-        <View style={[styles.item, small.length > 0 && { borderTopColor: t.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 }]}>
-          <View style={styles.top}>
-            <Text style={[styles.name, { color: t.text }]}>Contas que se repetem</Text>
-            <Text style={[styles.value, { color: t.text }]}>{formatBRL(recurring.monthlyCents)}</Text>
-          </View>
+        <Stack gap="xs">
+          <ValueRow label="Contas que se repetem" value={formatBRL(recurring.monthlyCents)} />
           {recurring.items.map((r) => (
-            <View key={r.description} style={styles.top}>
-              <Text style={[styles.caption, styles.grow, { color: t.muted }]} numberOfLines={1}>
-                {r.description}
-              </Text>
-              <Text style={[styles.caption, { color: t.muted }]}>{formatBRL(r.cents)}</Text>
-            </View>
+            <ValueRow key={r.description} quiet label={r.description} value={formatBRL(r.cents)} />
           ))}
-          <Text style={[styles.caption, { color: t.muted }]}>
+          <Text variant="caption" color="muted">
             {formatBRLRounded(recurring.monthlyCents * 12)} por ano. Vale revisar o que ainda faz sentido.
           </Text>
-        </View>
+        </Stack>
       )}
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  item: { gap: 4 },
-  top: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  name: { flex: 1, fontSize: 15, fontWeight: '700' },
-  grow: { flex: 1 },
-  value: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  caption: { fontSize: 13, lineHeight: 18, fontWeight: '400' },
-});

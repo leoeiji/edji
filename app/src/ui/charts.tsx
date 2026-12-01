@@ -1,0 +1,82 @@
+import { View } from 'react-native';
+import { useTheme } from '@/theme';
+import { Row, Stack } from './layout';
+import { Text } from './Text';
+
+const HEIGHT = 12;
+
+/** How much of a whole, from 0 to 1, with its name and value above. */
+export function ShareBar({ label, value, share }: { label: string; value: string; share: number }) {
+  const t = useTheme();
+  return (
+    <Stack gap="sm">
+      <ValueRow label={label} value={value} />
+      <View style={{ height: HEIGHT, backgroundColor: t.bg, borderTopRightRadius: HEIGHT / 2, borderBottomRightRadius: HEIGHT / 2, overflow: 'hidden' }}>
+        <View
+          style={{ width: `${Math.max(1, share * 100)}%`, height: HEIGHT, backgroundColor: t.accent, borderTopRightRadius: HEIGHT / 2, borderBottomRightRadius: HEIGHT / 2 }}
+        />
+      </View>
+    </Stack>
+  );
+}
+
+/** A bar from the middle: filled to the right when it rose, outlined to the left when it fell, none when it stayed. [size] from 0 to 1. */
+export function DivergingBar({ up, size }: { up: boolean; size: number }) {
+  const t = useTheme();
+  const width = `${Math.max(2, size * 50)}%` as const;
+  const round = HEIGHT / 2;
+  return (
+    <View style={{ height: HEIGHT + 2, justifyContent: 'center' }}>
+      <View style={{ position: 'absolute', left: '50%', width: 2, top: 0, bottom: 0, backgroundColor: t.muted }} />
+      {size > 0 && <View
+        style={[
+          { position: 'absolute', height: HEIGHT, width },
+          up
+            ? { left: '50%', backgroundColor: t.accent, borderTopRightRadius: round, borderBottomRightRadius: round }
+            : { right: '50%', borderWidth: 2, borderColor: t.accent, borderTopLeftRadius: round, borderBottomLeftRadius: round },
+        ]}
+      />}
+    </View>
+  );
+}
+
+/** Two parts side by side, filled and outlined, each as a share of the widest row. */
+export function SplitBar({ first, second }: { first: number; second: number }) {
+  const t = useTheme();
+  const round = HEIGHT / 2;
+  return (
+    <Row gap="xs" style={{ height: HEIGHT + 2 }}>
+      {first > 0 && <View style={{ flexBasis: `${first * 97}%`, height: HEIGHT, backgroundColor: t.accent }} />}
+      {second > 0 && (
+        <View style={{ flexBasis: `${second * 97}%`, height: HEIGHT, borderWidth: 2, borderColor: t.accent, borderTopRightRadius: round, borderBottomRightRadius: round }} />
+      )}
+    </Row>
+  );
+}
+
+/** The key of a chart color; outlined when the bar is. */
+export function Legend({ color, label, outlined }: { color: string; label: string; outlined?: boolean }) {
+  const t = useTheme();
+  return (
+    <Row gap="xs">
+      <View style={{ width: HEIGHT, height: HEIGHT, borderRadius: 4, borderWidth: outlined ? 2 : 0, borderColor: t.accent, backgroundColor: outlined ? 'transparent' : color }} />
+      <Text variant="caption" color="muted">
+        {label}
+      </Text>
+    </Row>
+  );
+}
+
+/** A name and its number, aligned in a column. */
+export function ValueRow({ label, value, quiet }: { label: string; value: string; quiet?: boolean }) {
+  return (
+    <Row gap="md" align="baseline">
+      <Text variant={quiet ? 'caption' : 'body'} color={quiet ? 'muted' : 'text'} grow numberOfLines={1}>
+        {label}
+      </Text>
+      <Text variant={quiet ? 'caption' : 'label'} color={quiet ? 'muted' : 'text'} tabular>
+        {value}
+      </Text>
+    </Row>
+  );
+}

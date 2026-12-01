@@ -59,6 +59,9 @@ export function patchReleaseSigning(gradle: string): string {
     .replace(releaseUsesDebug, "$1signingConfig System.getenv('EDJI_KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug");
 }
 
+/** The icon's background, same as `palette.pine` (Expo's config loader can't import local TypeScript). */
+const PINE = '#073E2B';
+
 /** Expo config. The version comes from package.json, the single source: bump it with `npm version`. */
 const config: ExpoConfig = {
   name: 'Edji',
@@ -76,9 +79,8 @@ const config: ExpoConfig = {
     package: 'dev.edji.app',
     versionCode: versionCode(version),
     adaptiveIcon: {
-      backgroundColor: '#073E2B',
+      backgroundColor: PINE,
       foregroundImage: './assets/android-icon-foreground.png',
-      backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
@@ -88,6 +90,13 @@ const config: ExpoConfig = {
     favicon: './assets/favicon.png',
   },
   plugins: [
+    // Embedded at build time, so the app never fetches a font (ADR 0014). `theme/typography.ts` and `EdjiFont.kt` use these file names.
+    [
+      'expo-font',
+      {
+        fonts: ['400Regular', '600SemiBold', '700Bold', '800ExtraBold'].map((w) => `./assets/fonts/BricolageGrotesque_${w}.ttf`),
+      },
+    ],
     'expo-sqlite',
     'expo-secure-store',
     // Camera for "Tirar foto" (ADR 0009); the gallery uses the system photo picker, which needs no permission.
