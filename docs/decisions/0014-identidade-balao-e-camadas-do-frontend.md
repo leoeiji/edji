@@ -28,7 +28,9 @@ Com nove telas e quatro plugins, o frontend cresceu sem um sistema: 34 cores no 
 - **Sete estilos de texto**, com a Bricolage Grotesque (OFL) embutida no build pelo plugin `expo-font`; nada é baixado em execução. Uma família por peso, porque o Android falsifica o negrito de família própria com `fontWeight`. Vale no lugar da fonte do sistema. Resposta curta do chat usa `speech`; acima de 140 caracteres, `body`.
 - **Voz em tela cheia mint**, no lugar da folha com a roda: pedido no alto, Balão embaixo, e a resposta dentro do corpo dele. Os turnos anteriores recolhem em balões pequenos. Sem fundo para tocar, o fechamento é o botão "Fechar" ou voltar. Isso muda a regra anterior de mint só sobre superfície escura.
 - **Apagar** é sempre vermelho contornado e confirma no lugar (`Confirm`); os `Alert` do sistema saíram.
-- **Ícone:** o Balão. Gerado por `app/scripts/icons.swift`.
+- **Ícone:** o Balão. Gerado por `app/scripts/icons.swift`, com o fundo só pela cor (a imagem azulada do template saiu).
+- **Barra de status e notificações:** `ic_edji_status.xml`, uma cor só com os olhos vazados. Antes ia o ícone do app, que o Android pinta inteiro de branco.
+- **Splash:** a do sistema (`expo-splash-screen`) mostra o Balão pequeno sobre mint (noite, no escuro); o `SplashArt` começa do mesmo tamanho e lugar, cresce até encher a base da tela sob o nome e dá lugar ao app. O Android 12+ não aceita arte inteira na splash do sistema. São cerca de 1,2 s só na abertura comum: link (como o da sessão de voz) ou movimento reduzido vão direto.
 
 ### Camadas
 

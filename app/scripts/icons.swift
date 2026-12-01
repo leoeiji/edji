@@ -41,5 +41,6 @@ func draw(_ name: String, size: Int, width: CGFloat, background: NSColor?, bodyC
 draw("icon", size: 1024, width: 0.56, background: pine, bodyColor: mint, eyeColor: pine, opaque: true)
 draw("android-icon-foreground", size: 512, width: 0.44, background: nil, bodyColor: mint, eyeColor: pine)
 draw("android-icon-monochrome", size: 432, width: 0.44, background: nil, bodyColor: .white, eyeColor: nil)
-draw("splash-icon", size: 1024, width: 0.6, background: nil, bodyColor: mint, eyeColor: pine)
+draw("splash-icon", size: 1024, width: 0.6, background: nil, bodyColor: pine, eyeColor: mint)
+draw("splash-icon-dark", size: 1024, width: 0.6, background: nil, bodyColor: mint, eyeColor: pine)
 draw("favicon", size: 48, width: 0.8, background: pine, bodyColor: mint, eyeColor: pine)

@@ -13,8 +13,14 @@ it('keeps the native colors equal to the palette', () => {
   for (const [name, hex] of Object.entries(native)) expect([name, hex]).toEqual([name, palette[name as keyof typeof palette]]);
 });
 
-it('keeps the icon background equal to the palette', () => {
-  expect(readFileSync(join(APP, 'app.config.ts'), 'utf8')).toContain(`const PINE = '${palette.pine}'`);
+it('keeps the icon and splash colors equal to the palette', () => {
+  const config = readFileSync(join(APP, 'app.config.ts'), 'utf8');
+  for (const name of ['pine', 'mint', 'night'] as const) expect(config).toContain(`const ${name.toUpperCase()} = '${palette[name]}'`);
+});
+
+it('gives notifications the one-color status icon, not the app icon Android would fill in white', () => {
+  expect(kotlin('ActionRunner.kt')).toContain('setSmallIcon(R.drawable.ic_edji_status)');
+  for (const file of ['ActionRunner.kt', 'AppUpdater.kt', 'EdjiCommandTaskService.kt']) expect(kotlin(file)).not.toContain('applicationInfo.icon');
 });
 
 it('keeps the native balloon equal to the app one', () => {

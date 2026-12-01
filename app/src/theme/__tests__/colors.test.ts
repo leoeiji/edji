@@ -16,6 +16,7 @@ describe.each([
     ['danger while pressed', t.danger, t.dangerPressed],
     ['the Edji speaking', t.onSpeech, t.speech],
     ['a highlight in the speech', t.onSpeechStrong, t.speech],
+    ['text on the splash', t.text, t.stage],
     ['a pressed quiet button', t.text, t.pressed],
     ...t.data.map((bg, i) => [`chart step ${i}`, t.onData[i], bg]),
   ])('%s reads at 4.5:1', (_what, fg, bg) => {

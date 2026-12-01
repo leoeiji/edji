@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteConversation, findVoiceConversation, renameConversation } from '@/core/chatStore';
@@ -21,8 +21,10 @@ import { useConversations } from './useConversations';
 import { useDeepLink } from './useDeepLink';
 import { usePlugins } from './usePlugins';
 
+type Props = { /** Called once the app has something to show. */ onReady(): void };
+
 /** Header, current screen and side panel. Home is the chat; `conversationId` null is a new chat. Owns the in-app update state. */
-export function Shell() {
+export function Shell({ onReady }: Props) {
   const t = useTheme();
   const { plugins, states, contexts, views, reload } = usePlugins();
   const conversations = useConversations();
@@ -31,6 +33,11 @@ export function Shell() {
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [skillId, setSkillId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+
+  const ready = states !== null;
+  useEffect(() => {
+    if (ready) onReady();
+  }, [ready, onReady]);
 
   const openConversation = useCallback((id: number | null) => {
     setCurrent(HOME.key);

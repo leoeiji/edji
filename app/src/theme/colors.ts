@@ -27,6 +27,8 @@ export type Theme = {
   /** Second and third series of a chart. */
   dataSecond: string;
   dataThird: string;
+  /** The full-screen color the Edji stands on: the splash. */
+  stage: string;
   /** Dims what is behind a sheet or the side panel. */
   scrim: string;
 };
@@ -52,6 +54,7 @@ export const light: Theme = {
   onData: [p.pine, p.pine, p.pine, p.pine, p.mint],
   dataSecond: mix(p.pine, p.mist, 0.45),
   dataThird: p.mint,
+  stage: p.mint,
   scrim: SCRIM,
 };
 
@@ -72,5 +75,6 @@ export const dark: Theme = {
   onData: [p.nightText, p.nightText, p.nightText, p.nightText, p.pine],
   dataSecond: mix(p.mint, p.nightMist, 0.45),
   dataThird: p.nightText,
+  stage: p.night,
   scrim: SCRIM,
 };
