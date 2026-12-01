@@ -108,6 +108,8 @@ Contrato completo na [ADR 0003](docs/decisions/0003-arquitetura-de-plugins.md).
 
 Consulte `docs/references/edji-brandbook-01.html` (Brandbook 01, conceito v1.0) para símbolo, paleta, tipografia, tom, estados da sessão de voz e feedback. É uma proposta de identidade; os mockups e a simulação de voz são demonstrativos, não o app implementado.
 
+As telas estão no [Figma do Edji](https://www.figma.com/design/ImrO3PEmuyRekB2QyJwEzm/Edji): páginas **Fundamentos** (cores e componentes), **Telas** (uma seção por área) e **Mapa de telas** (estados numerados; os que têm frame ficam em destaque). Frames se chamam `N.N.N Área · Estado · Tema`, com o número do mapa. Foram desenhados a partir do código da `0.4.0-rc.6`, sem comparação com aparelho, só no tema claro e sem cobrir todos os estados; em caso de divergência, vale o código.
+
 - **Símbolo:** cinco barras simétricas mint sobre verde-pinho, com cantos arredondados. Sem microfone, checklist, sombra ou texto dentro do ícone. No Android adaptativo, as barras são o foreground e o verde-pinho o background; os SVGs de referência são gerados pelo próprio brandbook (seção Kit de marca).
 - **Paleta:** verde-pinho `#073E2B` (confiança, controles), mint `#78FF9B` (ação concluída, destaques), preto editorial `#152019`, papel `#F7F9F5`, névoa `#E8EFE8`, cinza orgânico `#6F7B72`. Mint só sobre superfícies escuras, formas e estados ativos; em fundo claro, use verde-pinho ou preto para texto. Confira o contraste real.
 - **Tipografia:** fonte do sistema no app (Roboto no Android), pesos 700–900 em títulos. O traço manuscrito é só decoração de marca, nunca texto essencial nem interface.
