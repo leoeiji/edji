@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}</style>
+</head>
+<body>
+<title>Edji Balão</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+/* Layout: palco interativo com o Balão, depois a regra do canto, os botões e oito telas. Mint e pinho, visual único. */
+:root{--m:#78FF9B;--p:#073E2B;--f:"Bricolage Grotesque",system-ui,sans-serif;--gx:max(16px,env(safe-area-inset-left,0px));--gr:max(16px,env(safe-area-inset-right,0px))}
+*{box-sizing:border-box}body{background:#FFFFFF;color:var(--p);font:400 17px/1.5 var(--f)}
+h1,h2,h3,p{margin:0}.in{max-width:1120px;margin:0 auto;padding-left:var(--gx);padding-right:var(--gr);padding-block:72px}
+h2{font:800 clamp(34px,5vw,52px)/1 var(--f);letter-spacing:-.04em;text-wrap:balance}h3{font:800 19px/1.2 var(--f)}
+.lead{margin-top:14px;max-width:58ch}section .g{margin-top:36px}
+.hero{background:var(--m);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px)}
+.hero .in{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:40px;align-items:center;padding-block:56px}
+.hero .in>*{min-width:0}h1{font:800 clamp(52px,9vw,104px)/.88 var(--f);letter-spacing:-.055em}
+.stage{display:grid;justify-items:center;gap:26px}
+button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:3px solid #0B7A4B;outline-offset:3px}
+#hold{height:58px;padding:0 30px;border:0;border-radius:29px 29px 6px 29px;background:var(--p);color:var(--m);font-weight:800;touch-action:none;user-select:none;-webkit-user-select:none}
+#say{font-weight:600;min-height:1.5em}
+.cr{--u:1px;--c:var(--p);--h:var(--m);position:relative;width:calc(200*var(--u));height:calc(180*var(--u));flex:none}
+.cr i{position:absolute;transition:all .32s cubic-bezier(.3,1.5,.5,1)}
+.cr.id i+i{animation:bk 5s infinite}@keyframes bk{0%,95%,100%{scale:1 1}97.5%{scale:1 .1}}
+.cr.ou.mv i+i{animation:lv .7s ease-in-out infinite}.cr.ou.mv i+i+i{animation-delay:-.25s}@keyframes lv{50%{scale:1 .55}}
+.moods{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(140px,21%),1fr));gap:34px 18px}
+.moods figure{margin:0;text-align:center;min-width:0}.moods .cr{--u:.68px;--h:#FFFFFF;margin:0 auto 12px}.moods b{display:block}.moods span{font-size:15px}
+.soft{background:#E9F8ED}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px 48px;align-items:start}.two>*{min-width:0}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:640px}th,td{text-align:left;padding:13px 14px 13px 0;border-bottom:1px solid var(--lin,#CBE6D3)}th{font-size:14px;font-weight:600}
+.cs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:14px}.cs div{font-size:14px;min-width:0}.cs i{display:block;height:64px;border-radius:18px 18px 18px 4px;border:1px solid #CBE6D3;margin-bottom:7px}.cs b{display:block}
+.tgb{display:flex;gap:8px;margin-top:20px}.tgb button{min-height:46px;padding:0 20px;border:2px solid var(--p);background:none;font-weight:800;border-radius:23px 23px 5px 23px}.tgb [aria-pressed="true"]{background:var(--p);color:var(--m)}
+.wall{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:34px 24px}.wall figure{margin:0;display:grid;justify-items:center;gap:12px;min-width:0}.wall figcaption{width:100%;max-width:320px;font-size:15px}
+
+/* ---- App: seis cores ---- */
+.app{--bg:#FFFFFF;--so:#E9F8ED;--tx:#073E2B;--ac:#073E2B;--on:#78FF9B;--mu:#4C6357;--er:#B3261E}
+.app.dk{--bg:#04251A;--so:#0C3B2A;--tx:#EAFBEF;--ac:#78FF9B;--on:#073E2B;--mu:#A3C2AF;--er:#FF9A8C}
+.ph{width:100%;max-width:320px;height:640px;border-radius:36px;overflow:hidden;background:var(--bg);color:var(--tx);position:relative;display:flex;flex-direction:column;font-size:16px;line-height:1.32;border:2px solid #073E2B}
+.hd{display:flex;align-items:center;gap:14px;padding:26px 20px 14px;font:800 22px/1 var(--f);letter-spacing:-.02em;flex:none}
+.mn{display:grid;gap:5px;width:20px;flex:none}.mn s{height:2.5px;background:var(--tx);border-radius:2px}.mn s+s{width:13px}
+.bd{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:12px;padding:0 18px 14px}.end{justify-content:flex-end}
+.me{align-self:flex-end;background:var(--so);border-radius:22px 22px 5px 22px;padding:11px 16px;max-width:88%}
+.ed{font-size:18px;font-weight:600;line-height:1.28}
+.sy{background:var(--ac);color:var(--bg);border-radius:28px 28px 28px 6px;padding:16px 18px;display:grid;gap:12px;font-size:19px;font-weight:600;line-height:1.22}
+.dk .sy{color:var(--on)}
+.ey{display:flex;gap:11px;justify-content:flex-end;height:22px;align-items:center}.ey i{width:8px;height:22px;border-radius:4px;background:var(--on)}.ey.q i+i{height:30px;margin-top:-8px}.ey.f i{width:18px;height:6px;border-radius:3px}.ey.n i{width:18px;height:6px;border-radius:3px;transform:rotate(-24deg)}.ey.n i+i{transform:rotate(24deg)}
+.sy .bt.p{background:var(--on);color:var(--ac)}.sy .bt.s{background:transparent;color:inherit;border-color:currentColor}
+.sy small{font:400 14px/1.35 var(--f)}
+.tl{display:flex;gap:10px;align-items:center;font-size:15px;color:var(--mu)}.tl b{color:var(--tx)}
+.mini{width:24px;height:22px;border-radius:11px 11px 11px 2px;background:var(--ac);display:inline-flex;align-items:center;justify-content:center;gap:4px;padding-left:4px;flex:none}.mini i{width:3px;height:8px;border-radius:2px;background:var(--on)}.mini.f i{width:6px;height:2.5px}.mini.n{background:var(--er)}.mini.n i{background:var(--bg);width:6px;height:2.5px;transform:rotate(-24deg)}.mini.n i+i{transform:rotate(24deg)}
+.cp{display:flex;gap:8px;padding:6px 14px 18px;flex:none}.fi{flex:1;min-width:0;height:50px;background:var(--so);border-radius:25px 25px 5px 25px;display:flex;align-items:center;padding:0 18px;color:var(--mu)}
+.go{width:50px;height:50px;border-radius:25px 25px 5px 25px;background:var(--ac);color:var(--on);display:grid;place-items:center;font:800 22px/1 var(--f);flex:none}
+.bt{height:48px;padding:0 20px;border-radius:24px 24px 5px 24px;font:800 16px/1 var(--f);display:inline-flex;align-items:center;justify-content:center;gap:9px;border:2px solid transparent;white-space:nowrap}
+.bt.sm{height:40px;padding:0 16px;font-size:15px;border-radius:20px 20px 4px 20px}.bt.p{background:var(--ac);color:var(--on)}.bt.s{background:var(--so);color:var(--tx)}.bt.t{padding:0 8px;color:var(--tx)}.bt.x{border-color:var(--er);color:var(--er)}.bt.off{opacity:.4}.bt.pr{scale:.95}.bt.s.pr{background:color-mix(in srgb,var(--tx) 18%,var(--so))}.bt.t.pr{background:var(--so)}.bt.x.pr{background:color-mix(in srgb,var(--er) 12%,var(--bg))}
+.ld{display:inline-flex;gap:5px}.ld i{width:5px;height:16px;border-radius:3px;background:currentColor;animation:lv .8s infinite}.ld i+i{animation-delay:-.3s}
+.row{display:flex;gap:10px;align-items:center;min-width:0}.gr{flex:1;min-width:0}
+.cd{background:var(--so);border-radius:24px 24px 24px 6px;padding:15px 17px;display:grid;gap:12px}.cd small,.mu{font-size:14px;color:var(--mu);line-height:1.35;display:block}
+.tg{width:50px;height:32px;border-radius:16px 16px 16px 4px;background:var(--ac);display:inline-flex;align-items:center;justify-content:center;gap:7px;padding-left:8px;flex:none}.tg i{width:5px;height:15px;border-radius:3px;background:var(--on)}.tg.off{background:var(--bg);padding:0 8px 0 0}.tg.off i{width:10px;height:4px;background:var(--mu)}
+.sg{display:flex;background:var(--bg);border-radius:20px 20px 4px 20px;padding:3px}.sg span{flex:1;text-align:center;font-size:14px;font-weight:600;padding:7px 2px;border-radius:17px 17px 3px 17px;color:var(--mu)}.sg .on{background:var(--ac);color:var(--on)}
+.br{display:grid;grid-template-columns:94px 1fr auto;gap:10px;align-items:center;font-size:15px}.br i{height:14px;border-radius:0 7px 7px 0;background:var(--ac)}.br i.o{background:none;border:2px solid var(--ac)}.br b{font-variant-numeric:tabular-nums}
+.li{padding:9px 4px;font-weight:600}.li.on{background:var(--so);border-radius:18px 18px 4px 18px;padding-inline:14px}
+.vo{background:var(--m);color:var(--p)}.dk.vo{background:#04251A;color:#EAFBEF}
+.vo .cr{--c:var(--p);--h:var(--m);margin:auto}.dk.vo .cr{--c:var(--m);--h:#04251A}
+.vq{font:800 30px/1.06 var(--f);letter-spacing:-.035em;padding:44px 24px 0}
+.ic{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}.ic div.k{background:var(--p);border-radius:26%;display:grid;place-items:center}.ic .cr{--c:var(--m);--h:var(--p)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<div class="hero"><div class="in"><div><h1>Oi, eu sou o Edji.</h1><p class="lead" style="margin-top:28px">Três formas: um balão de fala e dois traços. Os traços são duas das cinco barras, e ele olha para o lado do botão.</p></div>
+<div class="stage"><div id="big"></div><button id="hold" type="button">Segure para falar</button><div id="say" aria-live="polite">Parado.</div></div></div></div>
+
+<section><div class="in"><h2>Oito humores, as mesmas três formas</h2><p class="lead">Nada entra nem sai. O balão estica ou murcha, e os traços mudam de altura e lugar.</p><div class="g moods" id="moods"></div></div></section>
+
+<section class="soft"><div class="in"><h2>O canto diz quem está falando</h2><p class="lead">Balão com olhos existe por aí. O que faz este ser do Edji é o corpo dele virar a regra do app inteiro.</p>
+<div class="g two app"><div style="display:grid;gap:16px"><h3>Edji fala: canto reto à esquerda</h3><div class="sy"><div class="ey"><i></i><i></i></div>Anotado: R$ 32,00 no almoço.</div><p>Respostas em destaque, cartões e interruptores. Quando ele tem algo importante, o corpo cresce e o texto vai dentro, com os olhos no alto.</p></div>
+<div style="display:grid;gap:16px"><h3>Você fala: canto reto à direita</h3><div style="display:grid;gap:10px;justify-items:end"><div class="me" style="background:#FFFFFF">Gastei 32 reais no almoço</div><div class="row"><span class="bt s" style="background:#FFFFFF">Recusar</span><span class="bt p">Permitir</span></div></div><p>Mensagens, botões e campos. Um botão é uma fala sua para o Edji, então usa o seu canto.</p></div></div></div></section>
+
+<section><div class="in"><h2>Um botão, quatro papéis</h2><p class="lead">48 px, ou 40 px dentro de cartões com área de toque de 48. Carregando, os dois olhos pulam no lugar do círculo girando.</p>
+<div class="g sc app"><table><thead><tr><th>Papel</th><th>48 px</th><th>40 px</th><th>Pressionado</th><th>Desligado</th><th>Carregando</th></tr></thead><tbody id="bts"></tbody></table></div></div></section>
+
+<section class="soft"><div class="in"><h2>Seis cores, no lugar de 37</h2><div class="g cs"><div><i style="background:#FFFFFF"></i><b>Fundo</b>#FFFFFF</div><div><i style="background:#E9F8ED"></i><b>Suave</b>#E9F8ED</div><div><i style="background:#073E2B"></i><b>Pinho</b>#073E2B</div><div><i style="background:#78FF9B"></i><b>Mint</b>#78FF9B</div><div><i style="background:#4C6357"></i><b>Texto leve</b>#4C6357</div><div><i style="background:#B3261E"></i><b>Erro e apagar</b>#B3261E</div></div>
+<div class="g two"><p>Pinho é texto, ação e o corpo do Edji. Mint são os olhos, o texto sobre pinho e o fundo da voz. Gráficos usam pinho cheio, contornado ou em passos de opacidade. Vermelho só aparece em erro e apagar.</p><div class="ic" id="ic"></div></div></div></section>
+
+<section><div class="in"><h2>No app</h2><div class="tgb" role="group" aria-label="Tema"><button type="button" data-t="" aria-pressed="true">Claro</button><button type="button" data-t="dk" aria-pressed="false">Escuro</button></div><div class="g wall" id="wall"></div></div></section>
+
+<section class="soft"><div class="in"><h2>Regras para ele não cansar</h2><div class="g two"><ul style="margin:0;padding-left:20px;display:grid;gap:10px"><li>Um Edji com olhos grandes por tela. Nas mensagens antigas, só texto.</li><li>Em dinheiro e aprovação, ele fica neutro ou perguntando. Nunca comemora nem faz piada.</li><li>“Não deu” vem sempre com o texto do erro e o que fazer.</li><li>O humor nunca é a única pista: há texto, e o TalkBack lê o estado.</li></ul><ul style="margin:0;padding-left:20px;display:grid;gap:10px"><li>Tudo é <code>View</code> com raio de canto, sem biblioteca nova de desenho.</li><li>A letra Bricolage Grotesque precisa de <code>expo-font</code>. Dá para manter o Roboto e perder um pouco do jeito.</li><li>Na voz, a roda do Kotlin dá lugar ao Balão, e a folha vira tela cheia mint. As cinco barras seguem como ideia de origem, mas o ícone muda.</li><li>Isso pede o Brandbook 02, porque o mint passa a ser fundo da voz.</li></ul></div></div></section>
+<script>
+const M={id:[[20,14,160,156,80],[82,68,15,42],[122,68,15,42]],ou:[[8,-6,184,178,90],[86,44,18,72],[131,44,18,72]],pe:[[20,14,160,156,80,-6],[104,42,15,24],[142,38,15,24]],re:[[14,8,172,162,81],[82,56,16,54],[124,66,16,36]],an:[[16,34,168,136,68],[68,92,34,11],[118,92,34,11]],ap:[[20,14,160,156,80,5],[82,74,15,34],[122,56,15,52]],no:[[14,78,172,92,46],[68,118,34,11,-24],[118,118,34,11,24]],zz:[[10,70,180,100,50],[72,124,34,8],[122,124,34,8]]};
+const N={id:['Parado','Espera e pisca.'],ou:['Ouvindo','Cresce, os olhos seguem a voz.'],pe:['Pensando','Olha para cima.'],re:['Respondendo','Os olhos alternam.'],an:['Anotado','Assenta e fecha os olhos.'],ap:['Pede aprovação','Inclina e levanta um olho.'],no:['Não deu','Murcha.'],zz:['Sem rede ou sem chave','Dorme.']};
+const c=v=>`calc(${v}*var(--u))`;
+const st=(s,i)=>`left:${c(s[0])};top:${c(s[1])};width:${c(s[2])};height:${c(s[3])};border-radius:${i?c(9):[s[4],s[4],s[4],7].map(c).join(' ')};transform:rotate(${(i?s[4]:s[5])||0}deg);background:var(--${i?'h':'c'})`;
+const cr=(m,u,k='')=>`<div class="cr ${m} ${k}" style="${u?`--u:${u}px`:''}" role="img" aria-label="Edji: ${N[m][0]}">${M[m].map((s,i)=>`<i style="${st(s,i)}"></i>`).join('')}</div>`;
+const $=i=>document.getElementById(i);
+$('big').innerHTML=cr('id',1.45);$('moods').innerHTML=Object.keys(M).map(m=>`<figure>${cr(m,0)}<b>${N[m][0]}</b><span>${N[m][1]}</span></figure>`).join('');
+$('ic').innerHTML=[112,64,40,24].map(z=>`<div class="k" style="width:${z}px;height:${z}px">${cr('id',z*.0034)}</div>`).join('');
+$('bts').innerHTML=[['Principal','p','Salvar'],['Secundário','s','Cancelar'],['Texto','t','Editar'],['Apagar','x','Apagar']].map(([n,k,t])=>`<tr><td><b>${n}</b></td><td><span class="bt ${k}">${t}</span></td><td><span class="bt ${k} sm">${t}</span></td><td><span class="bt ${k} pr">${t}</span></td><td><span class="bt ${k} off">${t}</span></td><td><span class="bt ${k}"><span class="ld"><i></i><i></i></span>${t}</span></td></tr>`).join('');
+const ey=(k='')=>`<div class="ey ${k}"><i></i><i></i></div>`,mi=(k='')=>`<span class="mini ${k}"><i></i><i></i></span>`,hd=t=>`<div class="hd"><span class="mn"><s></s><s></s></span>${t}</div>`,cp='<div class="cp"><div class="fi">Mensagem</div><div class="go">↑</div></div>',tg=o=>`<span class="tg ${o?'':'off'}"><i></i><i></i></span>`;
+const V=[
+['Começo','',hd('Edji')+`<div class="bd" style="justify-content:center;align-items:center;text-align:center"><div style="--x:1">${cr('id',.85,'in1')}</div><div style="font:800 28px/1.05 var(--f);letter-spacing:-.035em;margin-top:14px">O que você precisa?</div><span class="mu">Pergunte, registre um gasto ou peça uma rotina.</span></div>`+cp],
+['Chat com aprovação','',hd('Issue no GitHub')+`<div class="bd end"><div class="me">Gastei 32 reais no almoço</div><div class="tl">${mi('f')}<span><b>Finanças</b> · Registrar</span></div><div class="ed">Anotado: R$ 32,00 no almoço.</div><div class="me">Abre uma issue: erro ao abrir o app</div><div class="sy">${ey('q')}<div>Abro no GitHub. Você permite?<br><small>create_issue · Erro ao abrir o app</small></div><div class="row" style="justify-content:flex-end"><span class="bt s sm">Recusar</span><span class="bt p sm">Permitir</span></div></div></div>`+cp],
+['Voz ouvindo','vo',`<div class="vq">Quanto eu gastei este mês?</div><div style="flex:1;display:grid">${cr('ou',1.2,'mv')}</div><div style="padding:0 24px 34px;font-weight:600">Ouvindo...</div>`],
+['Voz respondendo: ele fala com o corpo','vo',`<div class="vq" style="font-size:22px">Quanto eu gastei este mês?</div><div style="flex:1;display:flex;align-items:flex-end;padding:20px"><div class="sy" style="width:100%;min-height:330px;border-radius:70px 70px 70px 8px;padding:40px 30px;font-size:31px;font-weight:800;letter-spacing:-.03em;line-height:1.08;align-content:space-between"><div class="ey" style="height:54px;gap:22px;scale:1.5;transform-origin:100% 50%"><i></i><i></i></div>Neste mês você gastou R$ 840,00.</div></div><div style="padding:0 24px 34px;font-weight:600;display:flex;justify-content:space-between"><span>Toque para falar</span><span>Abrir no Edji</span></div>`],
+['Finanças','',hd('Finanças')+`<div class="bd"><div class="sy">${ey()}<div style="font:800 26px/1.08 var(--f);letter-spacing:-.03em">Você gastou R$ 840,00 em novembro.</div><small>Entradas de R$ 3.000,00</small></div><div class="cd"><b>Alimentação foi o que mais subiu.</b><div class="br"><span>Alimentação</span><i></i><b>+R$ 120</b></div><div class="br"><span>Transporte</span><i class="o" style="width:38%"></i><b>−R$ 45</b></div><div class="br"><span>Lazer</span><i style="width:25%"></i><b>+R$ 30</b></div></div><div class="cd"><div class="row"><span class="gr"><b>Almoço</b><small>Hoje, 12:30 · Alimentação</small></span><b>−R$ 32,00</b></div><div class="row"><span class="gr"><b>Mercado</b><small>Ontem · sem categoria</small></span><b>−R$ 148,90</b></div></div></div>`],
+['MCP: interruptor que acorda e dorme','',hd('MCP')+`<div class="bd"><div class="cd"><div class="row"><span class="gr"><b>GitHub</b><small>2 de 3 ferramentas em uso</small></span>${tg(1)}</div><div class="row"><span class="bt p sm">Atualizar</span><span class="bt t sm">Editar</span></div></div><div class="cd"><div class="row"><b class="gr">create_issue</b><small>Escreve</small></div><div class="sg"><span>Desligado</span><span class="on">Perguntar</span><span>Permitir</span></div><div class="row"><b class="gr">list_issues</b><small>Só leitura</small></div><div class="sg"><span>Desligado</span><span>Perguntar</span><span class="on">Permitir</span></div></div><div class="cd"><div class="row"><span class="gr"><b>Procurar sozinho</b><small>Uma vez por dia</small></span>${tg(0)}</div></div><div style="margin-top:auto;text-align:right"><span class="bt x">Remover servidor</span></div></div>`],
+['Skills','',hd('Skills')+`<div class="bd"><div class="fi" style="flex:none">Buscar skill</div><span class="mu">Sistema</span><div class="cd"><span><b>Criar skills</b><small>Guardar um jeito de fazer algo.</small></span></div><span class="mu">Plugins</span><div class="cd"><span><b>Criar rotina</b><small>Rotinas · Automatizar algo.</small></span><span><b>Categorizar gastos</b><small>Finanças · Organizar os gastos.</small></span></div><span class="mu">Minhas</span><div class="cd"><span><b>Abrir issue</b><small>Registrar um problema.</small></span></div><div style="margin-top:auto;text-align:right"><span class="bt p">Nova skill</span></div></div>`],
+['Erro','',hd('Bom dia')+`<div class="bd end"><div class="me">Registra o mercado</div><div class="tl">${mi('n')}<span><b>Finanças</b> · Registrar</span></div><div class="ed">Não consegui registrar. Qual foi o valor?</div><div class="me">Bom dia</div><div class="sy">${ey('f')}<div>Falta a chave do OpenRouter.</div><div class="row" style="justify-content:flex-end"><span class="bt p sm">Abrir configurações</span></div></div></div>`+cp],
+['Aba lateral','',`<div class="bd" style="padding-top:34px;gap:3px"><div class="row" style="padding:0 4px 16px">${cr('id',.3)}<span style="font:800 34px/1 var(--f);letter-spacing:-.045em">Edji</span></div><span class="bt p" style="margin-bottom:12px">Nova conversa</span><span class="mu" style="padding:4px">Hoje</span><div class="li on">Almoço de hoje</div><div class="li">Quanto gastei este mês?</div><span class="mu" style="padding:4px">Ontem</span><div class="li">Rotina do carro</div><div style="height:2px;background:var(--so);margin:8px 0;flex:none"></div>${['Agente','Rotinas','Finanças','Configurações','Permissões'].map(x=>`<div class="li" style="font-weight:800">${x}</div>`).join('')}</div>`]];
+let T='';function wall(){$('wall').innerHTML=V.map(([n,k,h])=>`<figure><div class="app ph ${T} ${k}">${h}</div><figcaption>${n}</figcaption></figure>`).join('');document.querySelectorAll('.wall .ph:not(.vo) .cr').forEach(e=>{e.style.setProperty('--c','var(--ac)');e.style.setProperty('--h','var(--on)')})}
+wall();document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{T=b.dataset.t;document.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b));wall()});
+const B=$('big').firstChild;let tm=[];function set(m,t){B.className='cr '+m+(m==='ou'?' mv':'');[...B.children].forEach((e,i)=>e.style.cssText=st(M[m][i],i));$('say').textContent=t}
+let on=false;function dn(){if(on)return;on=true;tm.forEach(clearTimeout);set('ou','Ouvindo...')}function fim(){if(!on)return;on=false;set('pe','Pensando...');tm=[setTimeout(()=>set('an','Anotado.'),1100),setTimeout(()=>set('id','Parado.'),3200)]}
+const h=$('hold');h.addEventListener('pointerdown',dn);addEventListener('pointerup',fim);addEventListener('pointercancel',fim);h.addEventListener('contextmenu',e=>e.preventDefault());h.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();dn()}});h.addEventListener('keyup',fim);h.addEventListener('blur',fim);
+</script>
+</body>
+</html>

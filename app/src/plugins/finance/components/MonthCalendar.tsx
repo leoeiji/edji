@@ -1,70 +1,84 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useTheme, type Theme } from '@/theme';
-import { formatBRLRounded } from '../money';
+import { StyleSheet, View } from 'react-native';
+import { radius, space, speakerCorners, useTheme } from '@/theme';
+import { Row, Text, Touchable } from '@/ui';
 import type { DayCell } from '../insights';
+import { formatBRLRounded } from '../money';
+import { monthWeeks } from '../calendar';
 
 type Props = { days: DayCell[]; firstWeekday: number; selected: number | null; onSelect(day: number): void };
 
 const WEEK = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
-const CELL = `${100 / 7}%` as const;
-
-const fill = (t: Theme, level: DayCell['level']) => [t.bg, t.heat1, t.heat2, t.heat3, t.heat4][level];
+const SHADES = [1, 2, 3, 4] as const;
 
 /**
- * The month as a calendar colored by each day's spending (recurring charges
- * left out of the color, marked with a dot). Tapping a day selects it.
+ * The month as a calendar shaded by each day's spending (recurring charges
+ * left out of the shade, marked with a dot). Tapping a day selects it.
  */
 export function MonthCalendar({ days, firstWeekday, selected, onSelect }: Props) {
   const t = useTheme();
-  const blanks = Array.from({ length: firstWeekday }, (_, i) => <View key={`b${i}`} style={styles.slot} />);
+  const day = (d: DayCell) => {
+    const on = t.onData[d.level];
+    return (
+      <Touchable
+        disabled={d.future}
+        onPress={() => onSelect(d.day)}
+        accessibilityState={{ selected: selected === d.day, disabled: d.future }}
+        accessibilityLabel={`Dia ${d.day}${d.future ? ', ainda não chegou' : `, ${formatBRLRounded(d.cents)}`}`}
+        style={[
+          styles.cell,
+          speakerCorners('edji', space.md, space.xs),
+          { backgroundColor: d.future ? 'transparent' : t.data[d.level], borderColor: selected === d.day ? t.text : 'transparent' },
+        ]}
+      >
+        <Text variant="caption" color={d.future ? 'muted' : 'text'} style={d.future ? null : { color: on }}>
+          {d.day}
+        </Text>
+        {d.hasRecurring ? <View style={[styles.dot, { backgroundColor: on }]} /> : null}
+      </Touchable>
+    );
+  };
+
   return (
-    <View>
-      <View style={styles.grid}>
+    <View style={styles.weeks}>
+      <View style={styles.week}>
         {WEEK.map((w, i) => (
-          <View key={`w${i}`} style={styles.slot}>
-            <Text style={[styles.week, { color: t.muted }]}>{w}</Text>
-          </View>
-        ))}
-        {blanks}
-        {days.map((d) => (
-          <View key={d.day} style={styles.slot}>
-            <Pressable
-              disabled={d.future}
-              onPress={() => onSelect(d.day)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: selected === d.day, disabled: d.future }}
-              accessibilityLabel={`Dia ${d.day}${d.future ? ', ainda não chegou' : `, ${formatBRLRounded(d.cents)}`}`}
-              style={[
-                styles.cell,
-                d.future ? { borderColor: t.line, borderStyle: 'dashed', borderWidth: 1 } : { backgroundColor: fill(t, d.level) },
-                selected === d.day && { borderColor: t.text, borderWidth: 2 },
-              ]}
-            >
-              <Text style={[styles.day, { color: d.level === 4 ? t.onHeat : d.future ? t.muted : t.text }]}>{d.day}</Text>
-              {d.hasRecurring ? <View style={[styles.dot, { backgroundColor: d.level === 4 ? t.onHeat : t.text }]} /> : null}
-            </Pressable>
+          <View key={i} style={styles.slot}>
+            <Text variant="caption" color="muted" align="center">
+              {w}
+            </Text>
           </View>
         ))}
       </View>
-      <View style={styles.scale}>
-        <Text style={[styles.scaleText, { color: t.muted }]}>Menos</Text>
-        {([1, 2, 3, 4] as const).map((l) => (
-          <View key={l} style={[styles.swatch, { backgroundColor: fill(t, l) }]} />
+      {monthWeeks(days, firstWeekday).map((week, i) => (
+        <View key={i} style={styles.week}>
+          {week.map((d, j) => (
+            <View key={j} style={styles.slot}>
+              {d && day(d)}
+            </View>
+          ))}
+        </View>
+      ))}
+      <Row gap="xs" wrap style={styles.scale}>
+        <Text variant="caption" color="muted">
+          Menos
+        </Text>
+        {SHADES.map((l) => (
+          <View key={l} style={[styles.swatch, { backgroundColor: t.data[l] }]} />
         ))}
-        <Text style={[styles.scaleText, { color: t.muted }]}>Mais · ponto: conta que se repete</Text>
-      </View>
+        <Text variant="caption" color="muted">
+          Mais · ponto: conta que se repete
+        </Text>
+      </Row>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  slot: { width: CELL, padding: 2 },
-  week: { textAlign: 'center', fontSize: 11, fontWeight: '700', paddingBottom: 2 },
-  cell: { aspectRatio: 1, borderRadius: 8, padding: 4, justifyContent: 'space-between' },
-  day: { fontSize: 12, fontWeight: '700' },
-  dot: { width: 5, height: 5, borderRadius: 3, alignSelf: 'flex-end', opacity: 0.6 },
-  scale: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 10, flexWrap: 'wrap' },
-  scaleText: { fontSize: 12 },
-  swatch: { width: 14, height: 10, borderRadius: 2 },
+  weeks: { gap: space.xs },
+  week: { flexDirection: 'row', gap: space.xs },
+  slot: { flex: 1 },
+  cell: { aspectRatio: 1, padding: space.xs, borderWidth: 2, justifyContent: 'space-between' },
+  dot: { width: 5, height: 5, borderRadius: radius.corner, alignSelf: 'flex-end' },
+  scale: { marginTop: space.xs },
+  swatch: { width: 14, height: 14, borderRadius: radius.corner },
 });

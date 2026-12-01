@@ -6,7 +6,7 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 
 ## O que ele faz
 
-- **Voz pelo botão lateral.** Segurar o botão abre a sessão de voz em cerca de 160 ms, também com a tela bloqueada. A fala vira texto no próprio aparelho, sem mandar áudio para fora. A resposta aparece em partes num balão acima da roda, com um chip para cada ação que o agente executou. Tocar na roda abre o microfone de novo para continuar a conversa.
+- **Voz pelo botão lateral.** Segurar o botão abre a sessão de voz em cerca de 160 ms, também com a tela bloqueada. A fala vira texto no próprio aparelho, sem mandar áudio para fora. A resposta aparece em partes dentro do corpo do Edji, um balão de fala com dois olhos, com um chip para cada ação que o agente executou. Tocar nele abre o microfone de novo para continuar a conversa.
 - **Chat de texto.** É a tela inicial do app. Aceita fotos, PDFs e arquivos, e guarda o histórico de conversas na aba lateral. As conversas de voz também ficam guardadas, a menos que você desligue isso.
 - **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário e notificação. As rotinas rodam em Kotlin, mesmo com o app fechado.
 - **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: o que mudou, por categoria e quais contas se repetem.
@@ -76,8 +76,10 @@ Se mexeu no Kotlin, rode também em `app/android`, com `JAVA_HOME` e `ANDROID_HO
 ```
 app/
   src/
-    App.tsx             casca: cabeçalho, tela atual e aba lateral
-    screens/            chat, configurações, permissões, skills, MCP, registro
+    App.tsx             monta a casca (`features/shell`)
+    theme/              tokens: cores, tipografia, espaços e raios
+    ui/                 componentes do Edji
+    features/           chat, configurações, permissões, skills, MCP, registro
     agent/              agente (AI SDK + OpenRouter), modelo leve, hooks
     core/               plugins, banco e migrações, conversas, uso, atualização, MCP
     plugins/            routines, finance, usage, memory
@@ -105,6 +107,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0011](docs/decisions/0011-hooks-do-agente.md) | Hooks do agente |
 | [0012](docs/decisions/0012-memoria.md) | Memória |
 | [0013](docs/decisions/0013-conexoes-mcp.md) | Conexões MCP e aprovação de tools |
+| [0014](docs/decisions/0014-identidade-balao-e-camadas-do-frontend.md) | Identidade Balão, tokens e camadas do frontend |
 
 ### Lançar uma versão
 

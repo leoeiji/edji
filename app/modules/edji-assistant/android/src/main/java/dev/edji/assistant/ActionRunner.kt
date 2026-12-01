@@ -214,7 +214,8 @@ object ActionRunner {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Rotinas", NotificationManager.IMPORTANCE_HIGH))
         }
         val builder = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(context.applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_edji_status)
+            .setColor(EdjiColors.PINE)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
