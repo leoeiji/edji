@@ -16,9 +16,18 @@ import {
   renameCategory,
   uncategorizedGroups,
 } from './store';
-import { MAX_CATEGORY_LENGTH, NO_CATEGORY, parseCategoryName, parseMonth, parseTransaction, type Transaction } from './transaction';
+import {
+  formatLocalDateTime,
+  MAX_CATEGORY_LENGTH,
+  NO_CATEGORY,
+  parseCategoryName,
+  parseMonth,
+  parseTransaction,
+  type Transaction,
+} from './transaction';
 
 const MAX_RECENT = 20;
+const BAD_MONTH = 'Mês inválido. Use AAAA-MM, ex.: 2026-11.';
 const BAD_NAME = `Nome de categoria inválido: vazio, com mais de ${MAX_CATEGORY_LENGTH} letras ou “${NO_CATEGORY}”.`;
 
 /** Descriptions listed per `finance.uncategorized` call; the agent categorizes and asks again. */
@@ -110,7 +119,10 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
           direction: { type: 'string', enum: ['out', 'in'], description: 'out: gasto ou pagamento; in: dinheiro recebido' },
           description: { type: 'string', description: 'Loja, pessoa ou motivo' },
           account: { type: 'string', description: 'Opcional: banco ou conta, ex.: "Nubank"' },
-          occurredAt: { type: 'string', description: 'Opcional: quando, em ISO 8601; padrão agora' },
+          occurredAt: {
+            type: 'string',
+            description: 'Opcional: quando, em ISO 8601; só a data (AAAA-MM-DD) é o dia no fuso da pessoa; padrão agora',
+          },
           dedupKey: { type: 'string', description: 'Opcional: chave única; o mesmo valor nunca é registrado duas vezes' },
         },
         required: ['amount', 'direction', 'description'],
@@ -137,7 +149,7 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
       run: async ({ month }: { month?: string }, ctx): Promise<ToolResult> => {
         const today = new Date(now());
         const [year, m] = month === undefined ? [today.getFullYear(), today.getMonth() + 1] : (parseMonth(month) ?? [0, 0]);
-        if (!year) return { ok: false, reply: 'Mês inválido. Use AAAA-MM, ex.: 2026-11.' };
+        if (!year) return { ok: false, reply: BAD_MONTH };
         const [totals, byCategory] = await Promise.all([monthTotals(ctx.db, year, m), monthCategoryTotals(ctx.db, year, m)]);
         if (totals.count === 0) return { ok: true, reply: `Nada registrado em ${monthName(year, m)}.` };
         const categories = describeCategoryTotals(byCategory);
@@ -152,19 +164,32 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
     {
       name: 'finance.recent',
       label: 'Registros recentes',
-      description: 'Lista os últimos gastos e entradas com id.',
+      description:
+        'Lista os gastos e entradas mais novos, com id e data no fuso da pessoa. ' +
+        'Para chegar a registros mais antigos, filtre por mês ou pule os já vistos com skip.',
       parameters: {
         type: 'object',
-        properties: { limit: { type: 'integer', description: `Quantos, até ${MAX_RECENT}; padrão 5` } },
+        properties: {
+          limit: { type: 'integer', description: `Quantos, até ${MAX_RECENT}; padrão 5` },
+          month: { type: 'string', description: 'Opcional: só os deste mês, YYYY-MM' },
+          skip: { type: 'integer', description: 'Opcional: quantos dos mais novos pular; padrão 0' },
+        },
       },
-      run: async ({ limit }: { limit?: number }, ctx): Promise<ToolResult> => {
+      run: async ({ limit, month, skip }: { limit?: number; month?: string; skip?: number }, ctx): Promise<ToolResult> => {
         const n = Math.min(Math.max(Number.isInteger(limit) ? Number(limit) : 5, 1), MAX_RECENT);
-        const txs = await recentTransactions(ctx.db, n);
-        if (txs.length === 0) return { ok: true, reply: 'Nada registrado ainda.' };
+        const skipped = Number.isInteger(skip) ? Math.max(Number(skip), 0) : 0;
+        // Models send "" for an optional field they mean to leave out.
+        const only = month ? parseMonth(month) : undefined;
+        if (only === null) return { ok: false, reply: BAD_MONTH };
+        const txs = await recentTransactions(ctx.db, n, skipped, only);
+        if (txs.length === 0) {
+          if (skipped > 0) return { ok: true, reply: 'Não há mais registros.' };
+          return { ok: true, reply: only ? `Nada registrado em ${monthName(...only)}.` : 'Nada registrado ainda.' };
+        }
         return {
           ok: true,
           reply: txs
-            .map((t) => `${t.id} · ${new Date(t.occurredAt).toISOString()} · ${describeTransaction(t)} · ${t.category ?? 'sem categoria'}`)
+            .map((t) => `${t.id} · ${formatLocalDateTime(t.occurredAt)} · ${describeTransaction(t)} · ${t.category ?? 'sem categoria'}`)
             .join('\n'),
         };
       },
