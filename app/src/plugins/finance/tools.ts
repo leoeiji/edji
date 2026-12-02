@@ -1,3 +1,4 @@
+import { formatLocalDateTime } from '@/core/dates';
 import type { Tool, ToolResult } from '@/core/plugin';
 import { formatBRL, monthName } from './money';
 import {
@@ -17,7 +18,6 @@ import {
   uncategorizedGroups,
 } from './store';
 import {
-  formatLocalDateTime,
   MAX_CATEGORY_LENGTH,
   NO_CATEGORY,
   parseCategoryName,

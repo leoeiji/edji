@@ -46,7 +46,7 @@ describe('memory turn.start', () => {
     const added = (await turnStart(start({ source: 'chat', conversationId: c.id }), ctx)) as { addInstructions: string };
     expect(added.addInstructions).toContain('Mora em São Paulo');
     expect(added.addInstructions).not.toContain('Curitiba');
-    expect(added.addInstructions).toContain('Hoje é domingo, 29/11/2026');
+    expect(added.addInstructions).not.toContain('Hoje é');
   });
 
   it('reads facts up to now in an unsaved voice session', async () => {

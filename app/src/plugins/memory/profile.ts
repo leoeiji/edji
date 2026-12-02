@@ -17,11 +17,12 @@ export function todayLine(now: number): string {
 
 /**
  * The block added to the instructions of a chat or voice turn (ADR 0012):
- * today's date, for "semana passada", and the facts from the newest back
+ * the facts from the newest back
  * while they fit, written oldest first so the newer of two that disagree
  * comes last and wins. [facts] come newest first; [total] counts all of them.
+ * Empty when there is no fact: the date comes from the core's "agora" line.
  */
-export function profileText(facts: Memory[], total: number, now: number): string {
+export function profileText(facts: Memory[], total: number): string {
   const lines: string[] = [];
   let size = 0;
   for (const f of facts.slice(0, MAX_PROFILE_FACTS)) {
@@ -30,8 +31,9 @@ export function profileText(facts: Memory[], total: number, now: number): string
     lines.push(line);
     size += line.length + 1;
   }
-  const out = ['## Memória', `Hoje é ${todayLine(now)}.`];
-  if (lines.length) {
+  if (!lines.length) return '';
+  const out = ['## Memória'];
+  {
     out.push(
       'Fatos sobre a pessoa, anotados em conversas anteriores, do mais antigo ao mais novo. Se dois se contradizem, vale o mais novo. Use quando ajudar, sem anunciar que lembrou.',
       ...lines.reverse(),

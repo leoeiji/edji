@@ -1,4 +1,5 @@
 import { APICallError, isStepCount, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
+import { nowLine } from '@/core/dates';
 import type { ParameterSchema, ToolResult } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
@@ -99,6 +100,8 @@ export type AgentInput = {
   hooks?: HookDispatcher;
   /** Where this turn came from, for the hooks. Defaults to the chat. */
   origin?: HookOrigin;
+  /** The clock for the "agora" line; injected in tests. */
+  now?: () => number;
 };
 
 /** System instructions, in the brandbook tone: short, direct Portuguese for a small screen. */
@@ -176,15 +179,21 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     }),
     signal,
   );
+  // Last, after the hooks: the clock changes every turn, so the stable part of the prompt stays cacheable.
   const result: AgentResult =
     instructions === null
       ? { status: 'cancelled', reply: '' }
-      : await streamTurn({ ...input, hooks, origin }, settings.apiKey, settings.model, instructions);
+      : await streamTurn({ ...input, hooks, origin }, settings.apiKey, settings.model, withNow(instructions, (input.now ?? Date.now)()));
   hooks.emit({
     name: 'turn.end',
     event: { origin, model: settings.model, status: result.status, reply: result.reply, durationMs: Date.now() - startedAt },
   });
   return result;
+}
+
+/** [instructions] followed by the "agora" line (date, time and offset), for every model call. */
+export function withNow(instructions: string, at: number): string {
+  return `${instructions}\n\n${nowLine(at)}`;
 }
 
 /** The model call itself, once the key, the model and the final instructions are known. */

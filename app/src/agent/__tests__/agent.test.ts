@@ -11,6 +11,7 @@ import {
   type ChatMessage,
   type ToolEvent,
 } from '../agent';
+import { nowLine } from '@/core/dates';
 import type { HookDispatcher, HookOrigin, ObserverEvent } from '../hooks';
 
 type Part = Parameters<typeof simulateReadableStream>[0]['chunks'][number];
@@ -56,6 +57,17 @@ describe('runAgent', () => {
     expect(result).toEqual({ status: 'done', reply: 'O biológico usa leveduras vivas.' });
   });
 
+  it('ends every call with the "agora" line, recomputed per turn, after what the hooks added', async () => {
+    const model = textModel(['Oi.', 'Oi de novo.']);
+    const before = new Date(2026, 11, 1, 23, 59).getTime();
+    const after = new Date(2026, 11, 2, 0, 1).getTime();
+    await runAgent({ messages: ask('oi'), settings, createModel: () => model, now: () => before });
+    await runAgent({ messages: ask('oi'), settings, createModel: () => model, now: () => after });
+    const system = (i: number) => model.doStreamCalls[i].prompt[0].content as string;
+    expect(system(0)).toContain('terça-feira, 01/12/2026, 23:59');
+    expect(system(1)).toContain('quarta-feira, 02/12/2026, 00:01');
+  });
+
   it('sends the instructions and the earlier turns of the session', async () => {
     const model = textModel(['O biológico.']);
     const messages: ChatMessage[] = [
@@ -63,10 +75,11 @@ describe('runAgent', () => {
       { role: 'assistant', content: 'O biológico usa leveduras vivas.' },
       { role: 'user', content: 'e pra pão de forma qual eu uso?' },
     ];
-    await runAgent({ messages, settings, createModel: () => model });
+    const at = new Date(2026, 11, 1, 14, 32).getTime();
+    await runAgent({ messages, settings, createModel: () => model, now: () => at });
 
     const prompt = model.doStreamCalls[0].prompt;
-    expect(prompt[0]).toEqual({ role: 'system', content: INSTRUCTIONS });
+    expect(prompt[0]).toEqual({ role: 'system', content: `${INSTRUCTIONS}\n\n${nowLine(at)}` });
     const turns = prompt.slice(1).map((m) => ({
       role: m.role,
       content: (m.content as { type: string; text: string }[]).map((p) => p.text).join(''),
@@ -384,10 +397,10 @@ describe('hooks', () => {
   it('sends the instructions turn.start returns and reports the turn and its steps with the origin', async () => {
     const { hooks, emitted } = recordingHooks('Responda como pirata.');
     const model = textModel(['Arr, anotado.']);
-    await runAgent({ messages: ask('anota pão'), settings, createModel: () => model, instructions: 'Base.', hooks, origin });
+    await runAgent({ messages: ask('anota pão'), settings, createModel: () => model, instructions: 'Base.', hooks, origin, now: () => 0 });
 
     expect(hooks.turnStart).toHaveBeenCalledWith({ origin, model: 'autor/modelo', instructions: 'Base.', messages: ask('anota pão'), tools: [] });
-    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: 'Base.\n\nResponda como pirata.' });
+    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: `Base.\n\nResponda como pirata.\n\n${nowLine(0)}` });
     expect(emitted.map((o) => o.name)).toEqual(['step.end', 'turn.end']);
     expect(emitted[1].event).toEqual(expect.objectContaining({ origin, status: 'done', reply: 'Arr, anotado.', model: 'autor/modelo' }));
   });

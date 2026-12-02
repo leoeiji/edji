@@ -1,3 +1,4 @@
+import { parseOccurredAt } from '@/core/dates';
 import { toCents } from './money';
 
 /** `out`: a purchase or payment; `in`: money received. */
@@ -71,43 +72,6 @@ export function parseTransaction(input: Record<string, unknown>, source: Transac
       dedupKey,
     },
   };
-}
-
-const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/i;
-
-/**
- * ISO 8601 → ms, or null. Not `Date.parse`: it reads a bare date as UTC
- * midnight, which west of Greenwich is the day before. Here a bare date is
- * noon of that local day, a time without an offset is local, and `Z` or
- * `±HH:MM` is the exact instant. Days that don't exist are refused.
- */
-export function parseOccurredAt(input: string): number | null {
-  const m = input.trim().match(ISO_DATE_TIME);
-  if (!m) return null;
-  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const hour = m[4] === undefined ? 12 : Number(m[4]);
-  const minute = Number(m[5] ?? 0);
-  const second = Number(m[6] ?? 0);
-  const ms = Number((m[7] ?? '').padEnd(3, '0').slice(0, 3));
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  if (calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
-  if (hour > 23 || minute > 59 || second > 59) return null;
-  const zone = m[8]?.toUpperCase();
-  if (!zone) return new Date(year, month - 1, day, hour, minute, second, ms).getTime();
-  const utc = Date.UTC(year, month - 1, day, hour, minute, second, ms);
-  if (zone === 'Z') return utc;
-  const [zoneHours, zoneMinutes] = [Number(zone.slice(1, 3)), Number(zone.slice(3).replace(':', ''))];
-  if (zoneHours > 23 || zoneMinutes > 59) return null;
-  return utc - (zone.startsWith('-') ? -1 : 1) * (zoneHours * 60 + zoneMinutes) * 60_000;
-}
-
-/** `2026-11-01T12:00:00-03:00`: [at] on the local clock, so the day read is the day it counts in. */
-export function formatLocalDateTime(at: number): string {
-  const d = new Date(at);
-  const two = (n: number) => String(n).padStart(2, '0');
-  const offset = -d.getTimezoneOffset();
-  const zone = `${offset < 0 ? '-' : '+'}${two(Math.floor(Math.abs(offset) / 60))}:${two(Math.abs(offset) % 60)}`;
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}${zone}`;
 }
 
 /** Start (inclusive) and end (exclusive) of a local month, in ms. [month] is 1-12. */

@@ -1,5 +1,5 @@
 import { generateText, type LanguageModel } from 'ai';
-import { stepCallbacks, withStepHook, type AgentStatus } from './agent';
+import { stepCallbacks, withNow, withStepHook, type AgentStatus } from './agent';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin } from './hooks';
 import type { StepMetrics } from './metrics';
 import type { ModelSettings } from './settings';
@@ -15,6 +15,8 @@ export type LightDeps = {
   hooks?: HookDispatcher;
   /** Defaults to `title`, the only light task so far. */
   origin?: HookOrigin;
+  /** The clock for the "agora" line; injected in tests. */
+  now?: () => number;
 };
 
 /**
@@ -41,7 +43,7 @@ export async function runLight(deps: LightDeps, instructions: string, prompt: st
   try {
     const { text } = await generateText({
       model: deps.createModel(apiKey, lightModel),
-      instructions: system,
+      instructions: withNow(system, (deps.now ?? Date.now)()),
       prompt,
       maxRetries: 1,
       abortSignal: deps.signal,
