@@ -43,6 +43,23 @@ Até a `0.4.0-rc.10`, o chat só mostrava texto, e as instruções proibiam mark
 - **Modelo:** usa o tool do núcleo `ui.show`, só no chat de texto. A voz não desenha telas, e as rotinas não têm quem olhe. O id `ui` fica reservado. O como fazer está na skill `system.show_screen`; a descrição do tool guarda só o contrato.
 - **O que o modelo lê:** a tela de um plugin nunca chega a ele, só o texto do `reply`. A do `ui.show` volta como a entrada da própria chamada, que ele mesmo escreveu, para lembrar o que mostrou. O schema do `ui.show` não tem `context` nos botões, porque alguns provedores recusam objeto sem propriedades declaradas; os botões dos plugins continuam com `context`. A tela viaja ao lado do resultado (como o `ok`), entra no `ToolPart.surface` e é guardada na coluna `surface_json` do `chat_parts` (migração 4), no envelope `{ version: "1.0", createSurface }`. Um envelope quebrado ou de outra versão não é desenhado.
 
+### Componentes dos plugins
+
+O que é de um plugin fica no plugin, inclusive o vocabulário visual. Por isso:
+
+- O catálogo do núcleo tem só primitivas genéricas. Nenhum componente de um plugin entra nele, nem um que "parece genérico" (barras de meta, por exemplo).
+- Um plugin declara os próprios componentes em `Plugin.components`, com o nome `<plugin>.<Nome>` (`nutrition.Summary`). Cada um tem:
+  - `validate`, que confere os props e devolve uma cópia limpa ou o motivo;
+  - `text`, as linhas para leitor de tela e voz;
+  - `Component`, o desenho, que mora no plugin e usa o `@/ui`.
+- O `validatePlugins` exige o prefixo do plugin e nomes únicos.
+- Componente de plugin é sempre uma folha: não tem filhos. Os props são literais pequenos (até 4.000 caracteres em JSON); o desenho calcula o resto, como o comprimento das barras.
+- Só os tools do próprio plugin usam: o `buildSurface` recebe as specs do plugin, e um plugin não importa outro. O `ui.show` não aceita nenhum, então o modelo não os vê e o schema não cresce.
+- Na A2UI, os props ficam planos ao lado de `id` e `component`. Ao ler do banco, a tela é conferida só na estrutura, e o componente de plugin passa como está; o `Surface.tsx` confere de novo com a spec antes de desenhar. Sem spec (plugin removido) ou com props inválidos, aparece "Esta parte da tela não pode mais ser mostrada."
+- Uma tela antiga é desenhada mesmo com o plugin desligado: ela só tem literais, nenhum dado do plugin.
+
+Primeiros, da Nutrição: `nutrition.Summary` (kcal e barras de macros e fibra contra as metas, o mesmo `Summary` da aba Hoje), `nutrition.Meals` (as refeições do dia, a mesma lista da aba Hoje, sem toque) e `nutrition.Meal` (uma refeição com os itens). O `nutrition.log` mostra o que foi anotado e o dia; o `nutrition.day`, o dia e as refeições. No Figma: seção 0b (catálogo) e telas 5.19.1 e 5.19.2. Corrigir e apagar item não mostram cartão.
+
 ### Desenho e toques
 
 - `features/chat/components/Surface.tsx` transforma cada componente num do `@/ui`, então cor, fonte e canto continuam os da marca.
@@ -69,6 +86,6 @@ Até a `0.4.0-rc.10`, o chat só mostrava texto, e as instruções proibiam mark
 
 - Nenhuma chamada de rede nova, nem imagem remota. As telas ficam no aparelho junto com a conversa.
 - Mudar a frase das instruções não foi preciso: a skill do sistema entra no catálogo, que já é anexado às instruções.
-- O catálogo é pequeno de propósito. Componente novo entra em `core/a2ui/types.ts`, no validador, no renderizador e nos testes, juntos.
+- O catálogo do núcleo é pequeno de propósito. Primitiva nova entra em `core/a2ui/types.ts`, no validador, no renderizador e nos testes, juntos. Componente de um plugin entra só no plugin.
 - A sessão de voz (Kotlin) não desenha A2UI: fala o texto da resposta, e a tela fica em "Abrir no Edji".
 - Nada foi verificado em aparelho: a aparência das telas, os botões e o fluxo do rótulo com duas fotos.

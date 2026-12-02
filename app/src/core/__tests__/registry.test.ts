@@ -37,6 +37,13 @@ describe('registry', () => {
     expect(() => validatePlugins([{ ...todo, tools: [tool('add')] }])).toThrow('must start with "todo."');
   });
 
+  it('names components after their plugin', () => {
+    const spec = (type: string) => ({ type, validate: () => ({}), text: () => '', Component: () => null });
+    expect(() => validatePlugins([{ ...todo, components: [spec('agenda.Card')] }])).toThrow('must be "todo.<Name>"');
+    expect(() => validatePlugins([{ ...todo, components: [spec('todo.card')] }])).toThrow('must be "todo.<Name>"');
+    expect(() => validatePlugins([{ ...todo, components: [spec('todo.Card'), spec('todo.Card')] }])).toThrow('Duplicate component');
+  });
+
   it('rejects duplicate plugin ids and tool names', () => {
     expect(() => validatePlugins([todo, todo])).toThrow('Duplicate plugin id');
     expect(() => validatePlugins([{ ...todo, tools: [tool('todo.add'), tool('todo.add')] }])).toThrow('Duplicate tool');

@@ -1,6 +1,8 @@
 import { View } from 'react-native';
 import { buttonLabel } from '@/core/a2ui/text';
-import type { ButtonComponent, Component, Surface as SurfaceData } from '@/core/a2ui/types';
+import type { ButtonComponent, Component, PluginNode, Surface as SurfaceData } from '@/core/a2ui/types';
+import type { PluginComponent } from '@/core/plugin';
+import { PLUGINS } from '@/plugins';
 import { useTheme } from '@/theme';
 import { Button, Card, Row, Stack, Text, type ButtonRole } from '@/ui';
 
@@ -13,11 +15,15 @@ type Props = {
 const ROLE: Record<NonNullable<ButtonComponent['variant']>, ButtonRole> = { primary: 'primary', default: 'secondary', borderless: 'text' };
 const ALIGN = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch' } as const;
 
+/** Every plugin's components, by type. Drawn even with the plugin off: an old screen holds only literals, no data of the plugin. */
+const PLUGIN_COMPONENTS = new Map<string, PluginComponent>(PLUGINS.flatMap((p) => (p.components ?? []).map((c) => [c.type, c] as const)));
+
 /**
  * A screen a tool drew in the chat (ADR 0016), from the Edji catalog only:
  * each A2UI component becomes one of the app's, so colors, type and the
  * speaker's corner stay the brand's. Props are literals already checked by
- * `validateSurface`; an unknown id simply draws nothing.
+ * `validateSurface`; an unknown id simply draws nothing. A plugin's component
+ * is drawn by that plugin, after its spec checks the stored props again.
  */
 export function Surface({ surface, onAction }: Props) {
   const byId = new Map(surface.components.map((c) => [c.id, c]));
@@ -84,5 +90,20 @@ function Node({ id, byId, surface, onAction, inCard = false }: NodeProps) {
         />
       );
     }
+    default:
+      return <PluginPart node={c} />;
   }
+}
+
+function PluginPart({ node }: { node: PluginNode }) {
+  const spec = PLUGIN_COMPONENTS.get(node.component);
+  const props = spec?.validate(node.props);
+  if (!spec || typeof props !== 'object') {
+    return (
+      <Text variant="caption" color="muted">
+        Esta parte da tela não pode mais ser mostrada.
+      </Text>
+    );
+  }
+  return <spec.Component {...props} />;
 }

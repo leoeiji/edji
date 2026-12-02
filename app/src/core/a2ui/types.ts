@@ -2,8 +2,9 @@
  * Screens the agent draws in the chat (ADR 0016), in the A2UI v1.0 format
  * (https://a2ui.org/specification/v1.0-a2ui/): a flat list of components
  * that point at each other by id, one of them `root`. The Edji speaks only
- * its own catalog, a subset of the basic one plus `KeyValue`, drawn with the
- * app's components. No data binding, functions, media or theme: every prop
+ * its own catalog: in the core, generic primitives (a subset of the basic
+ * catalog plus `KeyValue`), drawn with the app's components; and each
+ * plugin's own components (`<plugin>.<Name>`), which only its tools use. No data binding, functions, media or theme: every prop
  * is a literal, and a button only sends an event back as the person's turn.
  */
 
@@ -28,6 +29,12 @@ export type DividerComponent = Base & { component: 'Divider' };
 export type KeyValueComponent = Base & { component: 'KeyValue'; label: string; value: string; emphasis?: boolean };
 /** [child] is the id of the `Text` with its label. */
 export type ButtonComponent = Base & { component: 'Button'; child: string; variant?: 'default' | 'primary' | 'borderless'; action: ButtonAction };
+/**
+ * A plugin's own component, `<plugin>.<Name>` (`nutrition.Summary`): always a
+ * leaf, with literal [props] checked by that plugin's [ComponentSpec]. On the
+ * wire (A2UI) the props sit flat next to `id` and `component`.
+ */
+export type PluginNode = Base & { component: `${string}.${string}`; props: Record<string, unknown> };
 
 export type Component =
   | TextComponent
@@ -36,11 +43,28 @@ export type Component =
   | CardComponent
   | DividerComponent
   | KeyValueComponent
-  | ButtonComponent;
+  | ButtonComponent
+  | PluginNode;
 
-export type ComponentType = Component['component'];
+/** The core's primitives: the only ones the model may use (`ui.show`). */
+export type CoreComponentType = Exclude<Component, PluginNode>['component'];
 
-export const COMPONENT_TYPES: ComponentType[] = ['Text', 'Row', 'Column', 'List', 'Card', 'Divider', 'KeyValue', 'Button'];
+export const COMPONENT_TYPES: CoreComponentType[] = ['Text', 'Row', 'Column', 'List', 'Card', 'Divider', 'KeyValue', 'Button'];
+
+/** `<plugin>.<Name>`: the plugin id, a dot, then the name in PascalCase. */
+export const PLUGIN_COMPONENT = /^[a-z][a-z0-9_]*\.[A-Z][A-Za-z0-9]{0,39}$/;
+
+/**
+ * How a plugin's component is checked and read, without its drawing (that is
+ * `PluginComponent` in `core/plugin.ts`). [validate] gets the flat props and
+ * returns a clean copy or the reason in Portuguese; [text] gives the lines a
+ * screen reader or the voice would read.
+ */
+export type ComponentSpec<P extends object = any> = {
+  type: string;
+  validate(raw: Record<string, unknown>): P | string;
+  text(props: P): string;
+};
 
 /** A whole screen, as a `createSurface` message carries it. Always valid: built only by [validateSurface]. */
 export type Surface = { surfaceId: string; catalogId: string; components: Component[] };
@@ -60,4 +84,6 @@ export const SURFACE_LIMITS = {
   label: 80,
   value: 120,
   context: 500,
+  /** Props of one plugin component, as JSON. */
+  pluginProps: 4000,
 } as const;

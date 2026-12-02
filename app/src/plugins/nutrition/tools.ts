@@ -1,5 +1,6 @@
 import { clock, dayKey, parseDayKey, shortDay } from '@/core/dates';
 import type { PluginContext, Tool, ToolResult } from '@/core/plugin';
+import { daySurface, logSurface } from './cards';
 import { foodTools } from './foodTools';
 import { describeFood, nutrientsOf, searchFoods, tacoById } from './foods';
 import { hhmm, minutesOf, resolveMeal } from './meals';
@@ -229,6 +230,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
         const saved: Entry[] = [];
         for (const e of ready) saved.push(await insertEntry(ctx.db, e, n));
         ctx.notifyChanged();
+        const [dayEntries, plan] = await Promise.all([entriesBetween(ctx.db, day, day), planOn(ctx.db, day)]);
         const total = describe(scale(sumOf(saved), 1));
         const assumed = saved.filter((e) => e.assumed).map((e) => `${e.name} ${e.portion ?? `${e.grams} g`}`);
         const when = day === dayKey(n) ? '' : ` de ${shortDay(day).toLowerCase()}`;
@@ -241,6 +243,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
           ]
             .filter(Boolean)
             .join('\n'),
+          surface: logSurface(meal, saved, dayView(day, dayEntries, meals, plan?.goals ?? null)),
         };
       },
     },
@@ -300,6 +303,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
         return {
           ok: true,
           reply: [`${shortDay(day)}. Total: ${describe(v.total)}.`, goalsLine(v.goals), remaining(v.total, v.goals), ...lines].join('\n'),
+          surface: daySurface(v),
         };
       },
     },

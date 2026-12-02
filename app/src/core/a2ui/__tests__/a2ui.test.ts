@@ -1,6 +1,6 @@
 import { actionText, surfaceText } from '../text';
 import { uiTools } from '../tools';
-import { EDJI_CATALOG_ID, type Component } from '../types';
+import { EDJI_CATALOG_ID, type Component, type ComponentSpec } from '../types';
 import { buildSurface, fromEnvelope, toEnvelope, validateSurface } from '../validate';
 
 const LABEL: Component[] = [
@@ -59,6 +59,43 @@ describe('validateSurface', () => {
 
   it('makes a plugin bug loud', () => {
     expect(() => buildSurface('x', [{ id: 'root', component: 'Card', child: 'nada' }])).toThrow(/não existe/);
+  });
+});
+
+describe('plugin components', () => {
+  const BARS: ComponentSpec<{ value: number }> = {
+    type: 'nutrition.Bars',
+    validate: (raw) => (typeof raw.value === 'number' ? { value: raw.value } : 'value deve ser um número.'),
+    text: (p) => `Barras: ${p.value}`,
+  };
+  const screen: Component[] = [
+    { id: 'root', component: 'Column', children: ['bars'] },
+    { id: 'bars', component: 'nutrition.Bars', props: { value: 3, extra: 'fora' } },
+  ];
+
+  it('takes only the components of the plugin that builds the screen, checked by its spec', () => {
+    const s = buildSurface('dia', screen, [BARS]);
+    expect(s.components[1]).toEqual({ id: 'bars', component: 'nutrition.Bars', props: { value: 3 } });
+    expect(() => buildSurface('dia', screen)).toThrow(/não existe no catálogo/);
+    expect(() => buildSurface('dia', [screen[0], { id: 'bars', component: 'nutrition.Bars', props: {} }], [BARS])).toThrow(/bars: value deve ser/);
+  });
+
+  it('keeps the props flat on the wire and reads a stored screen back as it was', () => {
+    const s = buildSurface('dia', screen, [BARS]);
+    expect(JSON.parse(toEnvelope(s)).createSurface.components[1]).toEqual({ id: 'bars', component: 'nutrition.Bars', value: 3 });
+    expect(fromEnvelope(toEnvelope(s))).toEqual(s);
+  });
+
+  it('reads through the spec, or by name when the plugin is gone', () => {
+    const s = buildSurface('dia', screen, [BARS]);
+    expect(surfaceText(s, [BARS])).toBe('Barras: 3');
+    expect(surfaceText(s)).toBe('[nutrition.Bars]');
+  });
+
+  it('never lets the model use them', async () => {
+    const [show] = uiTools();
+    const r = await show.run({ components: [{ id: 'root', component: 'nutrition.Bars', value: 3 }] }, {} as never);
+    expect(r).toEqual({ ok: false, reply: expect.stringMatching(/nutrition\.Bars é de um plugin/) });
   });
 });
 

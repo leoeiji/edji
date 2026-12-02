@@ -1,5 +1,6 @@
 import { shortDay } from '@/core/dates';
 import { IconButton, Row, Stack, Text } from '@/ui';
+import { mealLines } from '../cards';
 import type { DayView, MealRow } from '../stats';
 import { MealList } from './MealList';
 import { Summary } from './Summary';
@@ -21,7 +22,7 @@ export function DayTab({ view, isToday, onShift, onOpen }: Props) {
         <IconButton icon="right" label="Próximo dia" role="bare" onPress={() => onShift(1)} disabled={isToday} />
       </Row>
       <Summary total={view.total} goals={view.goals} />
-      <MealList rows={view.rows} onOpen={onOpen} />
+      <MealList rows={mealLines(view.rows)} onOpen={(i) => onOpen(view.rows[i])} />
       <Text variant="caption" color="muted">
         Também dá pelo botão lateral: “almocei arroz, feijão e frango”.
       </Text>

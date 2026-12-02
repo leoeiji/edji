@@ -5,6 +5,8 @@ import { activatePlan, draftPlan, entriesBetween, listOwnFoods, NUTRITION_MIGRAT
 import { nutritionTools } from '../tools';
 import { DEFAULT_MEALS } from '../types';
 import { surfaceText } from '@/core/a2ui/text';
+import { fromEnvelope, toEnvelope } from '@/core/a2ui/validate';
+import { MEAL, NUTRITION_SPECS, SUMMARY } from '../cards';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
 
@@ -69,6 +71,47 @@ describe('nutrition tools', () => {
       ['Feijão', 'Almoço', '12:40', 90, true, 68],
     ]);
     expect(ctx.notifyChanged).toHaveBeenCalled();
+  });
+
+  it('shows what was logged and the day in a card made of its own components', async () => {
+    const { ctx } = await setup();
+    const cafe = await run(ctx, 'nutrition.log', { meal: 'café', time: '08:00', items: [{ name: 'Pão', estimate: { kcal: 150 } }] });
+    expect(cafe.ok).toBe(true);
+    const r = await run(ctx, 'nutrition.log', {
+      meal: 'almoço',
+      items: [
+        { name: 'Arroz branco', ref: 'taco:3', grams: 100, portion: '4 colheres', assumed: true },
+        { name: 'Feijão', ref: 'taco:561', grams: 90 },
+      ],
+    });
+    expect(r.surface?.components.map((c) => c.component)).toEqual(['Column', 'nutrition.Meal', 'nutrition.Summary']);
+    const lines = surfaceText(r.surface!, NUTRITION_SPECS).split('\n');
+    expect(lines.slice(0, 3)).toEqual(['Almoço 12:40', 'Arroz branco (100 g · 4 colheres · porção suposta): 128 kcal', 'Feijão (90 g): 68 kcal']);
+    // The day's total counts breakfast too, not only what was just logged.
+    expect(lines[3]).toMatch(/^Total: 346 kcal/);
+    // Stored and read back, the props stay as the plugin built them.
+    expect(fromEnvelope(toEnvelope(r.surface!))).toEqual(r.surface);
+  });
+
+  it('always fits its cards, so a long meal never fails after it was saved', async () => {
+    const { db, ctx } = await setup();
+    const long = (i: number) => ({ name: `Item ${i} ${'muito comprido '.repeat(5)}`.slice(0, 80), ref: 'taco:3', grams: 100, portion: 'p'.repeat(40), assumed: true });
+    for (const meal of ['almoço', 'jantar', 'lanche']) {
+      const r = await run(ctx, 'nutrition.log', { meal, items: Array.from({ length: 12 }, (_, i) => long(i)) });
+      expect([r.ok, r.surface?.components.length]).toEqual([true, 3]);
+    }
+    expect((await entriesBetween(db, '2026-12-01', '2026-12-01')).length).toBe(36);
+    const day = await run(ctx, 'nutrition.day', {});
+    expect(surfaceText(day.surface!, NUTRITION_SPECS)).toContain('Almoço: Item 0 muito comprido');
+  });
+
+  it('refuses props its components do not take', () => {
+    expect(MEAL.validate({ meal: '', items: [] })).toMatch(/meal/);
+    expect(SUMMARY.validate({ total: { kcal: -1 } })).toMatch(/total.kcal/);
+    expect(SUMMARY.validate({ total: { kcal: 100, protein: 5 }, goals: null })).toEqual({
+      total: { kcal: 100, protein: 5, carbs: null, fat: null, fiber: null },
+      goals: null,
+    });
   });
 
   it('stores an estimate, marked, only for what the table lacks', async () => {
@@ -145,6 +188,9 @@ describe('nutrition tools', () => {
     expect(r.reply).toContain('faltam 91,6 g de proteína');
     expect(r.reply.indexOf('Café da manhã: nada anotado')).toBeLessThan(r.reply.indexOf('Almoço ('));
     expect(r.reply).toContain('Fora do plano: nada anotado');
+    const card = surfaceText(r.surface!, NUTRITION_SPECS).split('\n');
+    expect(card[1]).toMatch(/; metas: 1860 kcal · P 130 · C 200 · G 60 · Fibra mín\. 25\.$/);
+    expect(card.slice(2)).toEqual(['Café da manhã: nada anotado', expect.stringMatching(/^Almoço: Frango grelhado \(\d+ kcal\)$/), 'Jantar: nada anotado', 'Fora do plano: nada anotado']);
   });
 
   it('finds foods for several items at once', async () => {

@@ -1,4 +1,4 @@
-import type { ActionPart, ButtonComponent, Component, Surface } from './types';
+import type { ActionPart, ButtonComponent, Component, ComponentSpec, Surface } from './types';
 
 /** The label of a button: the text of its `Text` child. */
 export function buttonLabel(surface: Surface, button: ButtonComponent): string {
@@ -9,8 +9,9 @@ export function buttonLabel(surface: Surface, button: ButtonComponent): string {
 /**
  * The screen as plain lines, in reading order: for the model (what it
  * showed), the voice session (which can't draw it) and screen readers.
+ * A plugin's component reads through its spec in [specs], else by its name.
  */
-export function surfaceText(surface: Surface): string {
+export function surfaceText(surface: Surface, specs: readonly ComponentSpec[] = []): string {
   const byId = new Map(surface.components.map((c) => [c.id, c]));
   const lines: string[] = [];
   const walk = (c: Component | undefined) => {
@@ -35,6 +36,11 @@ export function surfaceText(surface: Surface): string {
         break;
       case 'Divider':
         break;
+      default: {
+        const spec = specs.find((s) => s.type === c.component);
+        const props = spec?.validate(c.props);
+        lines.push(spec && typeof props === 'object' ? spec.text(props) : `[${c.component}]`);
+      }
     }
   };
   walk(byId.get('root'));
