@@ -12,6 +12,7 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 - **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: o que mudou, por categoria e quais contas se repetem.
 - **Memória.** O Edji guarda fatos sobre você e acontecimentos com data. O agente busca nessas memórias por palavra e por sentido. Com "Aprender com as conversas" ligado, ele anota sozinho o que você contou. Tudo pode ser visto, editado e apagado na tela "Memória".
 - **Nutrição.** Você conta o que comeu ("almocei arroz, feijão e frango") e o Edji anota por refeição, com os valores da tabela TACO, que vem dentro do app; no chat, um cartão mostra o que foi anotado e como está o dia. O que a tabela não tem entra como estimativa, marcada. Mande o PDF da sua nutricionista no chat e o Edji monta um rascunho com as metas e as refeições; o plano só vale depois que você confere e toca em "Salvar plano". Para cadastrar um alimento seu, mande as fotos da embalagem e da tabela nutricional: o Edji mostra um cartão com os valores e a porção ("1 scoop = 30 g"), e só guarda quando você toca em Guardar; depois, "tomei 2 scoops" já vira 60 g. Também repete refeições, avisa à noite se você esqueceu de anotar uma refeição (por uma rotina) e gera o relatório da semana para a nutri, em PDF ou planilha, que você compartilha pelo Android. As telas Hoje, Semana, Plano e Alimentos ficam no grupo "Saúde" da aba lateral. O que você come e o seu plano nunca viram memória.
+- **Tom de voz.** Na tela "Tom", seis níveis de 0% a 100%, como o robô de *Interstellar*: humor, ironia (que pode zoar você), franqueza, formalidade, detalhe e iniciativa, com uma prévia e as predefinições Sério, Padrão e Descontraído. Também muda por voz: "Edji, humor 90%". Em dinheiro, erros, aprovações e saúde, ele fica neutro seja qual for o tom.
 - **Datas e horas.** O agente sabe o dia e a hora em toda resposta e faz contas de datas no próprio app: "sexta que vem", quanto falta, dias úteis e feriados nacionais.
 - **Skills.** São instruções que o agente carrega quando precisa. Algumas vêm com o app; outras você ou o próprio agente escrevem.
 - **Conexões MCP.** Você liga servidores MCP remotos, como o do GitHub, e o agente ganha as ferramentas deles. Na tela "MCP", cada ferramenta fica desligada, pede sua aprovação a cada uso ou roda sozinha. Quando uma pede aprovação, o chat mostra **Permitir** e **Recusar**, e a resposta continua depois do toque.
@@ -85,7 +86,7 @@ app/
     features/           chat, configurações, permissões, skills, MCP, registro
     agent/              agente (AI SDK + OpenRouter), modelo leve, hooks
     core/               plugins, banco e migrações, datas, conversas, uso, atualização, MCP
-    plugins/            routines, finance, usage, memory, time, nutrition
+    plugins/            routines, finance, usage, memory, tone, time, nutrition
   scripts/              ícones e a tabela TACO (taco.py)
   modules/edji-assistant/
     android/            Kotlin: sessão de voz, STT, caixa de entrada, motor de rotinas
@@ -114,6 +115,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0014](docs/decisions/0014-identidade-balao-e-camadas-do-frontend.md) | Identidade Balão, tokens e camadas do frontend |
 | [0015](docs/decisions/0015-nutricao-e-tempo.md) | Nutrição, grupo Saúde, linha "Agora" e plugin de tempo |
 | [0016](docs/decisions/0016-telas-a2ui-no-chat.md) | Telas no chat com A2UI e "Meus alimentos" |
+| [0017](docs/decisions/0017-tom-de-voz.md) | Tom de voz ajustável |
 
 ### Lançar uma versão
 

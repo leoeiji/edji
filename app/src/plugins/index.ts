@@ -4,7 +4,8 @@ import { memoryPlugin } from './memory';
 import { nutritionPlugin } from './nutrition';
 import { routinesPlugin } from './routines';
 import { timePlugin } from './time';
+import { tonePlugin } from './tone';
 import { usagePlugin } from './usage';
 
 /** Every plugin compiled into the app, in side-panel order. Add new plugins here. */
-export const PLUGINS: Plugin[] = [routinesPlugin, financePlugin, usagePlugin, memoryPlugin, timePlugin, nutritionPlugin];
+export const PLUGINS: Plugin[] = [routinesPlugin, financePlugin, usagePlugin, memoryPlugin, tonePlugin, timePlugin, nutritionPlugin];

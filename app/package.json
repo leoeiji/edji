@@ -1,6 +1,6 @@
 {
   "name": "edji",
-  "version": "0.4.0-rc.13",
+  "version": "0.4.0-rc.14",
   "main": "index.ts",
   "dependencies": {
     "@ai-sdk/mcp": "2.0.104",
