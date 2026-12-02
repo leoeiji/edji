@@ -10,6 +10,7 @@ export type { Mood } from './edji/moods';
 export { Icon, type IconName } from './Icon';
 export { IconButton } from './IconButton';
 export { Actions, Row, Stack } from './layout';
+export { Level } from './Level';
 export { KeyValue, ListItem, SwitchItem } from './ListItem';
 export { MonthSpeech } from './MonthSpeech';
 export { BackLink, Screen } from './Screen';
