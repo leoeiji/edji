@@ -54,6 +54,10 @@ export const NUTRITION_MIGRATIONS = [
       CREATE INDEX nutrition_entries_day ON nutrition_entries (day, meal);
     `,
   },
+  {
+    version: 2,
+    sql: `CREATE TABLE nutrition_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+  },
 ];
 
 const cols = NUTRIENTS.join(', ');
@@ -316,3 +320,22 @@ export function daysEnding(to: string, count: number): string[] {
 }
 
 export const today = (now: number) => dayKey(now);
+
+// ---- settings
+
+/** A setting of the plugin (the name on the report), or null. */
+export async function getSetting(db: Db, key: string): Promise<string | null> {
+  return (await db.getFirstAsync<{ value: string }>(`SELECT value FROM nutrition_settings WHERE key = ?`, key))?.value ?? null;
+}
+
+export async function setSetting(db: Db, key: string, value: string | null): Promise<void> {
+  if (value === null) await db.runAsync(`DELETE FROM nutrition_settings WHERE key = ?`, key);
+  else await db.runAsync(`INSERT INTO nutrition_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value);
+}
+
+/** Every day from [from] to [to], both included. */
+export function daysFrom(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}

@@ -113,6 +113,20 @@ function timeFor(said: unknown, day: string, meal: string, meals: PlanMeal[], no
   return meals.find((m) => m.name === meal)?.time ?? '12:00';
 }
 
+/**
+ * [e] with a new quantity, recomputed from its frozen basis, or why not.
+ * Used by `nutrition.update_item` and the screen's correction sheet.
+ */
+export function correctQuantity(e: Entry, change: { grams?: number | null; units?: number | null }): Entry | string {
+  const grams = amount(change.grams, MAX_GRAMS);
+  const units = amount(change.units, MAX_UNITS);
+  if (grams === null && units === null) return e;
+  if (!e.basis) return 'Esse item foi estimado sem gramas: apague e anote de novo com a quantidade.';
+  const factor = e.basis.per === '100g' ? (grams ?? 0) / 100 : (units ?? 0);
+  if (!(factor > 0)) return e.basis.per === '100g' ? 'Mande grams.' : 'Mande units.';
+  return { ...e, nutrients: scale(e.basis.nutrients, factor), grams: grams !== null ? Math.round(grams) : e.grams, assumed: false };
+}
+
 const goalsLine = (goals: Nutrients | null) => (goals ? `Metas: ${describe(goals).replace('Fibra', 'Fibra mín.')}.` : 'Sem plano: sem metas.');
 
 /**
@@ -243,17 +257,9 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
       run: async (p, ctx) => {
         const e = typeof p.id === 'number' ? await entryById(ctx.db, p.id) : null;
         if (!e) return fail('Não achei esse item.');
-        const grams = amount(p.grams, MAX_GRAMS);
-        const units = amount(p.units, MAX_UNITS);
-        const next: Entry = { ...e };
-        if (grams !== null || units !== null) {
-          if (!e.basis) return fail('Esse item foi estimado sem gramas: apague e anote de novo com a quantidade.');
-          const factor = e.basis.per === '100g' ? (grams ?? 0) / 100 : (units ?? 0);
-          if (!(factor > 0)) return fail(e.basis.per === '100g' ? 'Mande grams.' : 'Mande units.');
-          next.nutrients = scale(e.basis.nutrients, factor);
-          next.grams = grams !== null ? Math.round(grams) : e.grams;
-          next.assumed = false;
-        }
+        const corrected = correctQuantity(e, { grams: p.grams as number, units: p.units as number });
+        if (typeof corrected === 'string') return fail(corrected);
+        const next: Entry = { ...corrected };
         const portion = text(p.portion, 40);
         if (portion) next.portion = portion;
         if (text(p.meal)) next.meal = resolveMeal(text(p.meal), e.time, await mealsOn(ctx.db, e.day));
@@ -353,6 +359,29 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
         }
         const food = await saveOwnFood(ctx.db, { name, basis, unitGrams: amount(p.unitGrams, MAX_GRAMS), nutrients }, now());
         return { ok: true, reply: `Guardado: ${describeFood(food)}.` };
+      },
+    },
+    {
+      name: 'nutrition.remind_if_missing',
+      label: 'Lembrar de anotar',
+      description:
+        'Para rotinas de horário: avisa com uma notificação se a refeição de hoje ainda está vazia, e fica quieto se já foi anotada. ' +
+        'Crie a rotina com gatilho de horário e a ação run_tool deste tool, com meal como a pessoa disse ("jantar").',
+      routineAction: true,
+      parameters: {
+        type: 'object',
+        properties: { meal: { type: 'string', description: 'Refeição como a pessoa disse ("jantar", "lanche da tarde")' } },
+        required: ['meal'],
+      },
+      run: async (p, ctx) => {
+        const day = dayKey(now());
+        const said = text(p.meal, 40);
+        if (!said) return fail('Falta a refeição.');
+        const meals = await mealsOn(ctx.db, day);
+        const meal = resolveMeal(said, null, meals);
+        const logged = (await entriesBetween(ctx.db, day, day)).some((e) => e.meal === meal);
+        if (logged) return { ok: true, reply: `${meal} já anotado hoje.` };
+        return { ok: true, reply: `${meal} vazio.`, notify: `${meal === 'Fora do plano' ? said : meal} ainda está vazio hoje. Toque para contar o que comeu.` };
       },
     },
     {

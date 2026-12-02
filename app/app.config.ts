@@ -115,6 +115,8 @@ const config: ExpoConfig = {
     // Camera for "Tirar foto" (ADR 0009); the gallery uses the system photo picker, which needs no permission.
     // Never pass `microphonePermission: false` here: the plugin would then block RECORD_AUDIO, which the voice session needs.
     ['expo-image-picker', { cameraPermission: 'O Edji usa a câmera para anexar fotos ao chat.' }],
+    // The nutrition report: the system's share sheet (ADR 0015). expo-print needs no config.
+    'expo-sharing',
   ],
 };
 

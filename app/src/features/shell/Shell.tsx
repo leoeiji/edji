@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteConversation, findVoiceConversation, renameConversation } from '@/core/chatStore';
 import { getDb } from '@/core/db';
+import { onChanged, OPEN_CHAT } from '@/core/events';
 import { ensureReady } from '@/core/runtime';
 import { ChatScreen } from '@/features/chat/ChatScreen';
 import { LogScreen } from '@/features/log/LogScreen';
@@ -44,6 +45,8 @@ export function Shell({ onReady }: Props) {
     setConversationId(id);
     setPanelOpen(false);
   }, []);
+
+  useEffect(() => onChanged(OPEN_CHAT, () => openConversation(null)), [openConversation]);
 
   useDeepLink(
     useCallback(

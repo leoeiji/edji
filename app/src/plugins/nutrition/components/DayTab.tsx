@@ -23,7 +23,7 @@ export function DayTab({ view, isToday, onShift, onOpen }: Props) {
       <Summary total={view.total} goals={view.goals} />
       <MealList rows={view.rows} onOpen={onOpen} />
       <Text variant="caption" color="muted">
-        Para anotar, conte ao Edji pelo botão lateral ou pelo chat: “almocei arroz, feijão e frango”.
+        Também dá pelo botão lateral: “almocei arroz, feijão e frango”.
       </Text>
     </Stack>
   );

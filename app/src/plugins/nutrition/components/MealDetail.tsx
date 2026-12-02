@@ -1,12 +1,12 @@
 import { shortDay } from '@/core/dates';
-import { BackLink, Card, Confirm, Row, Stack, Text } from '@/ui';
+import { BackLink, Card, Row, Stack, Text, Touchable } from '@/ui';
 import { sum } from '../nutrients';
 import type { MealRow } from '../stats';
 import type { Entry } from '../types';
 import { formatAmount } from './format';
 import { Summary } from './Summary';
 
-type Props = { day: string; row: MealRow; onBack(): void; onDelete(entry: Entry): void };
+type Props = { day: string; row: MealRow; onBack(): void; onEdit(entry: Entry): void };
 
 /** "100 g · 4 colheres · porção suposta". */
 function quantity(e: Entry): string {
@@ -14,8 +14,8 @@ function quantity(e: Entry): string {
   return parts.filter(Boolean).join(' · ') || 'sem quantidade';
 }
 
-/** One meal: its numbers against the plan's estimate for it, then each item, which can be removed. */
-export function MealDetail({ day, row, onBack, onDelete }: Props) {
+/** One meal: its numbers against the plan's estimate for it, then each item; tapping one corrects or deletes it. */
+export function MealDetail({ day, row, onBack, onEdit }: Props) {
   const { total } = sum(row.entries.map((e) => e.nutrients));
   const goals = row.goalKcal !== null ? { kcal: row.goalKcal, protein: null, carbs: null, fat: null, fiber: null } : null;
   return (
@@ -31,7 +31,7 @@ export function MealDetail({ day, row, onBack, onDelete }: Props) {
       <Summary total={total} goals={goals} kcalNote={goals ? `de ${formatAmount(row.goalKcal!)} kcal, estimado` : 'kcal'} />
       <Card gap="md">
         {row.entries.map((e) => (
-          <Stack key={e.id} gap="xs">
+          <Touchable key={e.id} onPress={() => onEdit(e)} accessibilityRole="button" accessibilityHint="Corrigir ou apagar" style={{ gap: 4 }}>
             <Row justify="space-between">
               <Text variant="label" grow numberOfLines={1}>
                 {e.name}
@@ -43,12 +43,11 @@ export function MealDetail({ day, row, onBack, onDelete }: Props) {
             <Text variant="caption" color="muted">
               {quantity(e)}
             </Text>
-            <Confirm size="sm" label="Apagar" question={`Apagar ${e.name} de ${row.meal.toLowerCase()}?`} onConfirm={() => onDelete(e)} />
-          </Stack>
+          </Touchable>
         ))}
       </Card>
       <Text variant="caption" color="muted">
-        Para corrigir uma quantidade, diga ao Edji: “foram 3 ovos, não 2”.
+        Toque num item para corrigir a quantidade ou a refeição. Também dá para dizer ao Edji: “foram 3 ovos, não 2”.
       </Text>
     </Stack>
   );

@@ -21,8 +21,12 @@ export type PluginContext = {
   enabledTools(): Promise<Tool<any>[]>;
 };
 
-/** Result of running a tool: a short reply for the voice session ("Anotado."). */
-export type ToolResult = { ok: boolean; reply: string };
+/**
+ * Result of running a tool: a short reply for the voice session ("Anotado.").
+ * [notify]: a routine `run_tool` firing shows it as a notification (the
+ * reminder "o jantar ainda está vazio"); ignored anywhere else.
+ */
+export type ToolResult = { ok: boolean; reply: string; notify?: string };
 
 /** Subset of JSON Schema for one value. Nested objects and lists describe richer inputs, like a routine. */
 export type ValueSchema =

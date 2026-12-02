@@ -1,12 +1,12 @@
 import { View } from 'react-native';
 import { shortDay } from '@/core/dates';
 import { useTheme } from '@/theme';
-import { Card, IconButton, Row, Stack, Text, Touchable } from '@/ui';
+import { Button, Card, IconButton, Row, Stack, Text, Touchable } from '@/ui';
 import type { WeekView } from '../stats';
 import { formatAmount } from './format';
 import { Summary } from './Summary';
 
-type Props = { week: WeekView; isCurrent: boolean; onShift(by: number): void; onOpenDay(day: string): void };
+type Props = { week: WeekView; isCurrent: boolean; onShift(by: number): void; onOpenDay(day: string): void; onReport(): void };
 
 const short = (day: string) => shortDay(day).replace(/ de [a-z]+$/, '');
 
@@ -14,7 +14,7 @@ const short = (day: string) => shortDay(day).replace(/ de [a-z]+$/, '');
  * Semana: the average of the closed days (ended, with something logged)
  * against the goals, the balance, then seven fixed rows, oldest first.
  */
-export function WeekTab({ week, isCurrent, onShift, onOpenDay }: Props) {
+export function WeekTab({ week, isCurrent, onShift, onOpenDay, onReport }: Props) {
   const t = useTheme();
   const first = week.days[0].day;
   const last = week.days[week.days.length - 1].day;
@@ -72,6 +72,7 @@ export function WeekTab({ week, isCurrent, onShift, onOpenDay }: Props) {
           </View>
         ))}
       </Card>
+      <Button full role="secondary" label="Relatório para a nutri" onPress={onReport} />
     </Stack>
   );
 }

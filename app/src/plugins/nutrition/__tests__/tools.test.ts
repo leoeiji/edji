@@ -37,10 +37,17 @@ const DRAFT = {
 };
 
 describe('nutrition tools', () => {
-  it('keeps every turn that calls them out of the memory, and none is a routine action', () => {
-    for (const t of Object.values(tools)) {
-      expect([t.name, t.keepOutOfMemory, t.routineAction]).toEqual([t.name, true, undefined]);
-    }
+  it('keeps every turn that calls them out of the memory; only the reminder is a routine action', () => {
+    for (const t of Object.values(tools)) expect([t.name, t.keepOutOfMemory]).toEqual([t.name, true]);
+    expect(Object.values(tools).filter((t) => t.routineAction).map((t) => t.name)).toEqual(['nutrition.remind_if_missing']);
+  });
+
+  it('reminds only when the meal is still empty today', async () => {
+    const { ctx } = await setup();
+    const empty = await run(ctx, 'nutrition.remind_if_missing', { meal: 'almoço' });
+    expect(empty).toEqual({ ok: true, reply: 'Almoço vazio.', notify: 'Almoço ainda está vazio hoje. Toque para contar o que comeu.' });
+    await run(ctx, 'nutrition.log', { meal: 'almoço', items: [{ name: 'Arroz', ref: 'taco:3', grams: 100 }] });
+    expect(await run(ctx, 'nutrition.remind_if_missing', { meal: 'almoço' })).toEqual({ ok: true, reply: 'Almoço já anotado hoje.' });
   });
 
   it('logs "almocei arroz e feijão" with numbers the app computed from TACO', async () => {

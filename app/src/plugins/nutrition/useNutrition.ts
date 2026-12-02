@@ -13,10 +13,11 @@ import {
   entriesBetween,
   mealsOn,
   planOn,
+  updateEntry,
   recentMeals,
   type PlanInput,
 } from './store';
-import { repeatEntries } from './tools';
+import { correctQuantity, repeatEntries } from './tools';
 import type { Entry, Plan } from './types';
 
 export type NutritionData = {
@@ -82,6 +83,14 @@ export function useNutrition(ctx: PluginContext) {
       changed();
     },
     recentMeals: (meal: string) => recentMeals(ctx.db, meal, day),
+    /** Saves a corrected item; the reason when the quantity can't be recomputed. */
+    correct: async (entry: Entry, change: { grams: number | null; units: number | null; meal: string }): Promise<string | null> => {
+      const next = correctQuantity(entry, change);
+      if (typeof next === 'string') return next;
+      await updateEntry(ctx.db, { ...next, meal: change.meal });
+      changed();
+      return null;
+    },
     repeat: async (items: Entry[], meal: string) => {
       const meals = await mealsOn(ctx.db, day);
       const time = day === today ? clock(Date.now()) : (meals.find((m) => m.name === meal)?.time ?? '12:00');

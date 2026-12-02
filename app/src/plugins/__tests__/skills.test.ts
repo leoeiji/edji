@@ -13,7 +13,7 @@ describe('plugin skills', () => {
   });
 
   it('ship the routine, finance, memory and nutrition how-tos', () => {
-    expect(skills.map((s) => s.id)).toEqual(['routines.create_routine', 'routines.fix_failure', 'finance.categorize', 'memory.use', 'nutrition.log_meal', 'nutrition.read_plan']);
+    expect(skills.map((s) => s.id)).toEqual(['routines.create_routine', 'routines.fix_failure', 'finance.categorize', 'memory.use', 'nutrition.log_meal', 'nutrition.read_label', 'nutrition.read_plan']);
   });
 
   it('cite only tools that exist, by the name the model sees', () => {
