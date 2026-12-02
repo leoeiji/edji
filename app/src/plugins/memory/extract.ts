@@ -27,6 +27,7 @@ export const EXTRACT_INSTRUCTIONS = [
   'Em "quote", copie o trecho exato da fala da pessoa que sustenta o item.',
   'Não repita o que já está em "Já anotado". Uma mudança ("me mudei", "parei de") é um fato novo: anote-o.',
   'Nunca anote senhas, números de cartão, de conta ou de documento. Saúde só se a pessoa pediu para lembrar.',
+  'Nunca anote o que a pessoa comeu ou bebeu, refeições, dieta, plano alimentar, metas de calorias ou de macros, nem peso: isso fica só no app de nutrição.',
   `No máximo ${MAX_PER_TURN} itens. Na dúvida, não anote: o normal é não haver nada.`,
   'Responda só com JSON, sem texto fora dele: {"memories":[{"kind":"fact","text":"...","quote":"..."},{"kind":"event","text":"...","quote":"...","date":"AAAA-MM-DD","people":["..."],"place":"..."}]}. Nada a anotar: {"memories":[]}.',
 ].join('\n');
@@ -103,11 +104,12 @@ export function parseExtraction(raw: string, today: string, userText: string): M
   return out;
 }
 
-/** Whether a finished turn may become memories: a saved chat or voice conversation, answered. */
-export function canLearnFrom(event: Pick<TurnEndEvent, 'origin' | 'status'>): boolean {
+/** Whether a finished turn may become memories: a saved chat or voice conversation, answered, with no tool that keeps it out (food). */
+export function canLearnFrom(event: Pick<TurnEndEvent, 'origin' | 'status' | 'keepOutOfMemory'>): boolean {
   const { origin } = event;
   return (
     event.status === 'done' &&
+    !event.keepOutOfMemory &&
     (origin.source === 'chat' || origin.source === 'voice') &&
     typeof origin.conversationId === 'number' &&
     typeof origin.messageId === 'number'

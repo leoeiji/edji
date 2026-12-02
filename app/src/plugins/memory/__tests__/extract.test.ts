@@ -116,6 +116,10 @@ describe('canLearnFrom', () => {
     // An unsaved voice session has no conversation: it never becomes memory.
     expect(canLearnFrom({ status: 'done', origin: { source: 'voice', voiceSessionId: 's1' } })).toBe(false);
   });
+
+  it('never learns from a turn that called a tool kept out of memory, like logging a meal', () => {
+    expect(canLearnFrom({ ...base, keepOutOfMemory: true })).toBe(false);
+  });
 });
 
 describe('extractFromTurn', () => {

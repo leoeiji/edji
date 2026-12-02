@@ -411,6 +411,26 @@ describe('hooks', () => {
     expect(emitted.at(-1)).toEqual({ name: 'turn.end', event: expect.objectContaining({ status: 'failed', reply: MESSAGES.failed }) });
   });
 
+  it('tells turn.end which tools ran and keeps the turn out of memory when one of them asks', async () => {
+    const { hooks, emitted } = recordingHooks();
+    const execute = jest.fn(async () => ({ ok: true, reply: 'Anotado.' }));
+    const run = (keepOutOfMemory: boolean) =>
+      runAgent({
+        messages: ask('almocei arroz e feijão'),
+        settings,
+        createModel: () => toolThenTextModel('Anotado.'),
+        tools: [{ ...addTool(execute), keepOutOfMemory }],
+        hooks,
+        origin,
+      });
+    await run(true);
+    expect(emitted.at(-1)).toEqual({ name: 'turn.end', event: expect.objectContaining({ tools: ['finance.add'], keepOutOfMemory: true }) });
+    await run(false);
+    const last = emitted.at(-1)!.event as { tools: string[]; keepOutOfMemory?: boolean };
+    expect(last.tools).toEqual(['finance.add']);
+    expect(last.keepOutOfMemory).toBeUndefined();
+  });
+
   it('gives each tool call its id and the turn origin, for the tool hooks', async () => {
     const execute = jest.fn(async () => ({ ok: true, reply: 'Anotado.' }));
     await runAgent({

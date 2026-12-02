@@ -66,6 +66,8 @@ export type AgentTool = {
   parameters: ParameterSchema;
   /** Each call waits for the person's approval: the turn pauses and resumes once they answer (ADR 0013). */
   needsApproval?: boolean;
+  /** Calling it keeps the whole turn out of the memory (see `Tool.keepOutOfMemory`). */
+  keepOutOfMemory?: boolean;
   /** [call] carries the model's tool call id and the turn's origin, for the plugins' tool hooks (ADR 0011). */
   execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult>;
 };
@@ -180,13 +182,23 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     signal,
   );
   // Last, after the hooks: the clock changes every turn, so the stable part of the prompt stays cacheable.
+  const called: string[] = [];
   const result: AgentResult =
     instructions === null
       ? { status: 'cancelled', reply: '' }
-      : await streamTurn({ ...input, hooks, origin }, settings.apiKey, settings.model, withNow(instructions, (input.now ?? Date.now)()));
+      : await streamTurn({ ...input, hooks, origin }, settings.apiKey, settings.model, withNow(instructions, (input.now ?? Date.now)()), called);
+  const keepOut = (tools ?? []).some((t) => t.keepOutOfMemory && called.includes(t.name));
   hooks.emit({
     name: 'turn.end',
-    event: { origin, model: settings.model, status: result.status, reply: result.reply, durationMs: Date.now() - startedAt },
+    event: {
+      origin,
+      model: settings.model,
+      status: result.status,
+      reply: result.reply,
+      durationMs: Date.now() - startedAt,
+      tools: called,
+      ...(keepOut ? { keepOutOfMemory: true } : {}),
+    },
   });
   return result;
 }
@@ -202,6 +214,7 @@ async function streamTurn(
   apiKey: string,
   model: string,
   system: string,
+  called: string[] = [],
 ): Promise<AgentResult> {
   let text = '';
   let streamError: unknown = null;
@@ -236,6 +249,7 @@ async function streamTurn(
       } else if (part.type === 'tool-call') {
         started.set(part.toolCallId, Date.now());
         inputs.set(part.toolCallId, asRecord(part.input));
+        if (!called.includes(nameOf(part.toolName))) called.push(nameOf(part.toolName));
         onActivity?.();
         onToolEvent?.({ id: part.toolCallId, name: nameOf(part.toolName), input: asRecord(part.input), state: 'running' });
       } else if (part.type === 'tool-approval-request') {

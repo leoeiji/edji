@@ -25,7 +25,7 @@ export function memoryTools(deps: MemoryDeps = DEFAULT_DEPS): Tool<any>[] {
     name: 'memory.remember',
     label: 'Anotar',
     description:
-      'Anota algo para lembrar em conversas futuras, quando a pessoa pede ("anota que", "lembra que"). kind "fact": algo duradouro sobre a pessoa; "event": algo que aconteceu num dia (date AAAA-MM-DD; sem date, hoje). Frase curta, em terceira pessoa. Nunca substitui nada: o mais novo vale.',
+      'Anota algo para lembrar em conversas futuras, quando a pessoa pede ("anota que", "lembra que"). kind "fact": algo duradouro sobre a pessoa; "event": algo que aconteceu num dia (date AAAA-MM-DD; sem date, hoje). Frase curta, em terceira pessoa. Nunca substitui nada: o mais novo vale. Nunca para comida, refeições, dieta ou plano alimentar: isso fica só no app de nutrição.',
     parameters: {
       type: 'object',
       properties: {

@@ -58,6 +58,12 @@ export type Tool<P = Record<string, unknown>> = {
    * avoid duplicates, since a failure can be retried.
    */
   routineAction?: boolean;
+  /**
+   * The data this tool handles never becomes a memory (what the person ate,
+   * their diet plan): a turn that calls it is skipped by the memory's
+   * extraction, whatever else was said in it.
+   */
+  keepOutOfMemory?: boolean;
 };
 
 /** A screen shown as an item of the app's side panel. */

@@ -81,6 +81,7 @@ export async function agentTools(
           name: t.name,
           description: t.description,
           parameters: t.parameters,
+          ...(t.keepOutOfMemory ? { keepOutOfMemory: true } : {}),
           execute: (params, call) => t.run(params, ctx, call),
         }),
       );
