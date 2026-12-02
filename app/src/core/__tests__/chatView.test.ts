@@ -98,3 +98,28 @@ describe('groupConversations', () => {
     ]);
   });
 });
+
+describe('chatRows with screens (ADR 0016)', () => {
+  const surface = { surfaceId: 's', catalogId: 'urn:edji:a2ui:catalog:1', components: [{ id: 'root', component: 'Divider' as const }] };
+  const reply = (id: number, name: string): StoredMessage => ({
+    id,
+    role: 'assistant',
+    status: 'done',
+    createdAt: 0,
+    parts: [{ type: 'tool', id: `c${id}`, name, input: {}, state: 'done', output: 'ok', surface }],
+  });
+
+  it('draws the screen under its call, or alone when the model drew it', () => {
+    expect(chatRows([user(1, 'oi'), reply(2, 'nutrition.preview_food')], null).map((r) => r.kind)).toEqual(['user', 'tool', 'surface']);
+    expect(chatRows([user(1, 'oi'), reply(2, 'ui.show')], null).map((r) => r.kind)).toEqual(['user', 'surface']);
+  });
+
+  it('lets only the newest finished reply answer a tap, and shows a tap as its label', () => {
+    const tap: StoredMessage = { id: 3, role: 'user', status: 'done', createdAt: 0, parts: [{ type: 'action', surfaceId: 's', name: 'guardar', label: 'Guardar' }] };
+    const rows = chatRows([user(1, 'oi'), reply(2, 'ui.show'), tap, reply(4, 'ui.show')], null);
+    expect(rows.filter((r) => r.kind === 'surface').map((r) => r.kind === 'surface' && r.active)).toEqual([false, true]);
+    expect(rows[2]).toMatchObject({ kind: 'user', text: 'Guardar' });
+    const live = chatRows([user(1, 'oi'), reply(2, 'ui.show')], { userText: 'e agora?', parts: [] });
+    expect(live.filter((r) => r.kind === 'surface').map((r) => r.kind === 'surface' && r.active)).toEqual([false]);
+  });
+});

@@ -1,4 +1,6 @@
 import { HOOK_NAMES } from '@/agent/hooks';
+import { uiToolLabel } from './a2ui/tools';
+import { PLUGIN_COMPONENT } from './a2ui/types';
 import { mcpToolLabel } from './mcp/names';
 import type { Plugin, Tool } from './plugin';
 import { MAX_SKILL_INSTRUCTIONS, MAX_SKILL_NAME, MAX_SKILL_WHEN, RESERVED_PLUGIN_IDS, skillToolLabel } from './skills/types';
@@ -32,7 +34,7 @@ export async function applyEnabledStates(plugins: Plugin[], states: PluginStates
 
 /**
  * Checks the plugin list at startup: unique ids, tool names namespaced with
- * the plugin id and unique, with a label, skills with unique ids and text, ids not reserved, routine actions with flat parameters and never
+ * the plugin id and unique, with a label, components named `<id>.<Name>` and unique, skills with unique ids and text, ids not reserved, routine actions with flat parameters and never
  * from `routines`, migrations in increasing order. Throws on error.
  */
 export function validatePlugins(plugins: Plugin[]): void {
@@ -58,6 +60,12 @@ export function validatePlugins(plugins: Plugin[]): void {
           }
         }
       }
+    }
+    const components = new Set<string>();
+    for (const c of p.components ?? []) {
+      if (!PLUGIN_COMPONENT.test(c.type) || !c.type.startsWith(`${p.id}.`)) throw new Error(`Component "${c.type}" must be "${p.id}.<Name>"`);
+      if (components.has(c.type)) throw new Error(`Duplicate component "${c.type}"`);
+      components.add(c.type);
     }
     const skillIds = new Set<string>();
     for (const s of p.skills ?? []) {
@@ -87,7 +95,7 @@ export function validatePlugins(plugins: Plugin[]): void {
  * tool that no longer exists (plugin removed) shows its technical name.
  */
 export function toolLabel(plugins: Plugin[], name: string): string {
-  const skill = skillToolLabel(name) ?? mcpToolLabel(name);
+  const skill = skillToolLabel(name) ?? uiToolLabel(name) ?? mcpToolLabel(name);
   if (skill) return skill;
   for (const p of plugins) {
     const t = p.tools?.find((x) => x.name === name);

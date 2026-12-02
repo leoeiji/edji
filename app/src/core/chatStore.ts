@@ -1,6 +1,9 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { UNANSWERED_TOOL, type AssistantPart, type ChatMessage, type ToolApproval, type ToolPart } from '@/agent/agent';
 import type { AttachmentPart, ModelAttachment } from '@/agent/attachments';
+import { actionText } from './a2ui/text';
+import type { ActionPart } from './a2ui/types';
+import { fromEnvelope, toEnvelope } from './a2ui/validate';
 import { removeFiles } from './attachmentFiles';
 import { emitChanged } from './events';
 import type { Migration } from './plugin';
@@ -72,10 +75,15 @@ export const CHAT_MIGRATIONS: Migration[] = [
       ALTER TABLE chat_parts ADD COLUMN approval_decision TEXT;
     `,
   },
+  {
+    // Screens (ADR 0016): the `createSurface` a tool drew, and the person's taps (`action` parts of a user message).
+    version: 4,
+    sql: `ALTER TABLE chat_parts ADD COLUMN surface_json TEXT;`,
+  },
 ];
 
-/** A stored part: what the assistant says and does, or a file the user attached. */
-export type ChatPart = AssistantPart | AttachmentPart;
+/** A stored part: what the assistant says and does, a file the user attached, or a button they tapped. */
+export type ChatPart = AssistantPart | AttachmentPart | ActionPart;
 
 export type ConversationOrigin = 'app' | 'voice';
 
@@ -232,18 +240,20 @@ export async function addMessage(
 export async function savePart(db: SQLiteDatabase, messageId: number, seq: number, part: ChatPart): Promise<void> {
   const tool = part.type === 'tool' ? part : null;
   const file = part.type === 'attachment' ? part : null;
+  // A tap reuses the tool columns: the screen's id, the event's name and its context.
+  const tap = part.type === 'action' ? part : null;
   await db.runAsync(
     `INSERT OR REPLACE INTO chat_parts
        (message_id, seq, type, text, tool_call_id, tool_name, input_json, output, state, duration_ms, att_kind, att_uri, att_name, att_mime, att_size,
-        approval_id, approval_decision)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        approval_id, approval_decision, surface_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     messageId,
     seq,
     part.type,
-    part.type === 'text' ? part.text : null,
-    tool?.id ?? null,
-    tool?.name ?? null,
-    tool ? JSON.stringify(tool.input) : null,
+    part.type === 'text' ? part.text : (tap?.label ?? null),
+    tool?.id ?? tap?.surfaceId ?? null,
+    tool?.name ?? tap?.name ?? null,
+    tool ? JSON.stringify(tool.input) : tap?.context ? JSON.stringify(tap.context) : null,
     tool?.output ?? null,
     tool?.state ?? null,
     tool?.durationMs ?? null,
@@ -254,6 +264,7 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
     file?.size ?? null,
     tool?.approval?.id ?? null,
     tool?.approval?.decision ?? null,
+    tool?.surface ? toEnvelope(tool.surface) : null,
   );
 }
 
@@ -274,7 +285,7 @@ export async function closeInterruptedMessages(db: SQLiteDatabase): Promise<void
 
 type PartRow = {
   message_id: number;
-  type: 'text' | 'tool' | 'attachment';
+  type: 'text' | 'tool' | 'attachment' | 'action';
   text: string | null;
   tool_call_id: string | null;
   tool_name: string | null;
@@ -289,6 +300,7 @@ type PartRow = {
   att_size: number | null;
   approval_id: string | null;
   approval_decision: ToolApproval['decision'] | null;
+  surface_json: string | null;
 };
 
 /** The messages of a conversation, oldest first, with their parts in order. */
@@ -323,6 +335,11 @@ function toPart(p: PartRow): ChatPart {
   } catch {
     // A broken row still shows as a card, with no input.
   }
+  if (p.type === 'action') {
+    const context = Object.keys(input).length ? (input as ActionPart['context']) : undefined;
+    return { type: 'action', surfaceId: p.tool_call_id ?? '', name: p.tool_name ?? '', label: p.text ?? '', ...(context ? { context } : {}) };
+  }
+  const surface = fromEnvelope(p.surface_json);
   return {
     type: 'tool',
     id: p.tool_call_id ?? '',
@@ -332,6 +349,7 @@ function toPart(p: PartRow): ChatPart {
     ...(p.output !== null ? { output: p.output } : {}),
     ...(p.duration_ms !== null ? { durationMs: p.duration_ms } : {}),
     ...(p.approval_id ? { approval: { id: p.approval_id, ...(p.approval_decision ? { decision: p.approval_decision } : {}) } } : {}),
+    ...(surface ? { surface } : {}),
   };
 }
 
@@ -342,6 +360,12 @@ export function messageText(parts: ChatPart[]): string {
     .map((p) => p.text)
     .join('')
     .trim();
+}
+
+/** What the model reads for a user message: what they wrote, then any button they tapped (ADR 0016). */
+export function userContent(parts: ChatPart[]): string {
+  const taps = parts.filter((p): p is ActionPart => p.type === 'action').map(actionText);
+  return [messageText(parts), ...taps].filter(Boolean).join('\n');
 }
 
 /** The attachments of a stored message, in order. */
@@ -359,9 +383,9 @@ export function historyFor(messages: StoredMessage[], attachments: Map<number, M
   for (const m of messages) {
     if (m.role === 'user') {
       const loaded = attachments.get(m.id);
-      out.push({ role: 'user', content: messageText(m.parts), ...(loaded?.length ? { attachments: loaded } : {}) });
+      out.push({ role: 'user', content: userContent(m.parts), ...(loaded?.length ? { attachments: loaded } : {}) });
     } else if (m.status === 'done' || m.status === 'cancelled' || m.status === 'approval') {
-      const parts = m.parts.filter((p): p is AssistantPart => p.type !== 'attachment');
+      const parts = m.parts.filter((p): p is AssistantPart => p.type === 'text' || p.type === 'tool');
       if (parts.length === 0) continue;
       out.push({ role: 'assistant', content: messageText(parts), parts });
     }

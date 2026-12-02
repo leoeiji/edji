@@ -8,6 +8,7 @@ import { Edji, Text, useKeyboardInset } from '@/ui';
 import { Composer } from './components/Composer';
 import { ErrorMessage, NoteMessage, ReplyMessage, ThinkingMessage, UserMessage } from './components/Message';
 import { SessionUsage } from './components/SessionUsage';
+import { Surface } from './components/Surface';
 import { ToolCall } from './components/ToolCall';
 import { UpdateBanner } from './components/UpdateBanner';
 import { UsageLine } from './components/UsageLine';
@@ -28,7 +29,7 @@ type Props = {
  * conversation's total sits on top (ADR 0008).
  */
 export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }: Props) {
-  const { messages, steps, live, busy, send, decide, stop } = useChat(conversationId, onCreated);
+  const { messages, steps, live, busy, send, tap, decide, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
   const [detail, setDetail] = useState<number | null>(null);
@@ -54,6 +55,23 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }
           <ToolCall
             tool={item.tool}
             onDecide={item.approve && !busy ? (approved) => decide(item.approve!.messageId, item.tool.id, approved) : undefined}
+          />
+        );
+      case 'surface':
+        return (
+          <Surface
+            surface={item.surface}
+            onAction={
+              item.active && !busy
+                ? (button, label) =>
+                    tap({
+                      surfaceId: item.surface.surfaceId,
+                      name: button.action.event.name,
+                      label,
+                      ...(button.action.event.context ? { context: button.action.event.context } : {}),
+                    })
+                : undefined
+            }
           />
         );
       case 'error':

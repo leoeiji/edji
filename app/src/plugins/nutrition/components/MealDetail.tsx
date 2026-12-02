@@ -1,5 +1,6 @@
 import { shortDay } from '@/core/dates';
 import { BackLink, Card, Row, Stack, Text, Touchable } from '@/ui';
+import { entryQuantity } from '../cards';
 import { sum } from '../nutrients';
 import type { MealRow } from '../stats';
 import type { Entry } from '../types';
@@ -7,12 +8,6 @@ import { formatAmount } from './format';
 import { Summary } from './Summary';
 
 type Props = { day: string; row: MealRow; onBack(): void; onEdit(entry: Entry): void };
-
-/** "100 g · 4 colheres · porção suposta". */
-function quantity(e: Entry): string {
-  const parts = [e.grams !== null ? `${formatAmount(e.grams)} g` : null, e.portion, e.assumed ? 'porção suposta' : null, e.source === 'estimate' ? 'estimado' : null];
-  return parts.filter(Boolean).join(' · ') || 'sem quantidade';
-}
 
 /** One meal: its numbers against the plan's estimate for it, then each item; tapping one corrects or deletes it. */
 export function MealDetail({ day, row, onBack, onEdit }: Props) {
@@ -41,7 +36,7 @@ export function MealDetail({ day, row, onBack, onEdit }: Props) {
               </Text>
             </Row>
             <Text variant="caption" color="muted">
-              {quantity(e)}
+              {entryQuantity(e)}
             </Text>
           </Touchable>
         ))}

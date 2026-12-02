@@ -1,6 +1,7 @@
 import { reportCsv, reportFileBase, reportHtml, TACO_CREDIT, type ReportInput } from '../report';
 import { correctQuantity } from '../tools';
-import { DEFAULT_MEALS, type Entry, type Nutrients } from '../types';
+import { foodLine } from '../components/format';
+import { DEFAULT_MEALS, type Entry, type Food, type Nutrients } from '../types';
 
 const COLORS = { bg: 'white', surface: 'mist', text: 'pine', muted: 'moss', accent: 'pine' };
 const n = (kcal: number, protein = 0, carbs = 0, fat = 0, fiber = 0): Nutrients => ({ kcal, protein, carbs, fat, fiber });
@@ -85,5 +86,16 @@ describe('correctQuantity', () => {
   it('refuses an estimate without grams', () => {
     const e = entry('2026-12-01', 'Jantar', 'Pizza', n(1369), { basis: null });
     expect(correctQuantity(e, { grams: 300 })).toMatch(/apague e anote de novo/);
+  });
+});
+
+describe('foodLine', () => {
+  const food = (over: Partial<Food>): Food => ({ ref: 'user:1', name: 'X', source: 'user', basis: '100g', unitGrams: null, nutrients: n(393, 80, 8, 4, 0), trace: [], ...over });
+
+  it('reads a food by its serving when it has one', () => {
+    expect(foodLine(food({ serving: { name: 'scoop', grams: 30 }, origin: 'label' }))).toEqual({ detail: '1 scoop · 30 g · do rótulo', kcal: '118', per: 'por scoop' });
+    expect(foodLine(food({ origin: 'recipe' }))).toEqual({ detail: 'por 100 g · receita', kcal: '393', per: 'por 100 g' });
+    expect(foodLine(food({ basis: 'unit', unitGrams: 40, nutrients: n(145) }))).toEqual({ detail: '1 unidade · 40 g', kcal: '145', per: 'por unidade' });
+    expect(foodLine(food({ basis: 'unit', unitName: 'pote', nutrients: n(95) }))).toEqual({ detail: '1 pote', kcal: '95', per: 'por pote' });
   });
 });

@@ -1,4 +1,5 @@
 import type { Plugin } from '@/core/plugin';
+import { NUTRITION_COMPONENTS } from './chatComponents';
 import { NutritionView } from './NutritionView';
 import { NUTRITION_SKILLS } from './skills';
 import { NUTRITION_MIGRATIONS } from './store';
@@ -19,5 +20,6 @@ export const nutritionPlugin: Plugin = {
   tools: nutritionTools(),
   skills: NUTRITION_SKILLS,
   view: { title: 'Nutrição', group: 'health', Component: NutritionView },
+  components: NUTRITION_COMPONENTS,
   migrations: NUTRITION_MIGRATIONS,
 };

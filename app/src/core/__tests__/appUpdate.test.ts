@@ -5,6 +5,8 @@ import {
   LAST_CHECK_SETTING,
   LATEST_RELEASE_URL,
   RELEASES_URL,
+  TAGS_URL,
+  releaseByTagUrl,
   autoCheck,
   autoCheckDue,
   canAct,
@@ -127,6 +129,21 @@ describe('checkForUpdate', () => {
     expect(await checkForUpdate(199, { testVersions: true, fetchFn })).toMatchObject({ status: 'available', release: { version: '0.3.0-rc.1' } });
     expect(fetchFn).toHaveBeenCalledWith(RELEASES_URL, expect.anything());
     expect(RELEASES_URL).toBe('https://api.github.com/repos/leoeiji/edji/releases?per_page=20');
+  });
+
+  it('finds a candidate the release list has not caught up with, through the tags', async () => {
+    const answers: Record<string, unknown> = {
+      [RELEASES_URL]: [release('v0.4.0-rc.11', { prerelease: true }), release('v0.4.0-rc.10', { prerelease: true })],
+      [TAGS_URL]: [{ name: 'v0.4.0-rc.12' }, { name: 'v0.4.0-rc.11' }, { name: 'nightly' }],
+      [releaseByTagUrl('v0.4.0-rc.12')]: release('v0.4.0-rc.12', { prerelease: true }),
+    };
+    const fetchFn = jest.fn(async (url: string) => (url in answers ? { ok: true, status: 200, json: async () => answers[url] } : { ok: false, status: 404, json: async () => ({}) }));
+    expect(await checkForUpdate(40011, { testVersions: true, fetchFn })).toMatchObject({ status: 'available', release: { version: '0.4.0-rc.12' } });
+    // A tag whose release isn't there (yet), or a draft, leaves the list's answer.
+    delete answers[releaseByTagUrl('v0.4.0-rc.12')];
+    expect(await checkForUpdate(40010, { testVersions: true, fetchFn })).toMatchObject({ release: { version: '0.4.0-rc.11' } });
+    answers[releaseByTagUrl('v0.4.0-rc.12')] = release('v0.4.0-rc.12', { draft: true });
+    expect(await checkForUpdate(40011, { testVersions: true, fetchFn })).toEqual({ status: 'up-to-date', latest: '0.4.0-rc.11' });
   });
 
   it('offers the final release over its candidate', async () => {

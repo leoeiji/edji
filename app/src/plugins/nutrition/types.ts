@@ -15,6 +15,12 @@ export const NUTRIENT_UNIT: Record<Nutrient, string> = { kcal: 'kcal', protein: 
  */
 export type FoodSource = 'taco' | 'user' | 'estimate';
 
+/** How the label or the person names one serving: "scoop" of 30 g, "pote" of 170 g. */
+export type Serving = { name: string; grams: number };
+
+/** Where a food of the person came from: a label photo, a homemade recipe, or a guess. */
+export type FoodOrigin = 'label' | 'recipe' | 'estimate';
+
 /** A food the tools can log: per 100 g (TACO, labels) or per unit (a food the person defined by unit). */
 export type Food = {
   /** `taco:3`, `user:7`. The only thing `nutrition.log` accepts besides an estimate. */
@@ -27,6 +33,11 @@ export type Food = {
   nutrients: Nutrients;
   /** Values the table marks as trace, read as zero but kept apart. */
   trace: Nutrient[];
+  /** The person's foods only: their serving ("2 scoops" is 60 g) and where the numbers came from. */
+  serving?: Serving | null;
+  /** A per-unit food's unit as the label says it ("pote"), when it has no grams. */
+  unitName?: string | null;
+  origin?: FoodOrigin | null;
 };
 
 /** "Fora do plano": always the last row of a day, for what fits no meal of the plan. */

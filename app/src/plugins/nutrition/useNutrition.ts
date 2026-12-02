@@ -7,10 +7,13 @@ import {
   activatePlan,
   daysEnding,
   deleteEntry,
+  deleteOwnFood,
   discardDraft,
+  editOwnFood,
   draftPlan,
   endPlan,
   entriesBetween,
+  listOwnFoods,
   mealsOn,
   planOn,
   updateEntry,
@@ -18,7 +21,7 @@ import {
   type PlanInput,
 } from './store';
 import { correctQuantity, repeatEntries } from './tools';
-import type { Entry, Plan } from './types';
+import type { Entry, Food, Plan, Serving } from './types';
 
 export type NutritionData = {
   day: DayView;
@@ -26,6 +29,8 @@ export type NutritionData = {
   /** The plan in use today, and a draft waiting for "Salvar plano". */
   plan: Plan | null;
   draft: Plan | null;
+  /** The person's own foods, by name (ADR 0016). */
+  foods: Food[];
 };
 
 /**
@@ -41,13 +46,14 @@ export function useNutrition(ctx: PluginContext) {
 
   const reload = useCallback(async () => {
     const days = daysEnding(weekEnd, 7);
-    const [entries, weekEntries, meals, dayPlan, plan, draft] = await Promise.all([
+    const [entries, weekEntries, meals, dayPlan, plan, draft, foods] = await Promise.all([
       entriesBetween(ctx.db, day, day),
       entriesBetween(ctx.db, days[0], days[6]),
       mealsOn(ctx.db, day),
       planOn(ctx.db, day),
       planOn(ctx.db, dayKey(Date.now())),
       draftPlan(ctx.db),
+      listOwnFoods(ctx.db),
     ]);
     const plans = await Promise.all(days.map((d) => planOn(ctx.db, d)));
     setData({
@@ -58,6 +64,7 @@ export function useNutrition(ctx: PluginContext) {
       ),
       plan,
       draft,
+      foods,
     });
   }, [ctx, day, weekEnd]);
 
@@ -107,6 +114,17 @@ export function useNutrition(ctx: PluginContext) {
     },
     saveGoals: async (input: PlanInput) => {
       await activatePlan(ctx.db, { manual: input }, today, Date.now());
+      changed();
+    },
+    /** Renames a food or changes its serving; the reason when the name is taken. */
+    editFood: async (food: Food, change: { name: string; serving: Serving | null }): Promise<string | null> => {
+      const r = await editOwnFood(ctx.db, Number(food.ref.replace('user:', '')), change);
+      if (typeof r === 'string') return r;
+      changed();
+      return null;
+    },
+    deleteFood: async (food: Food) => {
+      await deleteOwnFood(ctx.db, Number(food.ref.replace('user:', '')));
       changed();
     },
     deletePlan: async () => {

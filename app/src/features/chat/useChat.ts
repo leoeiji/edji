@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHAT_INSTRUCTIONS, type AssistantPart } from '@/agent/agent';
 import type { Attachment } from '@/agent/attachments';
+import type { ActionPart } from '@/core/a2ui/types';
 import { fallbackTitle } from '@/agent/light';
 import { openRouterModel } from '@/agent/openrouter';
 import { loadModelSettings } from '@/agent/settings';
@@ -32,7 +33,7 @@ async function turnDeps() {
     createModel: openRouterModel,
     reader: attachmentReader,
     instructions: await agentInstructions(CHAT_INSTRUCTIONS),
-    tools: await conversationTools(hooks, { approvals: true }),
+    tools: await conversationTools(hooks, { approvals: true, screens: true }),
   };
 }
 
@@ -87,21 +88,23 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
   }, [conversationId, reload, reloadSteps]);
 
   const send = useCallback(
-    async (text: string, attachments: Attachment[] = []) => {
-      const userText = text.trim();
-      if ((!userText && attachments.length === 0) || controller.current) return;
+    async (text: string, attachments: Attachment[] = [], action?: ActionPart) => {
+      const userText = action ? '' : text.trim();
+      if ((!userText && attachments.length === 0 && !action) || controller.current) return;
       await ensureReady();
       const db = await getDb();
       const conversation =
         (conversationId !== null ? await getConversation(db, conversationId) : null) ??
-        (await createConversation(db, { title: fallbackTitle(userText || attachments[0]?.name || 'Anexo'), origin: 'app' }));
+        (await createConversation(db, { title: fallbackTitle(userText || action?.label || attachments[0]?.name || 'Anexo'), origin: 'app' }));
       if (conversation.id !== conversationId) onCreated(conversation.id);
 
       const abort = new AbortController();
       controller.current = abort;
       // Stored rows of this turn reload while it streams; until its id is known, hide anything newer than what is shown.
       let fromMessageId = conversation.id === conversationId ? lastShownId.current + 1 : 0;
-      setLive({ conversationId: conversation.id, userText, attachments, parts: [], fromMessageId });
+      // A tap shows as its label, like something the person said.
+      const shownText = action?.label ?? userText;
+      setLive({ conversationId: conversation.id, userText: shownText, attachments, parts: [], fromMessageId });
       try {
         const deps = await turnDeps();
         const { settings, hooks } = deps;
@@ -111,17 +114,18 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
           conversationId: conversation.id,
           userText,
           attachments,
+          ...(action ? { action } : {}),
           signal: abort.signal,
           onStored: (id) => {
             fromMessageId = id;
             setLive((l) => (l ? { ...l, fromMessageId: id } : l));
           },
-          onParts: (parts) => setLive({ conversationId: conversation.id, userText, attachments, parts, fromMessageId }),
+          onParts: (parts) => setLive({ conversationId: conversation.id, userText: shownText, attachments, parts, fromMessageId }),
         });
         controller.current = null;
         if (shown.current === conversation.id) setMessages(await loadMessages(db, conversation.id));
         setLive(null);
-        await titleConversation(db, conversation, userText || attachments[0]?.name || 'Anexo', result, { settings, createModel: openRouterModel, hooks });
+        await titleConversation(db, conversation, shownText || attachments[0]?.name || 'Anexo', result, { settings, createModel: openRouterModel, hooks });
       } finally {
         controller.current = null;
         setLive(null);
@@ -146,7 +150,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
       const abort = new AbortController();
       controller.current = abort;
       // Starts from what the reply already shows, so it doesn't blink empty until the first event.
-      const shownParts = parts.filter((p): p is AssistantPart => p.type !== 'attachment');
+      const shownParts = parts.filter((p): p is AssistantPart => p.type === 'text' || p.type === 'tool');
       setLive({ conversationId: id, userText: '', parts: shownParts, fromMessageId: messageId, resumed: true });
       try {
         const deps = await turnDeps();
@@ -177,12 +181,19 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
 
   const stop = useCallback(() => controller.current?.abort(), []);
 
+  /** A button tapped on a screen (ADR 0016): the person's next turn, shown as the button's label. */
+  const tap = useCallback(
+    (action: Omit<ActionPart, 'type'>) => send('', [], { type: 'action', ...action }),
+    [send],
+  );
+
   return {
     messages,
     steps,
     live: live && live.conversationId === conversationId ? live : null,
     busy: live !== null,
     send,
+    tap,
     decide,
     stop,
   };

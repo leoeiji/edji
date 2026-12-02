@@ -34,7 +34,7 @@ export const MAX_SKILL_INSTRUCTIONS = 4000;
 export const MAX_USER_SKILLS = 50;
 
 /** Plugin ids that would collide with skill origins or the core's `skills` tools. */
-export const RESERVED_PLUGIN_IDS = ['skills', 'system', 'user', 'mcp'];
+export const RESERVED_PLUGIN_IDS = ['skills', 'system', 'user', 'mcp', 'ui'];
 
 /** Short names of the core's skill tools, for the chat card ("Skills · Ler skill"). */
 export const SKILL_TOOL_LABELS: Record<string, string> = {

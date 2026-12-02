@@ -1,5 +1,6 @@
 import { APICallError, isStepCount, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { nowLine } from '@/core/dates';
+import type { Surface } from '@/core/a2ui/types';
 import type { ParameterSchema, ToolResult } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
@@ -23,6 +24,8 @@ export type ToolPart = {
   output?: string;
   durationMs?: number;
   approval?: ToolApproval;
+  /** A screen the tool drew (ADR 0016). Shown and stored, never sent back to the model. */
+  surface?: Surface;
 };
 
 /** The AI SDK's approval id for a paused call, and what the person decided. */
@@ -247,6 +250,7 @@ async function streamTurn(
   // Per call: when it started and whether the handler succeeded (the model only sees the reply).
   const started = new Map<string, number>();
   const outcomes = new Map<string, boolean>();
+  const surfaces = new Map<string, Surface>();
   const names = new Map((tools ?? []).map((t) => [t.modelName ?? modelToolName(t.name), t.name]));
   const nameOf = (modelName: string) => names.get(modelName) ?? pluginToolName(modelName);
   // A resumed call reports its result without a new `tool-call`: its input comes from the stored part.
@@ -260,7 +264,7 @@ async function streamTurn(
       model: createModel(apiKey, model),
       instructions: system,
       messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
-      ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin), stopWhen: isStepCount(MAX_STEPS) } : {}),
+      ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin, surfaces), stopWhen: isStepCount(MAX_STEPS) } : {}),
       abortSignal: signal,
       maxRetries: 1,
       onError: () => {}, // errors are read from fullStream below; the default logs to console.error
@@ -308,6 +312,7 @@ async function streamTurn(
           state: ok ? 'done' : 'failed',
           output,
           durationMs: Date.now() - (started.get(part.toolCallId) ?? Date.now()),
+          ...(ok && surfaces.has(part.toolCallId) ? { surface: surfaces.get(part.toolCallId)! } : {}),
         });
       } else if (part.type === 'error') {
         streamError = part.error;
@@ -452,9 +457,10 @@ function userContent(text: string, attachments: ModelAttachment[]): Extract<Mode
 /**
  * Tools for the model. Handlers never throw to it: a failure is a short reply
  * it can relay. Whether the handler succeeded goes to [outcomes], by call id,
- * so the chat can mark the card as failed.
+ * so the chat can mark the card as failed; a screen it drew goes to
+ * [surfaces], since the model only ever gets the text reply.
  */
-function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>, origin: HookOrigin): ToolSet {
+function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>, origin: HookOrigin, surfaces: Map<string, Surface>): ToolSet {
   return Object.fromEntries(
     tools.map((t) => [
       t.modelName ?? modelToolName(t.name),
@@ -466,6 +472,7 @@ function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>, origin: H
           try {
             const result = await t.execute(params, { callId: toolCallId, origin, ...(abortSignal ? { signal: abortSignal } : {}) });
             outcomes.set(toolCallId, result.ok);
+            if (result.surface) surfaces.set(toolCallId, result.surface);
             return result.reply;
           } catch {
             outcomes.set(toolCallId, false);

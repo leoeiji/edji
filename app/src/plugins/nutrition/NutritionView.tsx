@@ -3,24 +3,27 @@ import { emitChanged, OPEN_CHAT } from '@/core/events';
 import type { PluginContext } from '@/core/plugin';
 import { Button, Screen, Segmented } from '@/ui';
 import { DayTab } from './components/DayTab';
+import { EditFoodSheet } from './components/EditFoodSheet';
 import { EditItemSheet } from './components/EditItemSheet';
+import { FoodsTab } from './components/FoodsTab';
 import { MealDetail } from './components/MealDetail';
 import { PlanTab } from './components/PlanTab';
 import { RepeatSheet } from './components/RepeatSheet';
 import { ReportSheet } from './components/ReportSheet';
 import { WeekTab } from './components/WeekTab';
-import type { Entry } from './types';
+import type { Entry, Food } from './types';
 import { useNutrition } from './useNutrition';
 
-type Tab = 'day' | 'week' | 'plan';
+type Tab = 'day' | 'week' | 'plan' | 'foods';
 const TABS = [
   { key: 'day', label: 'Hoje' },
   { key: 'week', label: 'Semana' },
   { key: 'plan', label: 'Plano' },
+  { key: 'foods', label: 'Alimentos' },
 ] as const;
 
 /**
- * Nutrição: Hoje, Semana and Plano. The dashboards never change shape (the
+ * Nutrição: Hoje, Semana, Plano and Alimentos. The dashboards never change shape (the
  * same blocks in the same place, whatever the state); only the numbers do.
  * Logging happens by talking to the Edji; the screen reads, repeats, deletes
  * and is the only place a plan is saved.
@@ -32,12 +35,14 @@ export function NutritionView({ ctx }: { ctx: PluginContext }) {
   const [repeating, setRepeating] = useState<string | null>(null);
   const [editing, setEditing] = useState<Entry | null>(null);
   const [reporting, setReporting] = useState(false);
+  const [food, setFood] = useState<Food | null>(null);
   const { data } = n;
   if (!data) return null;
   const row = openMeal ? data.day.rows.find((r) => r.meal === openMeal) : null;
   const detail = row && row.entries.length > 0;
-  // Hoje's one main button stays pinned while the meals scroll under it.
-  const tell = !detail && tab === 'day' ? <Button full label="Contar o que comi" onPress={() => emitChanged(OPEN_CHAT)} accessibilityHint="Abre uma conversa nova com o Edji" /> : undefined;
+  // Hoje's and Alimentos' one main button stays pinned while the list scrolls under it; both talk to the Edji.
+  const chat = { onPress: () => emitChanged(OPEN_CHAT), accessibilityHint: 'Abre uma conversa nova com o Edji' };
+  const tell = detail ? undefined : tab === 'day' ? <Button full label="Contar o que comi" {...chat} /> : tab === 'foods' ? <Button full label="Cadastrar alimento" {...chat} /> : undefined;
 
   return (
     <Screen onRefresh={n.reload} footer={tell}>
@@ -66,6 +71,7 @@ export function NutritionView({ ctx }: { ctx: PluginContext }) {
               }}
             />
           )}
+          {tab === 'foods' && <FoodsTab foods={data.foods} onOpen={setFood} />}
           {tab === 'plan' && (
             <PlanTab
               plan={data.plan}
@@ -79,6 +85,21 @@ export function NutritionView({ ctx }: { ctx: PluginContext }) {
         </>
       )}
       {reporting && <ReportSheet db={ctx.db} onClose={() => setReporting(false)} />}
+      {food && (
+        <EditFoodSheet
+          food={food}
+          onClose={() => setFood(null)}
+          onDelete={async () => {
+            await n.deleteFood(food);
+            setFood(null);
+          }}
+          onSave={async (change) => {
+            const problem = await n.editFood(food, change);
+            if (!problem) setFood(null);
+            return problem;
+          }}
+        />
+      )}
       {editing && (
         <EditItemSheet
           entry={editing}

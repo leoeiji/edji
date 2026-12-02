@@ -1,9 +1,12 @@
 import { applyMigrations } from '@/core/db';
 import type { PluginContext, Tool } from '@/core/plugin';
 import { openTestDb } from '@/testing/nodeSqlite';
-import { activatePlan, draftPlan, entriesBetween, NUTRITION_MIGRATIONS, planOn } from '../store';
+import { activatePlan, draftPlan, entriesBetween, listOwnFoods, NUTRITION_MIGRATIONS, planOn } from '../store';
 import { nutritionTools } from '../tools';
 import { DEFAULT_MEALS } from '../types';
+import { surfaceText } from '@/core/a2ui/text';
+import { fromEnvelope, toEnvelope } from '@/core/a2ui/validate';
+import { MEAL, NUTRITION_SPECS, SUMMARY } from '../cards';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
 
@@ -68,6 +71,47 @@ describe('nutrition tools', () => {
       ['Feijão', 'Almoço', '12:40', 90, true, 68],
     ]);
     expect(ctx.notifyChanged).toHaveBeenCalled();
+  });
+
+  it('shows what was logged and the day in a card made of its own components', async () => {
+    const { ctx } = await setup();
+    const cafe = await run(ctx, 'nutrition.log', { meal: 'café', time: '08:00', items: [{ name: 'Pão', estimate: { kcal: 150 } }] });
+    expect(cafe.ok).toBe(true);
+    const r = await run(ctx, 'nutrition.log', {
+      meal: 'almoço',
+      items: [
+        { name: 'Arroz branco', ref: 'taco:3', grams: 100, portion: '4 colheres', assumed: true },
+        { name: 'Feijão', ref: 'taco:561', grams: 90 },
+      ],
+    });
+    expect(r.surface?.components.map((c) => c.component)).toEqual(['Column', 'nutrition.Meal', 'nutrition.Summary']);
+    const lines = surfaceText(r.surface!, NUTRITION_SPECS).split('\n');
+    expect(lines.slice(0, 3)).toEqual(['Almoço 12:40', 'Arroz branco (100 g · 4 colheres · porção suposta): 128 kcal', 'Feijão (90 g): 68 kcal']);
+    // The day's total counts breakfast too, not only what was just logged.
+    expect(lines[3]).toMatch(/^Total: 346 kcal/);
+    // Stored and read back, the props stay as the plugin built them.
+    expect(fromEnvelope(toEnvelope(r.surface!))).toEqual(r.surface);
+  });
+
+  it('always fits its cards, so a long meal never fails after it was saved', async () => {
+    const { db, ctx } = await setup();
+    const long = (i: number) => ({ name: `Item ${i} ${'muito comprido '.repeat(5)}`.slice(0, 80), ref: 'taco:3', grams: 100, portion: 'p'.repeat(40), assumed: true });
+    for (const meal of ['almoço', 'jantar', 'lanche']) {
+      const r = await run(ctx, 'nutrition.log', { meal, items: Array.from({ length: 12 }, (_, i) => long(i)) });
+      expect([r.ok, r.surface?.components.length]).toEqual([true, 3]);
+    }
+    expect((await entriesBetween(db, '2026-12-01', '2026-12-01')).length).toBe(36);
+    const day = await run(ctx, 'nutrition.day', {});
+    expect(surfaceText(day.surface!, NUTRITION_SPECS)).toContain('Almoço: Item 0 muito comprido');
+  });
+
+  it('refuses props its components do not take', () => {
+    expect(MEAL.validate({ meal: '', items: [] })).toMatch(/meal/);
+    expect(SUMMARY.validate({ total: { kcal: -1 } })).toMatch(/total.kcal/);
+    expect(SUMMARY.validate({ total: { kcal: 100, protein: 5 }, goals: null })).toEqual({
+      total: { kcal: 100, protein: 5, carbs: null, fat: null, fiber: null },
+      goals: null,
+    });
   });
 
   it('stores an estimate, marked, only for what the table lacks', async () => {
@@ -144,6 +188,9 @@ describe('nutrition tools', () => {
     expect(r.reply).toContain('faltam 91,6 g de proteína');
     expect(r.reply.indexOf('Café da manhã: nada anotado')).toBeLessThan(r.reply.indexOf('Almoço ('));
     expect(r.reply).toContain('Fora do plano: nada anotado');
+    const card = surfaceText(r.surface!, NUTRITION_SPECS).split('\n');
+    expect(card[1]).toMatch(/; metas: 1860 kcal · P 130 · C 200 · G 60 · Fibra mín\. 25\.$/);
+    expect(card.slice(2)).toEqual(['Café da manhã: nada anotado', expect.stringMatching(/^Almoço: Frango grelhado \(\d+ kcal\)$/), 'Jantar: nada anotado', 'Fora do plano: nada anotado']);
   });
 
   it('finds foods for several items at once', async () => {
@@ -153,12 +200,48 @@ describe('nutrition tools', () => {
     expect(r.reply).toContain('whey:\n- nada na tabela: anote com estimate');
   });
 
-  it('saves a label only when its numbers hold together', async () => {
-    const { ctx } = await setup();
-    expect((await run(ctx, 'nutrition.add_food', { name: 'Granola X', basis: '100g', kcal: 900, protein: 10, carbs: 60, fat: 10 })).ok).toBe(false);
-    const ok = await run(ctx, 'nutrition.add_food', { name: 'Granola X', basis: '100g', kcal: 410, protein: 10, carbs: 64, fat: 12, fiber: 7 });
-    expect(ok.reply).toContain('user:1 · Granola X');
-    const found = await run(ctx, 'nutrition.find_foods', { queries: ['granola'] });
-    expect(found.reply).toContain('- user:1 · Granola X');
+  it('shows a label as a card and saves it only from the draft, with the serving', async () => {
+    const { db, ctx } = await setup();
+    const label = { name: 'Beef Whey Cacau', per: 'serving', servingName: 'scoop', servingGrams: 30, kcal: 118, protein: 24, carbs: 2.4, fat: 1.2, fiber: 0 };
+    expect((await run(ctx, 'nutrition.preview_food', { ...label, kcal: 400 })).reply).toMatch(/não batem/);
+    const shown = await run(ctx, 'nutrition.preview_food', label);
+    expect(shown.reply).toContain('Cartão mostrado (rascunho 1): Beef Whey Cacau, por scoop: 118 kcal');
+    expect(shown.reply).toContain('Nada foi salvo');
+    expect(await run(ctx, 'nutrition.find_foods', { queries: ['beef whey'] })).toMatchObject({ reply: expect.not.stringContaining('user:') });
+    expect(surfaceText(shown.surface!)).toBe(
+      'Beef Whey Cacau\nPorção: 1 scoop · 30 g\nEnergia: 118 kcal\nProteína: 24 g\nCarboidrato: 2,4 g\nGordura: 1,2 g\nFibra: 0 g\n' +
+        'Por scoop. Por 100 g: 393 kcal · P 80 · C 8 · G 4 · Fibra 0.\n[botão Guardar]\n[botão Corrigir]',
+    );
+
+    const saved = await run(ctx, 'nutrition.add_food', { draft: 1 });
+    expect(saved.reply).toContain('Guardado: user:1 · Beef Whey Cacau · por 100 g: 393 kcal, P 80');
+    expect(saved.reply).toContain('1 scoop = 30 g');
+    expect((await run(ctx, 'nutrition.add_food', { draft: 1 })).ok).toBe(false);
+
+    await run(ctx, 'nutrition.log', { meal: 'lanche', items: [{ name: 'Whey', ref: 'user:1', units: 2, portion: '2 scoops' }] });
+    const [whey] = await entriesBetween(db, '2026-12-01', '2026-12-01');
+    expect([whey.grams, whey.nutrients.kcal, whey.nutrients.protein]).toEqual([60, 236, 48]);
+  });
+
+  it('keeps the unit a label names when it has no grams', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.preview_food', { name: 'Iogurte X', per: 'serving', servingName: 'pote', kcal: 95, protein: 6 });
+    await run(ctx, 'nutrition.add_food', { draft: 1 });
+    const [yogurt] = await listOwnFoods(db);
+    expect([yogurt.basis, yogurt.unitName, yogurt.serving]).toEqual(['unit', 'pote', null]);
+    await run(ctx, 'nutrition.edit_food', { id: 1, name: 'Iogurte natural' });
+    expect((await listOwnFoods(db))[0].unitName).toBe('pote');
+  });
+
+  it('renames a food, changes its serving and deletes it, keeping what was logged', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.preview_food', { name: 'Granola X', per: '100g', kcal: 410, protein: 10, carbs: 64, fat: 12, fiber: 7 });
+    await run(ctx, 'nutrition.add_food', { draft: 1 });
+    await run(ctx, 'nutrition.log', { items: [{ name: 'Granola', ref: 'user:1', grams: 40 }] });
+    const edited = await run(ctx, 'nutrition.edit_food', { id: 'user:1', name: 'Granola da casa', servingName: 'colher', servingGrams: 15 });
+    expect(edited.reply).toBe('Alterado: user:1 · Granola da casa · por 100 g: 410 kcal, P 10, C 64, G 12, Fibra 7 · 1 colher = 15 g.');
+    expect((await run(ctx, 'nutrition.delete_food', { id: 1 })).ok).toBe(true);
+    expect((await run(ctx, 'nutrition.find_foods', { queries: ['granola'] })).reply).not.toContain('user:1');
+    expect((await entriesBetween(db, '2026-12-01', '2026-12-01'))[0].nutrients.kcal).toBe(164);
   });
 });

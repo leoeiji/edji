@@ -111,6 +111,7 @@ describe('catalog', () => {
     const skills = await listSkills(db, [finance]);
     expect(skills.map((s) => [s.id, s.origin.kind, s.editable])).toEqual([
       ['system.write_skill', 'system', false],
+      ['system.show_screen', 'system', false],
       ['finance.analyze', 'plugin', false],
       ['user.resumo_da_semana', 'user', true],
     ]);

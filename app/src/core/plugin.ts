@@ -10,6 +10,7 @@ import type {
   TurnStartEvent,
   TurnStartResult,
 } from '@/agent/hooks';
+import type { ComponentSpec, Surface } from './a2ui/types';
 import type { PluginSkill } from './skills/types';
 
 /** What a plugin's tools and views receive. */
@@ -24,9 +25,11 @@ export type PluginContext = {
 /**
  * Result of running a tool: a short reply for the voice session ("Anotado.").
  * [notify]: a routine `run_tool` firing shows it as a notification (the
- * reminder "o jantar ainda está vazio"); ignored anywhere else.
+ * reminder "o jantar ainda está vazio"); ignored anywhere else. [surface]:
+ * a screen for the chat (ADR 0016), already valid (`validateSurface`); the
+ * model still reads only [reply], and the voice session ignores it.
  */
-export type ToolResult = { ok: boolean; reply: string; notify?: string };
+export type ToolResult = { ok: boolean; reply: string; notify?: string; surface?: Surface };
 
 /** Subset of JSON Schema for one value. Nested objects and lists describe richer inputs, like a routine. */
 export type ValueSchema =
@@ -69,6 +72,14 @@ export type Tool<P = Record<string, unknown>> = {
    */
   keepOutOfMemory?: boolean;
 };
+
+/**
+ * A component only this plugin's tools put in a chat screen (ADR 0016):
+ * `<plugin>.<Name>`, a leaf whose literal props [validate] checks when the
+ * screen is built and again before [Component] draws them. The model never
+ * sees it: `ui.show` takes only the core's primitives.
+ */
+export type PluginComponent<P extends object = any> = ComponentSpec<P> & { Component: ComponentType<P> };
 
 /** A screen shown as an item of the app's side panel. */
 export type PluginView = {
@@ -113,6 +124,8 @@ export type Plugin = {
   /** Skills the agent can load while this plugin is on (ADR 0010). Read-only for the user. */
   skills?: PluginSkill[];
   view?: PluginView;
+  /** Components its tools draw in chat screens (ADR 0016). */
+  components?: PluginComponent[];
   /** Functions run around the agent's actions (ADR 0011). */
   hooks?: PluginHooks;
   migrations?: Migration[];
