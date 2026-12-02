@@ -2,7 +2,7 @@ import { View, type ViewStyle } from 'react-native';
 import { useTheme, type ColorRole } from '@/theme';
 
 export type IconName =
-  | 'plus' | 'send' | 'stop' | 'right' | 'left' | 'down' | 'up' | 'close' | 'menu' | 'camera' | 'gallery' | 'file' | 'book' | 'check';
+  | 'plus' | 'send' | 'stop' | 'right' | 'left' | 'down' | 'up' | 'close' | 'menu' | 'camera' | 'gallery' | 'file' | 'book' | 'check' | 'minus';
 
 type Props = { name: IconName; size?: number; color?: ColorRole };
 
@@ -42,6 +42,7 @@ const PARTS: Record<IconName, Part[]> = {
   file: [{ box: [5, 3, 14, 18], r: 3 }, { line: [9, 9, 15, 9] }, { line: [9, 14, 13, 14] }],
   book: [{ box: [3, 5, 10, 14], r: 2 }, { box: [11, 5, 10, 14], r: 2 }],
   check: [{ line: [5, 12.5, 10, 17.5] }, { line: [10, 17.5, 19, 7] }],
+  minus: [{ line: [5, 12, 19, 12] }],
 };
 
 function draw(part: Part, k: number, color: string): ViewStyle {
