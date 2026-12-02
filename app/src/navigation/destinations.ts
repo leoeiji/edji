@@ -4,12 +4,15 @@ import type { Plugin } from '@/core/plugin';
 export type Destination = {
   key: string;
   title: string;
-  /** `agent` items sit together under the panel's "Agente" group. */
-  group?: 'agent';
+  /** `agent` items sit together under the panel's "Agente" group, `health` under "Saúde". */
+  group?: 'agent' | 'health';
 };
 
 /** Title of the side panel's "Agente" group. */
 export const AGENT_GROUP_TITLE = 'Agente';
+
+/** Title of the side panel's "Saúde" group (Nutrição first). */
+export const HEALTH_GROUP_TITLE = 'Saúde';
 
 /** The skills screen, first item of the Agente group (ADR 0010). */
 export const SKILLS: Destination = { key: 'skills', title: 'Skills', group: 'agent' };
@@ -33,10 +36,19 @@ export function isFixed(d: Destination): boolean {
 
 /**
  * Home, then the Agente group (Skills, MCP and the plugin views that ask for
- * it, like Uso), then the other enabled plugin views, then the fixed screens.
+ * it, like Uso), then the Saúde group, then the other enabled plugin views,
+ * then the fixed screens.
  */
 export function destinationsFor(views: Plugin[]): Destination[] {
   const dest = (p: Plugin): Destination => ({ key: p.id, title: p.view!.title, ...(p.view!.group ? { group: p.view!.group } : {}) });
   const mapped = views.map(dest);
-  return [HOME, SKILLS, MCP, ...mapped.filter((d) => d.group === 'agent'), ...mapped.filter((d) => d.group !== 'agent'), ...FIXED];
+  return [
+    HOME,
+    SKILLS,
+    MCP,
+    ...mapped.filter((d) => d.group === 'agent'),
+    ...mapped.filter((d) => d.group === 'health'),
+    ...mapped.filter((d) => !d.group),
+    ...FIXED,
+  ];
 }

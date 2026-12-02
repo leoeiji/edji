@@ -69,8 +69,8 @@ export type Tool<P = Record<string, unknown>> = {
 /** A screen shown as an item of the app's side panel. */
 export type PluginView = {
   title: string;
-  /** `agent` puts the item inside the side panel's "Agente" group, after Skills. */
-  group?: 'agent';
+  /** `agent` puts the item inside the side panel's "Agente" group, after Skills; `health` in the "Saúde" group. */
+  group?: 'agent' | 'health';
   Component: ComponentType<{ ctx: PluginContext }>;
 };
 

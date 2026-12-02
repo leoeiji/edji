@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useState } from 'react';
+import { addDays, clock, dayKey } from '@/core/dates';
+import { onChanged } from '@/core/events';
+import type { PluginContext } from '@/core/plugin';
+import { dayView, weekView, type DayView, type WeekView } from './stats';
+import {
+  activatePlan,
+  daysEnding,
+  deleteEntry,
+  discardDraft,
+  draftPlan,
+  endPlan,
+  entriesBetween,
+  mealsOn,
+  planOn,
+  recentMeals,
+  type PlanInput,
+} from './store';
+import { repeatEntries } from './tools';
+import type { Entry, Plan } from './types';
+
+export type NutritionData = {
+  day: DayView;
+  week: WeekView;
+  /** The plan in use today, and a draft waiting for "Salvar plano". */
+  plan: Plan | null;
+  draft: Plan | null;
+};
+
+/**
+ * Everything the Nutrição screen shows: the chosen day, the seven days that
+ * end on [weekEnd], today's plan and the draft. Reloads when `nutrition` data
+ * changes (a tool or this screen wrote).
+ */
+export function useNutrition(ctx: PluginContext) {
+  const today = dayKey(Date.now());
+  const [day, setDay] = useState(today);
+  const [weekEnd, setWeekEnd] = useState(today);
+  const [data, setData] = useState<NutritionData | null>(null);
+
+  const reload = useCallback(async () => {
+    const days = daysEnding(weekEnd, 7);
+    const [entries, weekEntries, meals, dayPlan, plan, draft] = await Promise.all([
+      entriesBetween(ctx.db, day, day),
+      entriesBetween(ctx.db, days[0], days[6]),
+      mealsOn(ctx.db, day),
+      planOn(ctx.db, day),
+      planOn(ctx.db, dayKey(Date.now())),
+      draftPlan(ctx.db),
+    ]);
+    const plans = await Promise.all(days.map((d) => planOn(ctx.db, d)));
+    setData({
+      day: dayView(day, entries, meals, dayPlan?.goals ?? null),
+      week: weekView(
+        days.map((d, i) => ({ day: d, entries: weekEntries.filter((e) => e.day === d), goals: plans[i]?.goals ?? null })),
+        dayKey(Date.now()),
+      ),
+      plan,
+      draft,
+    });
+  }, [ctx, day, weekEnd]);
+
+  useEffect(() => {
+    reload();
+    return onChanged('nutrition', reload);
+  }, [reload]);
+
+  const changed = () => ctx.notifyChanged();
+
+  return {
+    data,
+    reload,
+    today,
+    day,
+    weekEnd,
+    /** Moves the day shown on Hoje; never past today. */
+    showDay: (d: string) => setDay(d > today ? today : d),
+    shiftDay: (by: number) => setDay((d) => (addDays(d, by) > today ? d : addDays(d, by))),
+    shiftWeek: (by: number) => setWeekEnd((d) => (addDays(d, by * 7) > today ? today : addDays(d, by * 7))),
+    deleteEntry: async (id: number) => {
+      await deleteEntry(ctx.db, id);
+      changed();
+    },
+    recentMeals: (meal: string) => recentMeals(ctx.db, meal, day),
+    repeat: async (items: Entry[], meal: string) => {
+      const meals = await mealsOn(ctx.db, day);
+      const time = day === today ? clock(Date.now()) : (meals.find((m) => m.name === meal)?.time ?? '12:00');
+      await repeatEntries(ctx, items, day, meal, time, Date.now());
+    },
+    /** "Salvar plano": the only way a draft starts to count, from today. */
+    saveDraft: async (draftId: number) => {
+      await activatePlan(ctx.db, { draftId }, today, Date.now());
+      changed();
+    },
+    discardDraft: async () => {
+      await discardDraft(ctx.db);
+      changed();
+    },
+    saveGoals: async (input: PlanInput) => {
+      await activatePlan(ctx.db, { manual: input }, today, Date.now());
+      changed();
+    },
+    deletePlan: async () => {
+      await endPlan(ctx.db, today);
+      changed();
+    },
+  };
+}
+
+export type Nutrition = ReturnType<typeof useNutrition>;

@@ -20,6 +20,27 @@ export function ShareBar({ label, value, share }: { label: string; value: string
   );
 }
 
+/**
+ * Progress against a goal that sits at a fixed point ([goalAt], 0.8 by
+ * default), marked by a tick: going past the goal fills beyond it without
+ * changing the layout. [share] from 0 to 1 of the whole track; no tick when
+ * there is no goal.
+ */
+export function GoalBar({ share, goalAt, label }: { share: number; goalAt: number | null; label: string }) {
+  const t = useTheme();
+  const round = 5;
+  return (
+    <View accessible accessibilityLabel={label} style={{ flex: 1, height: 18, justifyContent: 'center' }}>
+      <View style={{ height: 10, backgroundColor: t.bg, borderTopRightRadius: round, borderBottomRightRadius: round, overflow: 'hidden' }}>
+        {share > 0 && (
+          <View style={{ width: `${Math.max(2, share * 100)}%`, height: 10, backgroundColor: t.accent, borderTopRightRadius: round, borderBottomRightRadius: round }} />
+        )}
+      </View>
+      {goalAt !== null && <View style={{ position: 'absolute', left: `${goalAt * 100}%`, width: 3, marginLeft: -1, top: 0, bottom: 0, backgroundColor: t.accent }} />}
+    </View>
+  );
+}
+
 /** A bar from the middle: filled to the right when it rose, outlined to the left when it fell, none when it stayed. [size] from 0 to 1. */
 export function DivergingBar({ up, size }: { up: boolean; size: number }) {
   const t = useTheme();

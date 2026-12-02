@@ -1,0 +1,157 @@
+import { applyMigrations } from '@/core/db';
+import type { PluginContext, Tool } from '@/core/plugin';
+import { openTestDb } from '@/testing/nodeSqlite';
+import { activatePlan, draftPlan, entriesBetween, NUTRITION_MIGRATIONS, planOn } from '../store';
+import { nutritionTools } from '../tools';
+import { DEFAULT_MEALS } from '../types';
+
+jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
+
+// Terça, 01/12/2026, 12:40.
+const NOW = new Date(2026, 11, 1, 12, 40).getTime();
+const tools = Object.fromEntries(nutritionTools(() => NOW).map((t) => [t.name, t])) as Record<string, Tool<Record<string, unknown>>>;
+
+async function setup() {
+  const db = openTestDb();
+  await db.execAsync('CREATE TABLE plugin_schema (id TEXT PRIMARY KEY, version INTEGER NOT NULL)');
+  await applyMigrations(db, 'nutrition', NUTRITION_MIGRATIONS);
+  const ctx = { db, notifyChanged: jest.fn(), enabledTools: async () => [] } as unknown as PluginContext;
+  return { db, ctx };
+}
+
+const run = (ctx: PluginContext, name: string, params: Record<string, unknown>) => tools[name].run(params, ctx);
+
+const DRAFT = {
+  label: 'PDF de 10 de nov',
+  kcal: 1860,
+  protein: 130,
+  carbs: 200,
+  fat: 60,
+  fiber: 25,
+  meals: [
+    { name: 'Café da manhã', time: '07:00', description: 'Omelete, pão integral e fruta', kcal: 380 },
+    { name: 'Almoço', time: '12:30', description: 'Arroz, feijão, frango e salada', kcal: 520 },
+    { name: 'Jantar', time: '19:30', description: 'Peixe, batata-doce e legumes', kcal: 420 },
+  ],
+  notes: ['Salada à vontade no almoço e no jantar.'],
+};
+
+describe('nutrition tools', () => {
+  it('keeps every turn that calls them out of the memory, and none is a routine action', () => {
+    for (const t of Object.values(tools)) {
+      expect([t.name, t.keepOutOfMemory, t.routineAction]).toEqual([t.name, true, undefined]);
+    }
+  });
+
+  it('logs "almocei arroz e feijão" with numbers the app computed from TACO', async () => {
+    const { db, ctx } = await setup();
+    const r = await run(ctx, 'nutrition.log', {
+      meal: 'almoço',
+      items: [
+        { name: 'Arroz branco', ref: 'taco:3', grams: 100, portion: '4 colheres', assumed: true },
+        { name: 'Feijão', ref: 'taco:561', grams: 90, portion: '1 concha', assumed: true },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.reply).toContain('Anotado em Almoço: 196 kcal');
+    expect(r.reply).toContain('Porção suposta: Arroz branco 4 colheres, Feijão 1 concha. Pergunte as quantidades');
+    const saved = await entriesBetween(db, '2026-12-01', '2026-12-01');
+    expect(saved.map((e) => [e.name, e.meal, e.time, e.grams, e.assumed, e.nutrients.kcal])).toEqual([
+      ['Arroz branco', 'Almoço', '12:40', 100, true, 128],
+      ['Feijão', 'Almoço', '12:40', 90, true, 68],
+    ]);
+    expect(ctx.notifyChanged).toHaveBeenCalled();
+  });
+
+  it('stores an estimate, marked, only for what the table lacks', async () => {
+    const { db, ctx } = await setup();
+    const r = await run(ctx, 'nutrition.log', {
+      day: '2026-11-29',
+      meal: 'jantar',
+      items: [{ name: 'Pizza de muçarela', portion: '4 fatias', grams: 400, estimate: { kcal: 1080, protein: 44, carbs: 128, fat: 40, fiber: 6 } }],
+    });
+    expect(r.reply).toContain('Anotado em Jantar de domingo, 29 de nov');
+    const [pizza] = await entriesBetween(db, '2026-11-29', '2026-11-29');
+    expect([pizza.source, pizza.ref, pizza.time, pizza.nutrients.kcal]).toEqual(['estimate', null, '20:00', 1080]);
+  });
+
+  it('logs nothing when one item is wrong, and refuses the future', async () => {
+    const { db, ctx } = await setup();
+    const r = await run(ctx, 'nutrition.log', { items: [{ name: 'Arroz', ref: 'taco:3', grams: 100 }, { name: 'Feijão', ref: 'taco:561' }] });
+    expect(r).toEqual({ ok: false, reply: expect.stringContaining('Nada foi anotado. Falta a quantidade em gramas de Feijão') });
+    expect(await entriesBetween(db, '2026-12-01', '2026-12-01')).toEqual([]);
+    expect((await run(ctx, 'nutrition.log', { day: '2026-12-02', items: [{ name: 'Arroz', ref: 'taco:3', grams: 100 }] })).ok).toBe(false);
+  });
+
+  it('corrects a quantity from the frozen basis ("foram 3 ovos")', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.log', { meal: 'café', items: [{ name: 'Ovo cozido', ref: 'taco:488', grams: 100, portion: '2 ovos' }] });
+    const [ovo] = await entriesBetween(db, '2026-12-01', '2026-12-01');
+    const r = await run(ctx, 'nutrition.update_item', { id: ovo.id, grams: 150, portion: '3 ovos' });
+    expect(r.ok).toBe(true);
+    const [fixed] = await entriesBetween(db, '2026-12-01', '2026-12-01');
+    expect([fixed.grams, fixed.portion, fixed.nutrients.kcal, fixed.meal]).toEqual([150, '3 ovos', 219, 'Café da manhã']);
+  });
+
+  it('repeats yesterday\'s breakfast with the same numbers', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.log', { day: '2026-11-30', meal: 'café', items: [{ name: 'Pão francês', ref: 'taco:53', grams: 50 }] });
+    const r = await run(ctx, 'nutrition.repeat', { fromDay: '2026-11-30', meal: 'café' });
+    expect(r.reply).toContain('Repetido em Café da manhã: 150 kcal');
+    const today = await entriesBetween(db, '2026-12-01', '2026-12-01');
+    expect(today.map((e) => [e.name, e.meal, e.nutrients.kcal])).toEqual([['Pão francês', 'Café da manhã', 150]]);
+  });
+
+  it('only drafts a plan: nothing counts until the screen saves it', async () => {
+    const { db, ctx } = await setup();
+    const r = await run(ctx, 'nutrition.draft_plan', DRAFT);
+    expect(r.reply).toContain('Salvar plano');
+    expect(await planOn(db, '2026-12-01')).toBeNull();
+    const draft = (await draftPlan(db))!;
+    expect(draft.goals).toEqual({ kcal: 1860, protein: 130, carbs: 200, fat: 60, fiber: 25 });
+    expect(Object.keys(tools).some((name) => /save|activate/.test(name))).toBe(false);
+  });
+
+  it('refuses two meals with the same name in a draft', async () => {
+    const { ctx } = await setup();
+    const r = await run(ctx, 'nutrition.draft_plan', { label: 'x', meals: [{ name: 'Lanche' }, { name: 'lanche' }] });
+    expect(r.ok).toBe(false);
+  });
+
+  it('keeps each day with the goals it had when the plan changes', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.draft_plan', DRAFT);
+    await activatePlan(db, { draftId: (await draftPlan(db))!.id }, '2026-11-10', NOW);
+    await activatePlan(db, { manual: { label: 'Metas à mão', goals: { kcal: 1700, protein: 140, carbs: null, fat: null, fiber: null }, meals: DEFAULT_MEALS, notes: [] } }, '2026-12-01', NOW);
+    expect((await planOn(db, '2026-11-30'))!.goals.kcal).toBe(1860);
+    expect((await planOn(db, '2026-12-01'))!.goals.kcal).toBe(1700);
+    expect((await planOn(db, '2026-11-09'))).toBeNull();
+  });
+
+  it('answers "quanto falta" with the plan\'s goals and N meals in order', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.draft_plan', DRAFT);
+    await activatePlan(db, { draftId: (await draftPlan(db))!.id }, '2026-11-10', NOW);
+    await run(ctx, 'nutrition.log', { meal: 'almoço', items: [{ name: 'Frango grelhado', ref: 'taco:410', grams: 120 }] });
+    const r = await run(ctx, 'nutrition.day', {});
+    expect(r.reply).toContain('faltam 91,6 g de proteína');
+    expect(r.reply.indexOf('Café da manhã: nada anotado')).toBeLessThan(r.reply.indexOf('Almoço ('));
+    expect(r.reply).toContain('Fora do plano: nada anotado');
+  });
+
+  it('finds foods for several items at once', async () => {
+    const { ctx } = await setup();
+    const r = await run(ctx, 'nutrition.find_foods', { queries: ['arroz branco', 'whey'] });
+    expect(r.reply).toContain('taco:3 · Arroz, tipo 1, cozido · por 100 g: 128 kcal');
+    expect(r.reply).toContain('whey:\n- nada na tabela: anote com estimate');
+  });
+
+  it('saves a label only when its numbers hold together', async () => {
+    const { ctx } = await setup();
+    expect((await run(ctx, 'nutrition.add_food', { name: 'Granola X', basis: '100g', kcal: 900, protein: 10, carbs: 60, fat: 10 })).ok).toBe(false);
+    const ok = await run(ctx, 'nutrition.add_food', { name: 'Granola X', basis: '100g', kcal: 410, protein: 10, carbs: 64, fat: 12, fiber: 7 });
+    expect(ok.reply).toContain('user:1 · Granola X');
+    const found = await run(ctx, 'nutrition.find_foods', { queries: ['granola'] });
+    expect(found.reply).toContain('- user:1 · Granola X');
+  });
+});
