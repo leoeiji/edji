@@ -57,15 +57,34 @@ describe('runAgent', () => {
     expect(result).toEqual({ status: 'done', reply: 'O biológico usa leveduras vivas.' });
   });
 
-  it('ends every call with the "agora" line, recomputed per turn, after what the hooks added', async () => {
+  it('tells a conversation the time on its newest message, keeping the system prompt cacheable', async () => {
     const model = textModel(['Oi.', 'Oi de novo.']);
     const before = new Date(2026, 11, 1, 23, 59).getTime();
     const after = new Date(2026, 11, 2, 0, 1).getTime();
+    const history: ChatMessage[] = [
+      { role: 'user', content: 'oi' },
+      { role: 'assistant', content: 'Oi.' },
+      { role: 'user', content: 'que dia é hoje?' },
+    ];
     await runAgent({ messages: ask('oi'), settings, createModel: () => model, now: () => before });
-    await runAgent({ messages: ask('oi'), settings, createModel: () => model, now: () => after });
-    const system = (i: number) => model.doStreamCalls[i].prompt[0].content as string;
-    expect(system(0)).toContain('terça-feira, 01/12/2026, 23:59');
-    expect(system(1)).toContain('quarta-feira, 02/12/2026, 00:01');
+    await runAgent({ messages: history, settings, createModel: () => model, now: () => after, origin: { source: 'voice', voiceSessionId: 's1' } });
+    const prompt = (i: number) => model.doStreamCalls[i].prompt;
+    const text = (m: (typeof model.doStreamCalls)[number]['prompt'][number]) => (m.content as { text: string }[]).map((p) => p.text).join('\n');
+    // Byte-identical system prompts across turns: the provider's prefix cache survives the clock.
+    expect(prompt(0)[0]).toEqual({ role: 'system', content: INSTRUCTIONS });
+    expect(prompt(1)[0]).toEqual(prompt(0)[0]);
+    expect(text(prompt(0)[1])).toBe(`${nowLine(before)}\n\noi`);
+    // Earlier messages go out as they were; only the newest carries the line.
+    expect(text(prompt(1)[1])).toBe('oi');
+    expect(text(prompt(1)[3])).toContain('quarta-feira, 02/12/2026, 00:01');
+    expect(history[2].content).toBe('que dia é hoje?');
+  });
+
+  it('ends the instructions of a routine with the "agora" line: there is no history to cache', async () => {
+    const model = textModel(['Feito.']);
+    const at = new Date(2026, 11, 1, 23, 59).getTime();
+    await runAgent({ messages: ask('anota'), settings, createModel: () => model, now: () => at, instructions: 'Base.', origin: { source: 'routine', routineRunId: 1 } });
+    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: `Base.\n\n${nowLine(at)}` });
   });
 
   it('sends the instructions and the earlier turns of the session', async () => {
@@ -79,12 +98,12 @@ describe('runAgent', () => {
     await runAgent({ messages, settings, createModel: () => model, now: () => at });
 
     const prompt = model.doStreamCalls[0].prompt;
-    expect(prompt[0]).toEqual({ role: 'system', content: `${INSTRUCTIONS}\n\n${nowLine(at)}` });
+    expect(prompt[0]).toEqual({ role: 'system', content: INSTRUCTIONS });
     const turns = prompt.slice(1).map((m) => ({
       role: m.role,
       content: (m.content as { type: string; text: string }[]).map((p) => p.text).join(''),
     }));
-    expect(turns).toEqual(messages);
+    expect(turns).toEqual([...messages.slice(0, 2), { role: 'user', content: `${nowLine(at)}\n\ne pra pão de forma qual eu uso?` }]);
   });
 
   it('calls a plugin tool and then answers with what it returned', async () => {

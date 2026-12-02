@@ -29,7 +29,7 @@ O agente também não sabia que dia nem que horas eram. Só a memória dizia o d
 
 ### Agora e tempo
 
-- **Linha "Agora" no núcleo.** Toda chamada de modelo (chat, voz, rotina e modelo leve) termina com dia da semana, data, hora e fuso, recalculados a cada turno. A linha vem por último, depois do que os hooks acrescentam, para a parte fixa do prompt continuar cacheável. As datas locais ficam em `core/dates.ts`, sem `Intl` e sem `Date.parse`; o `parseOccurredAt` das finanças foi movido para lá. O perfil da memória deixou de trazer "Hoje é".
+- **Linha "Agora" no núcleo.** Toda chamada de modelo (chat, voz, rotina e modelo leve) recebe dia da semana, data, hora e fuso, recalculados a cada turno. No chat e na voz, a linha vai no começo da mensagem mais nova da pessoa, só no que é mandado ao modelo (não é guardada): as instruções e as mensagens anteriores ficam idênticas de um turno para o outro, e o cache do provedor continua valendo para a conversa inteira. Nas rotinas e no modelo leve, que não têm histórico, ela fecha as instruções. As datas locais ficam em `core/dates.ts`, sem `Intl` e sem `Date.parse`; o `parseOccurredAt` das finanças foi movido para lá. O perfil da memória deixou de trazer "Hoje é".
 - **Plugin `time`:** só tools, sem tela, tabelas nem rede.
   - `time.resolve`: dia da semana próximo ou passado, da semana atual ou da que vem; dia do mês; deslocamento em dias, semanas ou meses, com o fim de mês ajustado.
   - `time.between`: dias, semanas, dias úteis ou horas entre duas datas ou dois horários.

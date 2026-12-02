@@ -181,12 +181,23 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     }),
     signal,
   );
-  // Last, after the hooks: the clock changes every turn, so the stable part of the prompt stays cacheable.
+  // The clock changes every turn. A conversation keeps its system prompt byte-identical, so the
+  // provider can cache it and the history after it: the "agora" line rides on the newest message.
+  // Routines have no history to keep: there it ends the instructions.
+  const at = (input.now ?? Date.now)();
+  const inHistory = origin.source === 'chat' || origin.source === 'voice';
   const called: string[] = [];
   const result: AgentResult =
     instructions === null
       ? { status: 'cancelled', reply: '' }
-      : await streamTurn({ ...input, hooks, origin }, settings.apiKey, settings.model, withNow(instructions, (input.now ?? Date.now)()), called);
+      : await streamTurn(
+          { ...input, hooks, origin },
+          settings.apiKey,
+          settings.model,
+          inHistory ? instructions : withNow(instructions, at),
+          called,
+          inHistory ? nowLine(at) : null,
+        );
   const keepOut = (tools ?? []).some((t) => t.keepOutOfMemory && called.includes(t.name));
   hooks.emit({
     name: 'turn.end',
@@ -203,9 +214,23 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   return result;
 }
 
-/** [instructions] followed by the "agora" line (date, time and offset), for every model call. */
+/** [instructions] followed by the "agora" line (date, time and offset): routines and the light model, which have no history. */
 export function withNow(instructions: string, at: number): string {
   return `${instructions}\n\n${nowLine(at)}`;
+}
+
+/**
+ * [messages] with [line] first in the newest user message, for the model
+ * only (never stored): the clock reaches every turn without changing the
+ * system prompt or the earlier messages, which the provider caches.
+ */
+export function stampLastUser(messages: ModelMessage[], line: string): ModelMessage[] {
+  const i = messages.map((m) => m.role).lastIndexOf('user');
+  if (i < 0) return messages;
+  const m = messages[i] as Extract<ModelMessage, { role: 'user' }>;
+  const content: Extract<ModelMessage, { role: 'user' }>['content'] =
+    typeof m.content === 'string' ? `${line}\n\n${m.content}` : [{ type: 'text', text: line }, ...m.content];
+  return [...messages.slice(0, i), { ...m, content }, ...messages.slice(i + 1)];
 }
 
 /** The model call itself, once the key, the model and the final instructions are known. */
@@ -215,6 +240,7 @@ async function streamTurn(
   model: string,
   system: string,
   called: string[] = [],
+  now: string | null = null,
 ): Promise<AgentResult> {
   let text = '';
   let streamError: unknown = null;
@@ -233,7 +259,7 @@ async function streamTurn(
     const result = streamText({
       model: createModel(apiKey, model),
       instructions: system,
-      messages: toModelMessages(messages, { withTools: Boolean(tools?.length) }),
+      messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
       ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin), stopWhen: isStepCount(MAX_STEPS) } : {}),
       abortSignal: signal,
       maxRetries: 1,
