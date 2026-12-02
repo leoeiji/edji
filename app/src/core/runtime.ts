@@ -2,6 +2,7 @@ import { EdjiAssistant, assistantLog, type AgentRoutineRun, type PendingCommand,
 import { PLUGINS } from '@/plugins';
 import { INSTRUCTIONS, MESSAGES, ROUTINE_INSTRUCTIONS, runAgent, type AgentResult, type AgentTool, type ChatMessage, type ToolEvent } from '@/agent/agent';
 import { NO_HOOKS, type HookDispatcher } from '@/agent/hooks';
+import { uiTools } from './a2ui/tools';
 import { applyMigrations, getDb, loadPluginStates, migratePlugins } from './db';
 import { fallbackTitle } from '@/agent/light';
 import { CHAT_MIGRATIONS, CHAT_SCHEMA_ID, createConversation, findVoiceConversation, savesVoiceConversations } from './chatStore';
@@ -68,6 +69,7 @@ export async function loadHooks(): Promise<HookDispatcher> {
 export async function agentTools(
   include: (tool: Tool<any>, pluginId: string) => boolean = () => true,
   hooks: HookDispatcher = NO_HOOKS,
+  { screens = false }: { screens?: boolean } = {},
 ): Promise<AgentTool[]> {
   const states = await loadPluginStates(await getDb());
   const plugins = enabledPlugins(PLUGINS, states);
@@ -86,7 +88,11 @@ export async function agentTools(
         }),
       );
   };
-  const bound = await Promise.all([...plugins.map((p) => bind(p.id, p.tools ?? [])), bind('skills', skillTools(PLUGINS))]);
+  const bound = await Promise.all([
+    ...plugins.map((p) => bind(p.id, p.tools ?? [])),
+    bind('skills', skillTools(PLUGINS)),
+    ...(screens ? [bind('ui', uiTools())] : []),
+  ]);
   return bound.flat();
 }
 
@@ -95,9 +101,14 @@ export async function agentTools(
  * MCP servers' (ADR 0013). Routines never come here: they get [agentTools]
  * with their filter and no MCP. [approvals]: whether a paused call can wait
  * in a saved conversation; without one, `ask` tools refuse to run.
+ * [screens]: the text chat also gets `ui.show` (ADR 0016); the voice session
+ * can't draw a screen.
  */
-export async function conversationTools(hooks: HookDispatcher, { approvals }: { approvals: boolean }): Promise<AgentTool[]> {
-  const [own, mcp] = await Promise.all([agentTools(undefined, hooks), mcpTools(await getDb(), { hooks, approvals })]);
+export async function conversationTools(
+  hooks: HookDispatcher,
+  { approvals, screens = false }: { approvals: boolean; screens?: boolean },
+): Promise<AgentTool[]> {
+  const [own, mcp] = await Promise.all([agentTools(undefined, hooks, { screens }), mcpTools(await getDb(), { hooks, approvals })]);
   return [...own, ...mcp];
 }
 

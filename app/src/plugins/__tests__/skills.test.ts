@@ -1,11 +1,12 @@
 import { modelToolName } from '@/agent/agent';
 import { validatePlugins } from '@/core/registry';
+import { UI_TOOL_LABELS } from '@/core/a2ui/tools';
 import { SKILL_TOOL_LABELS } from '@/core/skills/types';
 import { PLUGINS } from '../index';
 import { routineTools } from '../routines/tools';
 
 const skills = PLUGINS.flatMap((p) => (p.skills ?? []).map((s) => ({ ...s, id: `${p.id}.${s.id}` })));
-const modelNames = new Set([...PLUGINS.flatMap((p) => p.tools ?? []), ...Object.keys(SKILL_TOOL_LABELS).map((name) => ({ name }))].map((t) => modelToolName(t.name)));
+const modelNames = new Set([...PLUGINS.flatMap((p) => p.tools ?? []), ...[...Object.keys(SKILL_TOOL_LABELS), ...Object.keys(UI_TOOL_LABELS)].map((name) => ({ name }))].map((t) => modelToolName(t.name)));
 
 describe('plugin skills', () => {
   it('pass the plugin checks, limits included', () => {

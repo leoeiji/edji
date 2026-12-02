@@ -1,4 +1,5 @@
 import { HOOK_NAMES } from '@/agent/hooks';
+import { uiToolLabel } from './a2ui/tools';
 import { mcpToolLabel } from './mcp/names';
 import type { Plugin, Tool } from './plugin';
 import { MAX_SKILL_INSTRUCTIONS, MAX_SKILL_NAME, MAX_SKILL_WHEN, RESERVED_PLUGIN_IDS, skillToolLabel } from './skills/types';
@@ -87,7 +88,7 @@ export function validatePlugins(plugins: Plugin[]): void {
  * tool that no longer exists (plugin removed) shows its technical name.
  */
 export function toolLabel(plugins: Plugin[], name: string): string {
-  const skill = skillToolLabel(name) ?? mcpToolLabel(name);
+  const skill = skillToolLabel(name) ?? uiToolLabel(name) ?? mcpToolLabel(name);
   if (skill) return skill;
   for (const p of plugins) {
     const t = p.tools?.find((x) => x.name === name);

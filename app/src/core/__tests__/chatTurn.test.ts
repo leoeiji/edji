@@ -222,3 +222,50 @@ describe('runPersistedTurn ids', () => {
     expect(order[0]).toBe(`stored:${userMessage.id}`);
   });
 });
+
+describe('screens (ADR 0016)', () => {
+  const surface = {
+    surfaceId: 'rotulo',
+    catalogId: 'urn:edji:a2ui:catalog:1',
+    components: [
+      { id: 'root', component: 'Column' as const, children: ['kcal', 'save'] },
+      { id: 'kcal', component: 'KeyValue' as const, label: 'Energia', value: '118 kcal' },
+      { id: 'save', component: 'Button' as const, child: 'l', variant: 'primary' as const, action: { event: { name: 'guardar', context: { draft: 7 } } } },
+      { id: 'l', component: 'Text' as const, text: 'Guardar' },
+    ],
+  };
+  const preview = {
+    name: 'nutrition.preview_food',
+    description: 'Mostra o rótulo.',
+    parameters: { type: 'object' as const, properties: {} },
+    execute: async () => ({ ok: true, reply: 'Cartão mostrado.', surface }),
+  };
+
+  it('stores the screen with its call, keeps it from the model, and turns a tap into the next turn', async () => {
+    const c = await createConversation(db, { title: 'Whey', origin: 'app' });
+    const first = scripted([
+      step([{ type: 'tool-call', toolCallId: 'c1', toolName: 'nutrition__preview_food', input: '{}' }], 'tool-calls'),
+      step(text('a', ['Confere?'])),
+    ]);
+    await runPersistedTurn({ db, conversationId: c.id, userText: 'cadastra o whey', settings, createModel: () => first, tools: [preview] });
+    const [, reply] = await loadMessages(db, c.id);
+    expect(reply.parts[0]).toMatchObject({ type: 'tool', name: 'nutrition.preview_food', surface });
+    expect(JSON.stringify(first.doStreamCalls[1].prompt)).not.toContain('KeyValue');
+
+    const second = scripted([step(text('b', ['Guardado.']))]);
+    await runPersistedTurn({
+      db,
+      conversationId: c.id,
+      userText: '',
+      action: { type: 'action', surfaceId: 'rotulo', name: 'guardar', label: 'Guardar', context: { draft: 7 } },
+      settings,
+      createModel: () => second,
+      tools: [preview],
+    });
+    const stored = await loadMessages(db, c.id);
+    expect(stored[2].parts).toEqual([{ type: 'action', surfaceId: 'rotulo', name: 'guardar', label: 'Guardar', context: { draft: 7 } }]);
+    const sent = JSON.stringify(second.doStreamCalls[0].prompt);
+    expect(sent).toContain('[A pessoa tocou no botão \\"Guardar\\" da tela rotulo (evento guardar, contexto {\\"draft\\":7}).]');
+    expect(sent).not.toContain('KeyValue');
+  });
+});

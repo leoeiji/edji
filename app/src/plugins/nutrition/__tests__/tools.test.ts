@@ -1,9 +1,10 @@
 import { applyMigrations } from '@/core/db';
 import type { PluginContext, Tool } from '@/core/plugin';
 import { openTestDb } from '@/testing/nodeSqlite';
-import { activatePlan, draftPlan, entriesBetween, NUTRITION_MIGRATIONS, planOn } from '../store';
+import { activatePlan, draftPlan, entriesBetween, listOwnFoods, NUTRITION_MIGRATIONS, planOn } from '../store';
 import { nutritionTools } from '../tools';
 import { DEFAULT_MEALS } from '../types';
+import { surfaceText } from '@/core/a2ui/text';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
 
@@ -153,12 +154,48 @@ describe('nutrition tools', () => {
     expect(r.reply).toContain('whey:\n- nada na tabela: anote com estimate');
   });
 
-  it('saves a label only when its numbers hold together', async () => {
-    const { ctx } = await setup();
-    expect((await run(ctx, 'nutrition.add_food', { name: 'Granola X', basis: '100g', kcal: 900, protein: 10, carbs: 60, fat: 10 })).ok).toBe(false);
-    const ok = await run(ctx, 'nutrition.add_food', { name: 'Granola X', basis: '100g', kcal: 410, protein: 10, carbs: 64, fat: 12, fiber: 7 });
-    expect(ok.reply).toContain('user:1 · Granola X');
-    const found = await run(ctx, 'nutrition.find_foods', { queries: ['granola'] });
-    expect(found.reply).toContain('- user:1 · Granola X');
+  it('shows a label as a card and saves it only from the draft, with the serving', async () => {
+    const { db, ctx } = await setup();
+    const label = { name: 'Beef Whey Cacau', per: 'serving', servingName: 'scoop', servingGrams: 30, kcal: 118, protein: 24, carbs: 2.4, fat: 1.2, fiber: 0 };
+    expect((await run(ctx, 'nutrition.preview_food', { ...label, kcal: 400 })).reply).toMatch(/não batem/);
+    const shown = await run(ctx, 'nutrition.preview_food', label);
+    expect(shown.reply).toContain('Cartão mostrado (rascunho 1): Beef Whey Cacau, por scoop: 118 kcal');
+    expect(shown.reply).toContain('Nada foi salvo');
+    expect(await run(ctx, 'nutrition.find_foods', { queries: ['beef whey'] })).toMatchObject({ reply: expect.not.stringContaining('user:') });
+    expect(surfaceText(shown.surface!)).toBe(
+      'Beef Whey Cacau\nPorção: 1 scoop · 30 g\nEnergia: 118 kcal\nProteína: 24 g\nCarboidrato: 2,4 g\nGordura: 1,2 g\nFibra: 0 g\n' +
+        'Por scoop. Por 100 g: 393 kcal · P 80 · C 8 · G 4 · Fibra 0.\n[botão Guardar]\n[botão Corrigir]',
+    );
+
+    const saved = await run(ctx, 'nutrition.add_food', { draft: 1 });
+    expect(saved.reply).toContain('Guardado: user:1 · Beef Whey Cacau · por 100 g: 393 kcal, P 80');
+    expect(saved.reply).toContain('1 scoop = 30 g');
+    expect((await run(ctx, 'nutrition.add_food', { draft: 1 })).ok).toBe(false);
+
+    await run(ctx, 'nutrition.log', { meal: 'lanche', items: [{ name: 'Whey', ref: 'user:1', units: 2, portion: '2 scoops' }] });
+    const [whey] = await entriesBetween(db, '2026-12-01', '2026-12-01');
+    expect([whey.grams, whey.nutrients.kcal, whey.nutrients.protein]).toEqual([60, 236, 48]);
+  });
+
+  it('keeps the unit a label names when it has no grams', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.preview_food', { name: 'Iogurte X', per: 'serving', servingName: 'pote', kcal: 95, protein: 6 });
+    await run(ctx, 'nutrition.add_food', { draft: 1 });
+    const [yogurt] = await listOwnFoods(db);
+    expect([yogurt.basis, yogurt.unitName, yogurt.serving]).toEqual(['unit', 'pote', null]);
+    await run(ctx, 'nutrition.edit_food', { id: 1, name: 'Iogurte natural' });
+    expect((await listOwnFoods(db))[0].unitName).toBe('pote');
+  });
+
+  it('renames a food, changes its serving and deletes it, keeping what was logged', async () => {
+    const { db, ctx } = await setup();
+    await run(ctx, 'nutrition.preview_food', { name: 'Granola X', per: '100g', kcal: 410, protein: 10, carbs: 64, fat: 12, fiber: 7 });
+    await run(ctx, 'nutrition.add_food', { draft: 1 });
+    await run(ctx, 'nutrition.log', { items: [{ name: 'Granola', ref: 'user:1', grams: 40 }] });
+    const edited = await run(ctx, 'nutrition.edit_food', { id: 'user:1', name: 'Granola da casa', servingName: 'colher', servingGrams: 15 });
+    expect(edited.reply).toBe('Alterado: user:1 · Granola da casa · por 100 g: 410 kcal, P 10, C 64, G 12, Fibra 7 · 1 colher = 15 g.');
+    expect((await run(ctx, 'nutrition.delete_food', { id: 1 })).ok).toBe(true);
+    expect((await run(ctx, 'nutrition.find_foods', { queries: ['granola'] })).reply).not.toContain('user:1');
+    expect((await entriesBetween(db, '2026-12-01', '2026-12-01'))[0].nutrients.kcal).toBe(164);
   });
 });

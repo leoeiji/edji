@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { addDays, dayKey } from '@/core/dates';
 import { EMPTY } from './nutrients';
-import { DEFAULT_MEALS, NUTRIENTS, type Entry, type Food, type Goals, type Nutrients, type Plan, type PlanMeal } from './types';
+import { DEFAULT_MEALS, NUTRIENTS, type Entry, type Food, type FoodOrigin, type Goals, type Nutrients, type Plan, type PlanMeal, type Serving } from './types';
 
 type Db = Pick<SQLiteDatabase, 'runAsync' | 'getAllAsync' | 'getFirstAsync'>;
 
@@ -58,6 +58,20 @@ export const NUTRITION_MIGRATIONS = [
     version: 2,
     sql: `CREATE TABLE nutrition_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
   },
+  {
+    // Meus alimentos (ADR 0016): the serving and origin of a food, and the label read but not yet confirmed.
+    version: 3,
+    sql: `
+      ALTER TABLE nutrition_foods ADD COLUMN serving_name TEXT;
+      ALTER TABLE nutrition_foods ADD COLUMN serving_grams REAL;
+      ALTER TABLE nutrition_foods ADD COLUMN origin TEXT;
+      CREATE TABLE nutrition_food_drafts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        payload TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `,
+  },
 ];
 
 const cols = NUTRIENTS.join(', ');
@@ -70,7 +84,15 @@ const values = (n: Nutrients) => NUTRIENTS.map((k) => n[k]);
 
 // ---- own foods
 
-type FoodRow = { id: number; name: string; basis: '100g' | 'unit'; unit_grams: number | null } & Record<string, unknown>;
+type FoodRow = {
+  id: number;
+  name: string;
+  basis: '100g' | 'unit';
+  unit_grams: number | null;
+  serving_name: string | null;
+  serving_grams: number | null;
+  origin: FoodOrigin | null;
+} & Record<string, unknown>;
 
 const foodOf = (r: FoodRow): Food => ({
   ref: `user:${r.id}`,
@@ -80,7 +102,21 @@ const foodOf = (r: FoodRow): Food => ({
   unitGrams: r.unit_grams,
   nutrients: nutrientsOfRow(r),
   trace: [],
+  serving: r.serving_name && r.serving_grams ? { name: r.serving_name, grams: r.serving_grams } : null,
+  unitName: r.basis === 'unit' ? r.serving_name : null,
+  origin: r.origin,
 });
+
+/** What makes one of the person's foods, before it gets an id. */
+export type OwnFoodInput = {
+  name: string;
+  basis: '100g' | 'unit';
+  unitGrams: number | null;
+  nutrients: Nutrients;
+  serving?: Serving | null;
+  unitName?: string | null;
+  origin?: FoodOrigin | null;
+};
 
 export async function listOwnFoods(db: Db): Promise<Food[]> {
   return (await db.getAllAsync<FoodRow>(`SELECT * FROM nutrition_foods ORDER BY name`)).map(foodOf);
@@ -92,19 +128,67 @@ export async function ownFood(db: Db, id: number): Promise<Food | null> {
 }
 
 /** Adds or replaces (same name, ignoring case) one of the person's foods. */
-export async function saveOwnFood(db: Db, f: { name: string; basis: '100g' | 'unit'; unitGrams: number | null; nutrients: Nutrients }, now: number): Promise<Food> {
+export async function saveOwnFood(db: Db, f: OwnFoodInput, now: number): Promise<Food> {
   await db.runAsync(
-    `INSERT INTO nutrition_foods (name, basis, unit_grams, ${cols}, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO nutrition_foods (name, basis, unit_grams, ${cols}, serving_name, serving_grams, origin, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(name) DO UPDATE SET basis = excluded.basis, unit_grams = excluded.unit_grams,
-       kcal = excluded.kcal, protein = excluded.protein, carbs = excluded.carbs, fat = excluded.fat, fiber = excluded.fiber`,
+       kcal = excluded.kcal, protein = excluded.protein, carbs = excluded.carbs, fat = excluded.fat, fiber = excluded.fiber,
+       serving_name = excluded.serving_name, serving_grams = excluded.serving_grams, origin = excluded.origin`,
     f.name,
     f.basis,
     f.unitGrams,
     ...values(f.nutrients),
+    f.serving?.name ?? f.unitName ?? null,
+    f.serving?.grams ?? null,
+    f.origin ?? null,
     now,
   );
   const r = await db.getFirstAsync<FoodRow>(`SELECT * FROM nutrition_foods WHERE name = ? COLLATE NOCASE`, f.name);
   return foodOf(r!);
+}
+
+/**
+ * Renames a food or changes its serving; the numbers never change here (a
+ * new label does that). Returns why not when the name belongs to another food.
+ */
+export async function editOwnFood(db: Db, id: number, change: { name?: string; serving?: Serving | null }): Promise<Food | string> {
+  const food = await ownFood(db, id);
+  if (!food) return 'Esse alimento não existe mais.';
+  if (change.name && change.name.toLowerCase() !== food.name.toLowerCase()) {
+    const taken = await db.getFirstAsync(`SELECT id FROM nutrition_foods WHERE name = ? COLLATE NOCASE AND id != ?`, change.name, id);
+    if (taken) return `Já existe um alimento chamado ${change.name}.`;
+  }
+  const serving = change.serving === undefined ? food.serving ?? null : change.serving;
+  await db.runAsync(
+    `UPDATE nutrition_foods SET name = ?, serving_name = ?, serving_grams = ? WHERE id = ?`,
+    change.name ?? food.name,
+    serving?.name ?? (change.serving === undefined ? food.unitName ?? null : null),
+    serving?.grams ?? null,
+    id,
+  );
+  return (await ownFood(db, id))!;
+}
+
+/** Deletes one of the person's foods. What was already logged with it keeps its frozen numbers. */
+export async function deleteOwnFood(db: Db, id: number): Promise<boolean> {
+  return (await db.runAsync(`DELETE FROM nutrition_foods WHERE id = ?`, id)).changes > 0;
+}
+
+/** Keeps a label the person still has to confirm; only the newest few stay. */
+export async function saveFoodDraft(db: Db, f: OwnFoodInput, now: number): Promise<number> {
+  const r = await db.runAsync(`INSERT INTO nutrition_food_drafts (payload, created_at) VALUES (?, ?)`, JSON.stringify(f), now);
+  await db.runAsync(`DELETE FROM nutrition_food_drafts WHERE id <= ?`, r.lastInsertRowId - 5);
+  return r.lastInsertRowId;
+}
+
+export async function foodDraft(db: Db, id: number): Promise<OwnFoodInput | null> {
+  const r = await db.getFirstAsync<{ payload: string }>(`SELECT payload FROM nutrition_food_drafts WHERE id = ?`, id);
+  return r ? parseJson<OwnFoodInput | null>(r.payload, null) : null;
+}
+
+export async function deleteFoodDraft(db: Db, id: number): Promise<void> {
+  await db.runAsync(`DELETE FROM nutrition_food_drafts WHERE id = ?`, id);
 }
 
 // ---- plans

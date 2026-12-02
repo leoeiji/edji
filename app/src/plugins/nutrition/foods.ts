@@ -155,7 +155,8 @@ export function describeFood(f: Food): string {
   const n = f.nutrients;
   const v = (x: number | null) => (x === null ? '?' : String(x).replace('.', ','));
   const per = f.basis === '100g' ? 'por 100 g' : `por unidade${f.unitGrams ? ` (${f.unitGrams} g)` : ''}`;
-  return `${f.ref} · ${f.name} · ${per}: ${v(n.kcal)} kcal, P ${v(n.protein)}, C ${v(n.carbs)}, G ${v(n.fat)}, Fibra ${v(n.fiber)}`;
+  const serving = f.serving ? ` · 1 ${f.serving.name} = ${v(f.serving.grams)} g` : '';
+  return `${f.ref} · ${f.name} · ${per}: ${v(n.kcal)} kcal, P ${v(n.protein)}, C ${v(n.carbs)}, G ${v(n.fat)}, Fibra ${v(n.fiber)}${serving}`;
 }
 
 /** Per 100 g values, as a fresh object (for estimates and labels). */

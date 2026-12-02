@@ -1,5 +1,6 @@
 import { clock, dayKey, parseDayKey, shortDay } from '@/core/dates';
 import type { PluginContext, Tool, ToolResult } from '@/core/plugin';
+import { foodTools } from './foodTools';
 import { describeFood, nutrientsOf, searchFoods, tacoById } from './foods';
 import { hhmm, minutesOf, resolveMeal } from './meals';
 import { amount, describe, implausiblePer100g, MAX_GOAL, MAX_PER_100G, scale } from './nutrients';
@@ -74,7 +75,11 @@ async function itemToEntry(ctx: PluginContext, raw: LogItem, base: Pick<NewEntry
     if (!food) return `Não conheço ${ref}. Use um ref que nutrition__find_foods devolveu.`;
     let factor: number | null = null;
     let g: number | null = grams;
-    if (food.basis === '100g') {
+    if (food.basis === '100g' && grams === null && units !== null && food.serving) {
+      // "2 scoops": the person's serving says how many grams.
+      g = units * food.serving.grams;
+      factor = g / 100;
+    } else if (food.basis === '100g') {
       if (grams === null) return `Falta a quantidade em gramas de ${said ?? food.name}. Se não foi dita, suponha uma porção comum e marque assumed.`;
       factor = grams / 100;
     } else if (units !== null) {
@@ -184,7 +189,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
                 name: { type: 'string', description: 'Como a pessoa falou, curto ("Arroz branco")' },
                 ref: { type: 'string', description: 'taco:N ou user:N, de nutrition__find_foods' },
                 grams: { type: 'number', description: 'Gramas da porção' },
-                units: { type: 'number', description: 'Unidades, para alimentos por unidade' },
+                units: { type: 'number', description: 'Unidades, para alimentos por unidade, ou porções de um alimento com porção ("2 scoops")' },
                 portion: { type: 'string', description: 'Como foi dita ou suposta: "4 colheres", "1 concha"' },
                 assumed: { type: 'boolean', description: 'true quando a quantidade não foi dita' },
                 estimate: {
@@ -328,40 +333,6 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
       },
     },
     {
-      name: 'nutrition.add_food',
-      label: 'Salvar alimento',
-      description:
-        'Guarda um alimento da pessoa (rótulo, receita da casa) para os próximos registros, quando ela passa os valores. ' +
-        'basis "100g" com valores por 100 g, ou "unit" com valores por unidade (e unitGrams se souber).',
-      parameters: {
-        type: 'object',
-        properties: {
-          name: { type: 'string' },
-          basis: { type: 'string', enum: ['100g', 'unit'] },
-          unitGrams: { type: 'number' },
-          kcal: { type: 'number' },
-          protein: { type: 'number' },
-          carbs: { type: 'number' },
-          fat: { type: 'number' },
-          fiber: { type: 'number' },
-        },
-        required: ['name', 'basis', 'kcal'],
-      },
-      run: async (p, ctx) => {
-        const name = text(p.name);
-        if (!name) return fail('Falta o nome.');
-        const basis = p.basis === 'unit' ? 'unit' : '100g';
-        const nutrients = nutrientsOf(p, basis === '100g' ? MAX_PER_100G : MAX_GOAL);
-        if (nutrients.kcal === null) return fail('Faltam as calorias.');
-        if (basis === '100g') {
-          const bad = implausiblePer100g(nutrients);
-          if (bad) return fail(`${bad} Confira com a pessoa.`);
-        }
-        const food = await saveOwnFood(ctx.db, { name, basis, unitGrams: amount(p.unitGrams, MAX_GRAMS), nutrients }, now());
-        return { ok: true, reply: `Guardado: ${describeFood(food)}.` };
-      },
-    },
-    {
       name: 'nutrition.remind_if_missing',
       label: 'Lembrar de anotar',
       description:
@@ -448,6 +419,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
         return { ok: true, reply: 'Rascunho guardado. Diga à pessoa para conferir na aba Plano da Nutrição e tocar em Salvar plano; por voz ou chat não dá para salvar.' };
       },
     },
+    ...foodTools(now),
   ];
   return tools.map((t) => ({ ...t, keepOutOfMemory: true }));
 }

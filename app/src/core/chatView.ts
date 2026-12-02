@@ -1,4 +1,5 @@
 import type { AssistantPart, ToolPart } from '@/agent/agent';
+import type { Surface } from './a2ui/types';
 import type { Attachment } from '@/agent/attachments';
 import { messageAttachments, type ChatPart, type Conversation, type MessageStatus, type StoredMessage } from './chatStore';
 import type { UsageSummary } from './usage';
@@ -13,6 +14,8 @@ export type ChatRow =
   | { kind: 'text'; key: string; text: string; streaming: boolean }
   /** [approve]: the call waits for the person in this stored message (ADR 0013); the card shows Permitir and Recusar. */
   | { kind: 'tool'; key: string; tool: ToolPart; approve?: { messageId: number } }
+  /** A screen a tool drew (ADR 0016). [active]: its buttons answer; only the newest finished reply's do, so an old card can't fire twice. */
+  | { kind: 'surface'; key: string; surface: Surface; active: boolean }
   | { kind: 'error'; key: string; text: string; setup: boolean }
   | { kind: 'thinking'; key: string }
   | { kind: 'stopped'; key: string }
@@ -39,12 +42,14 @@ export type LiveTurn = {
 export function chatRows(messages: StoredMessage[], live: LiveTurn | null, usage: Map<number, UsageSummary> = new Map()): ChatRow[] {
   const rows: ChatRow[] = [];
   const cut = live?.fromMessageId;
+  const newest = live ? undefined : messages.at(-1);
+  const activeId = newest?.role === 'assistant' && newest.status === 'done' ? newest.id : undefined;
   for (const m of messages) {
     if (live && cut !== undefined && m.id >= cut) continue;
     if (m.role === 'user') {
       rows.push({ kind: 'user', key: `m${m.id}`, text: partsText(m.parts), attachments: messageAttachments(m.parts) });
     } else {
-      rows.push(...replyRows(`m${m.id}`, m.parts.filter(isAssistantPart), m.status, m.id));
+      rows.push(...replyRows(`m${m.id}`, m.parts.filter(isAssistantPart), m.status, m.id, m.id === activeId));
       const u = usage.get(m.id);
       if (u && u.totalTokens > 0 && m.status !== 'streaming') rows.push({ kind: 'usage', key: `m${m.id}-usage`, messageId: m.id, usage: u });
     }
@@ -56,27 +61,31 @@ export function chatRows(messages: StoredMessage[], live: LiveTurn | null, usage
   return rows;
 }
 
-function replyRows(key: string, parts: AssistantPart[], status: MessageStatus, messageId?: number): ChatRow[] {
+function replyRows(key: string, parts: AssistantPart[], status: MessageStatus, messageId?: number, active = false): ChatRow[] {
   if (status === 'failed' || status === 'setup') {
     // The error text is the last part; what streamed before it (if anything) still shows.
     const before = parts.slice(0, -1);
     const last = parts.at(-1);
     return [
-      ...partRows(key, before, false),
+      ...partRows(key, before, false, undefined, false),
       { kind: 'error', key: `${key}-error`, text: last?.type === 'text' ? last.text : '', setup: status === 'setup' },
     ];
   }
-  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined);
+  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined, active);
   if (status === 'streaming' && (parts.length === 0 || parts.at(-1)?.type === 'tool')) rows.push({ kind: 'thinking', key: `${key}-thinking` });
   if (status === 'cancelled') rows.push({ kind: 'stopped', key: `${key}-stopped` });
   return rows;
 }
 
-function partRows(key: string, parts: AssistantPart[], streaming: boolean, pausedMessageId?: number): ChatRow[] {
+function partRows(key: string, parts: AssistantPart[], streaming: boolean, pausedMessageId: number | undefined, active: boolean): ChatRow[] {
   return parts.flatMap((p, i): ChatRow[] => {
     if (p.type === 'tool') {
       const waits = pausedMessageId !== undefined && p.state === 'approval' && !p.approval?.decision;
-      return [{ kind: 'tool', key: `${key}-${i}`, tool: p, ...(waits ? { approve: { messageId: pausedMessageId } } : {}) }];
+      const card: ChatRow = { kind: 'tool', key: `${key}-${i}`, tool: p, ...(waits ? { approve: { messageId: pausedMessageId } } : {}) };
+      if (!p.surface) return [card];
+      const surface: ChatRow = { kind: 'surface', key: `${key}-${i}-surface`, surface: p.surface, active };
+      // The model's own screen is the answer itself: no card line above it.
+      return p.name === 'ui.show' ? [surface] : [card, surface];
     }
     const text = p.text.trim();
     return text ? [{ kind: 'text', key: `${key}-${i}`, text, streaming: streaming && i === parts.length - 1 }] : [];
@@ -84,11 +93,12 @@ function partRows(key: string, parts: AssistantPart[], streaming: boolean, pause
 }
 
 function isAssistantPart(p: ChatPart): p is AssistantPart {
-  return p.type !== 'attachment';
+  return p.type === 'text' || p.type === 'tool';
 }
 
+/** A user row: what they wrote, or the label of the button they tapped. */
 function partsText(parts: ChatPart[]): string {
-  return parts.map((p) => (p.type === 'text' ? p.text : '')).join('');
+  return parts.map((p) => (p.type === 'text' ? p.text : p.type === 'action' ? p.label : '')).join('');
 }
 
 /** "0,2 s", "1,4 s", "12 s": how long a tool took, as the card shows it. */

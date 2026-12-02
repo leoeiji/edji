@@ -5,6 +5,7 @@ import { loadForModel, type Attachment, type AttachmentReader, type ModelAttachm
 import type { HookDispatcher } from '@/agent/hooks';
 import { generateTitle } from '@/agent/light';
 import type { ModelSettings } from '@/agent/settings';
+import type { ActionPart } from './a2ui/types';
 import {
   addMessage,
   expireApprovals,
@@ -14,6 +15,7 @@ import {
   savePart,
   setMessageStatus,
   settleTitle,
+  userContent,
   type ChatPart,
   type Conversation,
   type MessageStatus,
@@ -31,6 +33,8 @@ export type TurnInput = {
   userText: string;
   /** Files added to this message, already copied into the app. */
   attachments?: Attachment[];
+  /** A button tapped on a screen (ADR 0016): the turn is that tap, shown as its label. */
+  action?: ActionPart;
   /** Reads the stored files for the model. */
   reader?: AttachmentReader;
   settings: ModelSettings;
@@ -57,7 +61,7 @@ export type TurnInput = {
 export type TurnResult = AgentResult & { messageId: number };
 
 /** A paused reply to continue (ADR 0013): every waiting call of [messageId] already has the person's answer. */
-export type ResumeInput = Omit<TurnInput, 'userText' | 'attachments' | 'onStored'> & { messageId: number };
+export type ResumeInput = Omit<TurnInput, 'userText' | 'attachments' | 'action' | 'onStored'> & { messageId: number };
 
 /**
  * One persisted turn, for the chat screen and the voice session alike: stores
@@ -78,11 +82,12 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
   const userParts: ChatPart[] = [
     ...attachments.map((a): ChatPart => ({ type: 'attachment', ...a })),
     ...(userText ? [{ type: 'text' as const, text: userText }] : []),
+    ...(input.action ? [input.action] : []),
   ];
   const userMessageId = await addMessage(db, conversationId, { role: 'user', status: 'done', parts: userParts, now: now() });
   input.onStored?.(userMessageId);
   const messageId = await addMessage(db, conversationId, { role: 'assistant', status: 'streaming', parts: [], now: now() });
-  const messages: ChatMessage[] = [...history, { role: 'user', content: userText, ...(current.length ? { attachments: current } : {}) }];
+  const messages: ChatMessage[] = [...history, { role: 'user', content: userContent(userParts), ...(current.length ? { attachments: current } : {}) }];
   return streamReply(input, messageId, messages, []);
 }
 
@@ -100,7 +105,7 @@ export async function resumePersistedTurn(input: ResumeInput): Promise<TurnResul
   const upTo = stored.slice(0, at + 1);
   const messages = historyFor(upTo, await earlierAttachments(upTo, input.reader));
   await setMessageStatus(db, messageId, 'streaming');
-  const parts = paused.parts.filter((p): p is AssistantPart => p.type !== 'attachment');
+  const parts = paused.parts.filter((p): p is AssistantPart => p.type === 'text' || p.type === 'tool');
   return streamReply(input, messageId, messages, parts);
 }
 
@@ -117,7 +122,7 @@ async function earlierAttachments(stored: StoredMessage[], reader: AttachmentRea
 
 /** Runs the agent on [messages] and saves its reply into [messageId] as it streams, after the [initial] parts. */
 async function streamReply(
-  input: Omit<TurnInput, 'userText' | 'attachments' | 'onStored'>,
+  input: Omit<TurnInput, 'userText' | 'attachments' | 'action' | 'onStored'>,
   messageId: number,
   messages: ChatMessage[],
   initial: AssistantPart[],
