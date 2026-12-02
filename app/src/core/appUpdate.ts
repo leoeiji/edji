@@ -13,6 +13,14 @@ import { versionCode } from './version';
 export const LATEST_RELEASE_URL = 'https://api.github.com/repos/leoeiji/edji/releases/latest';
 /** Recent releases, release candidates (prereleases) included, newest first; for the test versions opt-in. */
 export const RELEASES_URL = 'https://api.github.com/repos/leoeiji/edji/releases?per_page=20';
+/**
+ * Newest tags. GitHub's release list can lag behind a new release for a long
+ * while (seen with 0.4.0-rc.12: missing from the list for 20+ minutes while
+ * the tag, the feed and the release by tag already had it), so the test
+ * channel also looks here and asks for that tag's release directly.
+ */
+export const TAGS_URL = 'https://api.github.com/repos/leoeiji/edji/tags?per_page=10';
+export const releaseByTagUrl = (tag: string) => `https://api.github.com/repos/leoeiji/edji/releases/tags/${encodeURIComponent(tag)}`;
 
 /** "1" when the user turned on the automatic check. Off by default (no network without opt-in). */
 export const AUTO_CHECK_SETTING = 'update.auto_check';
@@ -79,7 +87,8 @@ export async function checkForUpdate(installedCode: number, { testVersions = fal
   } catch {
     return { status: 'error', message: 'Sem conexão com o GitHub. Confira a internet.' };
   }
-  const release = testVersions ? newestRelease(body) : parseRelease(body);
+  const listed = testVersions ? newestRelease(body) : parseRelease(body);
+  const release = testVersions ? ((await newerTagged(typeof listed === 'string' ? 0 : listed.versionCode, fetchFn)) ?? listed) : listed;
   if (typeof release === 'string') return { status: 'error', message: release };
   if (release.versionCode <= installedCode) return { status: 'up-to-date', latest: release.version };
   return { status: 'available', release };
@@ -126,6 +135,40 @@ export function newestRelease(json: unknown): Release | string {
   const usable = parsed.filter((r): r is Release => typeof r !== 'string');
   if (usable.length === 0) return parsed[0] as string;
   return usable.reduce((a, b) => (b.versionCode > a.versionCode ? b : a));
+}
+
+/**
+ * The release of the highest tag above [aboveCode], asked by tag, when the
+ * release list hasn't caught up yet; null when there is none or anything
+ * fails (the list's answer stands).
+ */
+async function newerTagged(aboveCode: number, fetchFn: FetchFn): Promise<Release | null> {
+  try {
+    const res = await fetchFn(TAGS_URL, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!res.ok) return null;
+    const tags = await res.json();
+    if (!Array.isArray(tags)) return null;
+    let best: { tag: string; code: number } | null = null;
+    for (const t of tags) {
+      if (!isRecord(t) || typeof t.name !== 'string') continue;
+      let code: number;
+      try {
+        code = versionCode(t.name.replace(/^v/, ''));
+      } catch {
+        continue;
+      }
+      if (code > aboveCode && (!best || code > best.code)) best = { tag: t.name, code };
+    }
+    if (!best) return null;
+    const rel = await fetchFn(releaseByTagUrl(best.tag), { headers: { Accept: 'application/vnd.github+json' } });
+    if (!rel.ok) return null;
+    const json = await rel.json();
+    if (isRecord(json) && json.draft === true) return null;
+    const release = parseRelease(json);
+    return typeof release === 'string' ? null : release;
+  } catch {
+    return null;
+  }
 }
 
 /**
