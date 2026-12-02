@@ -79,12 +79,22 @@ O agente também não sabia que dia nem que horas eram. Só a memória dizia o d
 
 - **Rede:** a nutrição não abre destino novo. O texto da conversa e o PDF anexado já iam ao OpenRouter pelo opt-in da chave. A busca na TACO, as contas e o plano ficam no aparelho.
 - **Conversa no histórico:** o que foi dito sobre comida continua guardado, se a pessoa guarda conversas. Só não vira memória.
-- **Fora desta versão:**
-  - **Relatório para a nutri:** PDF e CSV precisam de módulos nativos de impressão e de compartilhamento.
-  - **Lembrete de anotar:** as rotinas não têm condição como "se o jantar estiver vazio".
-  - **Outras fontes de dados:** código de barras, web e foto do rótulo.
-  - **Medidas caseiras:** não há tabela de medidas; o modelo converte para gramas.
-  - **Telas que faltam:** botão "Contar o que comi" e a folha de corrigir item. Hoje a tela explica como anotar pela voz ou pelo chat.
+- **Fora desta decisão:** código de barras, busca na web e tabela de medidas caseiras dependem de aprovar fontes e conferir termos de uso. Sem medidas caseiras, o modelo converte "1 concha" para gramas.
+
+## Emenda: `0.4.0-rc.10`
+
+- **Relatório para a nutri:**
+  - **Onde:** a Semana abre uma folha com nome opcional (lembrado em `nutrition_settings`), período (esta semana, desde o plano atual, até 92 dias, ou os últimos 30 dias), formato (PDF ou CSV) e "Incluir o que comi em cada refeição".
+  - **Arquivo:** o PDF é impresso de HTML no aparelho (`expo-print`), com as cores claras (`PRINT_THEME`) e a TACO citada no rodapé. O CSV tem uma linha por item, `;` e vírgula decimal, com BOM para o Excel.
+  - **Compartilhar:** o arquivo fica no cache do app, e só sai dele pela folha de compartilhar do Android (`expo-sharing`), na hora em que a pessoa escolhe.
+  - **Testes:** o HTML e o CSV são funções puras, testadas.
+- **Lembrete de anotar:**
+  - **Tool:** `nutrition.remind_if_missing` (`meal`) é a única ação de rotina do plugin. Ele lê o dia e devolve `notify` só quando a refeição está vazia.
+  - **Notificação:** `ToolResult.notify` passou a ser mostrado como notificação quando uma rotina chama o tool com `run_tool`. Assim a "condição" mora no tool, sem mudar o motor de rotinas em Kotlin.
+  - **Criação:** o agente cria a rotina (horário → `run_tool`), seguindo a skill `nutrition.log_meal`.
+- **Foto do rótulo:** a skill `nutrition.read_label` lê a tabela nutricional do anexo, converte para 100 g e mostra os valores. Só guarda com `nutrition.add_food` depois que a pessoa confirma, e a conferência de plausibilidade do app continua valendo.
+- **"Contar o que comi":** o botão principal do Hoje fica preso embaixo (`Screen` ganhou `footer`) e abre uma conversa nova. O plugin pede isso pelo tópico `OPEN_CHAT` de `core/events`, que só a `Shell` escuta, porque plugin não importa feature.
+- **Corrigir item:** tocar num item do detalhe abre uma folha com a quantidade (recalculada pela base congelada, `correctQuantity`, a mesma do `nutrition.update_item`), a refeição e "Apagar".
 - **A validar em aparelho:**
   - **Fuso:** a linha "Agora" com o fuso do aparelho.
   - **Leitura do PDF:** com o modelo escolhido.
