@@ -1,4 +1,5 @@
 import { APICallError, isStepCount, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
+import { nowLine } from '@/core/dates';
 import type { ParameterSchema, ToolResult } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
@@ -65,6 +66,8 @@ export type AgentTool = {
   parameters: ParameterSchema;
   /** Each call waits for the person's approval: the turn pauses and resumes once they answer (ADR 0013). */
   needsApproval?: boolean;
+  /** Calling it keeps the whole turn out of the memory (see `Tool.keepOutOfMemory`). */
+  keepOutOfMemory?: boolean;
   /** [call] carries the model's tool call id and the turn's origin, for the plugins' tool hooks (ADR 0011). */
   execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult>;
 };
@@ -99,6 +102,8 @@ export type AgentInput = {
   hooks?: HookDispatcher;
   /** Where this turn came from, for the hooks. Defaults to the chat. */
   origin?: HookOrigin;
+  /** The clock for the "agora" line; injected in tests. */
+  now?: () => number;
 };
 
 /** System instructions, in the brandbook tone: short, direct Portuguese for a small screen. */
@@ -176,15 +181,56 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     }),
     signal,
   );
+  // The clock changes every turn. A conversation keeps its system prompt byte-identical, so the
+  // provider can cache it and the history after it: the "agora" line rides on the newest message.
+  // Routines have no history to keep: there it ends the instructions.
+  const at = (input.now ?? Date.now)();
+  const inHistory = origin.source === 'chat' || origin.source === 'voice';
+  const called: string[] = [];
   const result: AgentResult =
     instructions === null
       ? { status: 'cancelled', reply: '' }
-      : await streamTurn({ ...input, hooks, origin }, settings.apiKey, settings.model, instructions);
+      : await streamTurn(
+          { ...input, hooks, origin },
+          settings.apiKey,
+          settings.model,
+          inHistory ? instructions : withNow(instructions, at),
+          called,
+          inHistory ? nowLine(at) : null,
+        );
+  const keepOut = (tools ?? []).some((t) => t.keepOutOfMemory && called.includes(t.name));
   hooks.emit({
     name: 'turn.end',
-    event: { origin, model: settings.model, status: result.status, reply: result.reply, durationMs: Date.now() - startedAt },
+    event: {
+      origin,
+      model: settings.model,
+      status: result.status,
+      reply: result.reply,
+      durationMs: Date.now() - startedAt,
+      tools: called,
+      ...(keepOut ? { keepOutOfMemory: true } : {}),
+    },
   });
   return result;
+}
+
+/** [instructions] followed by the "agora" line (date, time and offset): routines and the light model, which have no history. */
+export function withNow(instructions: string, at: number): string {
+  return `${instructions}\n\n${nowLine(at)}`;
+}
+
+/**
+ * [messages] with [line] first in the newest user message, for the model
+ * only (never stored): the clock reaches every turn without changing the
+ * system prompt or the earlier messages, which the provider caches.
+ */
+export function stampLastUser(messages: ModelMessage[], line: string): ModelMessage[] {
+  const i = messages.map((m) => m.role).lastIndexOf('user');
+  if (i < 0) return messages;
+  const m = messages[i] as Extract<ModelMessage, { role: 'user' }>;
+  const content: Extract<ModelMessage, { role: 'user' }>['content'] =
+    typeof m.content === 'string' ? `${line}\n\n${m.content}` : [{ type: 'text', text: line }, ...m.content];
+  return [...messages.slice(0, i), { ...m, content }, ...messages.slice(i + 1)];
 }
 
 /** The model call itself, once the key, the model and the final instructions are known. */
@@ -193,6 +239,8 @@ async function streamTurn(
   apiKey: string,
   model: string,
   system: string,
+  called: string[] = [],
+  now: string | null = null,
 ): Promise<AgentResult> {
   let text = '';
   let streamError: unknown = null;
@@ -211,7 +259,7 @@ async function streamTurn(
     const result = streamText({
       model: createModel(apiKey, model),
       instructions: system,
-      messages: toModelMessages(messages, { withTools: Boolean(tools?.length) }),
+      messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
       ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin), stopWhen: isStepCount(MAX_STEPS) } : {}),
       abortSignal: signal,
       maxRetries: 1,
@@ -227,6 +275,7 @@ async function streamTurn(
       } else if (part.type === 'tool-call') {
         started.set(part.toolCallId, Date.now());
         inputs.set(part.toolCallId, asRecord(part.input));
+        if (!called.includes(nameOf(part.toolName))) called.push(nameOf(part.toolName));
         onActivity?.();
         onToolEvent?.({ id: part.toolCallId, name: nameOf(part.toolName), input: asRecord(part.input), state: 'running' });
       } else if (part.type === 'tool-approval-request') {

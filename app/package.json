@@ -1,6 +1,6 @@
 {
   "name": "edji",
-  "version": "0.4.0-rc.8",
+  "version": "0.4.0-rc.10",
   "main": "index.ts",
   "dependencies": {
     "@ai-sdk/mcp": "2.0.104",
@@ -14,7 +14,9 @@
     "expo-font": "~58.0.12",
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
+    "expo-print": "~58.0.9",
     "expo-secure-store": "~58.0.3",
+    "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.15",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",

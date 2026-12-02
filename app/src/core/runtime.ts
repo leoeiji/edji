@@ -81,6 +81,7 @@ export async function agentTools(
           name: t.name,
           description: t.description,
           parameters: t.parameters,
+          ...(t.keepOutOfMemory ? { keepOutOfMemory: true } : {}),
           execute: (params, call) => t.run(params, ctx, call),
         }),
       );
@@ -317,7 +318,7 @@ export async function runRoutineTool(run: Pick<RoutineToolRun, 'id' | 'tool' | '
     const call = { callId: `routine-${run.id}`, origin: { source: 'routine' as const, routineRunId: run.id } };
     const result = await withHooks(tool, hooks).run(run.args, await contextFor(plugin.id), call);
     // A success reply may quote the notification ("gasto em PADARIA X"), so the run log keeps a generic detail.
-    if (result.ok) return { outcome: 'done', detail: `${run.tool}: feito`, notifyText: null };
+    if (result.ok) return { outcome: 'done', detail: `${run.tool}: feito`, notifyText: result.notify ?? null };
     return { outcome: 'failed', detail: result.reply.slice(0, MAX_DETAIL_LENGTH), notifyText: null };
   } catch {
     return { outcome: 'failed', detail: `Algo falhou em ${run.tool}`, notifyText: null };

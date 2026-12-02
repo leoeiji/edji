@@ -10,6 +10,12 @@ export function onChanged(topic: string, listener: Listener): () => void {
   return () => set.delete(listener);
 }
 
+/**
+ * Topic a plugin screen emits to ask the shell for a new chat ("Contar o que
+ * comi"): plugins can't import features, and only the shell navigates.
+ */
+export const OPEN_CHAT = 'shell:open-chat';
+
 export function emitChanged(topic: string): void {
   listeners.get(topic)?.forEach((l) => l());
 }

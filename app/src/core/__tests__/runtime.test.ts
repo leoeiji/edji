@@ -187,7 +187,7 @@ describe('processPendingRoutineRuns', () => {
     expect(input.messages).toEqual([{ role: 'user', content: 'Registre: Compra aprovada de R$ 45,90 em PADARIA' }]);
     expect(input.instructions).toBe(ROUTINE_INSTRUCTIONS);
     // Only routine actions: never routines tools, never finance.delete.
-    expect(input.tools?.map((t) => t.name)).toEqual(['finance.add']);
+    expect(input.tools?.map((t) => t.name)).toEqual(['finance.add', 'nutrition.remind_if_missing']);
     expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(7, 'done', 'Agente respondeu', 'Gasto de R$ 45,90 registrado.');
   });
 
@@ -207,6 +207,11 @@ describe('processPendingRoutineRuns', () => {
     const report = await runRoutineTool({ id: 8, tool: 'finance.add', args: { amount: 45.9, direction: 'out', description: 'PADARIA X' } }, hooks);
     expect(report).toEqual({ outcome: 'failed', detail: 'Bloqueado pelo guarda.', notifyText: null });
     expect(seen[0]).toEqual(expect.objectContaining({ callId: 'routine-8', origin: { source: 'routine', routineRunId: 8 }, name: 'finance.add' }));
+  });
+
+  it('shows what a run_tool asks to notify, like the reminder of an empty meal', async () => {
+    const report = await runRoutineTool({ id: 9, tool: 'nutrition.remind_if_missing', args: { meal: 'jantar' } });
+    expect(report).toEqual({ outcome: 'done', detail: 'nutrition.remind_if_missing: feito', notifyText: 'Jantar ainda está vazio hoje. Toque para contar o que comeu.' });
   });
 
   it('does nothing when the queue is empty', async () => {

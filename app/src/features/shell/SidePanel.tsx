@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Conversation } from '@/core/chatStore';
 import { groupConversations } from '@/core/chatView';
-import { AGENT_GROUP_TITLE, isFixed, type Destination } from '@/navigation/destinations';
+import { AGENT_GROUP_TITLE, HEALTH_GROUP_TITLE, isFixed, type Destination } from '@/navigation/destinations';
 import { radius, space, useTheme } from '@/theme';
 import { Button, Edji, Icon, Row, Stack, Text } from '@/ui';
 import { ConversationItem } from './ConversationItem';
@@ -31,9 +31,11 @@ type Props = {
 export function SidePanel(props: Props) {
   const t = useTheme();
   const agent = props.destinations.filter((d) => d.group === 'agent');
-  const plugins = props.destinations.filter((d) => d.group !== 'agent' && !isFixed(d));
+  const health = props.destinations.filter((d) => d.group === 'health');
+  const plugins = props.destinations.filter((d) => !d.group && !isFixed(d));
   const fixed = props.destinations.filter(isFixed);
   const [agentOpen, setAgentOpen] = useState(agent.some((d) => d.key === props.activeKey));
+  const [healthOpen, setHealthOpen] = useState(true);
   const groups = groupConversations(props.conversations, Date.now());
 
   const place = (d: Destination, nested = false) => (
@@ -80,6 +82,16 @@ export function SidePanel(props: Props) {
             />
           )}
           {agentOpen && agent.map((d) => place(d, true))}
+          {health.length > 0 && (
+            <PanelItem
+              strong
+              label={HEALTH_GROUP_TITLE}
+              expanded={healthOpen}
+              onPress={() => setHealthOpen((v) => !v)}
+              trailing={<Icon name={healthOpen ? 'up' : 'down'} size={20} color="muted" />}
+            />
+          )}
+          {healthOpen && health.map((d) => place(d, true))}
           {plugins.map((d) => place(d))}
           <Divider />
           {fixed.map((d) => place(d))}

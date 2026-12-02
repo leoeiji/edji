@@ -31,7 +31,8 @@ export function memoryHooks(deps: MemoryDeps = DEFAULT_DEPS): PluginHooks {
       if (event.origin.source !== 'chat' && event.origin.source !== 'voice') return;
       const now = deps.now();
       const { facts, total } = await factsBefore(ctx.db, await profileCutoff(event, ctx, now), MAX_PROFILE_FACTS);
-      return { addInstructions: profileText(facts, total, now) };
+      const text = profileText(facts, total);
+      return text ? { addInstructions: text } : undefined;
     },
 
     async 'turn.end'(event, ctx) {

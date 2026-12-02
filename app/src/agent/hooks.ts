@@ -48,6 +48,10 @@ export type TurnEndEvent = {
   status: AgentStatus;
   reply: string;
   durationMs: number;
+  /** Plugin names of the tools the model called in this turn (`nutrition.log`), in call order, once each. */
+  tools?: string[];
+  /** A called tool handles data that must never become a memory (food, the diet plan): the memory skips this turn. */
+  keepOutOfMemory?: boolean;
 };
 
 /** After each model step (ADR 0008 metrics). Observe only. */

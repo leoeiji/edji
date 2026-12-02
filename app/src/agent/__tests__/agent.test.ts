@@ -11,6 +11,7 @@ import {
   type ChatMessage,
   type ToolEvent,
 } from '../agent';
+import { nowLine } from '@/core/dates';
 import type { HookDispatcher, HookOrigin, ObserverEvent } from '../hooks';
 
 type Part = Parameters<typeof simulateReadableStream>[0]['chunks'][number];
@@ -56,6 +57,36 @@ describe('runAgent', () => {
     expect(result).toEqual({ status: 'done', reply: 'O biológico usa leveduras vivas.' });
   });
 
+  it('tells a conversation the time on its newest message, keeping the system prompt cacheable', async () => {
+    const model = textModel(['Oi.', 'Oi de novo.']);
+    const before = new Date(2026, 11, 1, 23, 59).getTime();
+    const after = new Date(2026, 11, 2, 0, 1).getTime();
+    const history: ChatMessage[] = [
+      { role: 'user', content: 'oi' },
+      { role: 'assistant', content: 'Oi.' },
+      { role: 'user', content: 'que dia é hoje?' },
+    ];
+    await runAgent({ messages: ask('oi'), settings, createModel: () => model, now: () => before });
+    await runAgent({ messages: history, settings, createModel: () => model, now: () => after, origin: { source: 'voice', voiceSessionId: 's1' } });
+    const prompt = (i: number) => model.doStreamCalls[i].prompt;
+    const text = (m: (typeof model.doStreamCalls)[number]['prompt'][number]) => (m.content as { text: string }[]).map((p) => p.text).join('\n');
+    // Byte-identical system prompts across turns: the provider's prefix cache survives the clock.
+    expect(prompt(0)[0]).toEqual({ role: 'system', content: INSTRUCTIONS });
+    expect(prompt(1)[0]).toEqual(prompt(0)[0]);
+    expect(text(prompt(0)[1])).toBe(`${nowLine(before)}\n\noi`);
+    // Earlier messages go out as they were; only the newest carries the line.
+    expect(text(prompt(1)[1])).toBe('oi');
+    expect(text(prompt(1)[3])).toContain('quarta-feira, 02/12/2026, 00:01');
+    expect(history[2].content).toBe('que dia é hoje?');
+  });
+
+  it('ends the instructions of a routine with the "agora" line: there is no history to cache', async () => {
+    const model = textModel(['Feito.']);
+    const at = new Date(2026, 11, 1, 23, 59).getTime();
+    await runAgent({ messages: ask('anota'), settings, createModel: () => model, now: () => at, instructions: 'Base.', origin: { source: 'routine', routineRunId: 1 } });
+    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: `Base.\n\n${nowLine(at)}` });
+  });
+
   it('sends the instructions and the earlier turns of the session', async () => {
     const model = textModel(['O biológico.']);
     const messages: ChatMessage[] = [
@@ -63,7 +94,8 @@ describe('runAgent', () => {
       { role: 'assistant', content: 'O biológico usa leveduras vivas.' },
       { role: 'user', content: 'e pra pão de forma qual eu uso?' },
     ];
-    await runAgent({ messages, settings, createModel: () => model });
+    const at = new Date(2026, 11, 1, 14, 32).getTime();
+    await runAgent({ messages, settings, createModel: () => model, now: () => at });
 
     const prompt = model.doStreamCalls[0].prompt;
     expect(prompt[0]).toEqual({ role: 'system', content: INSTRUCTIONS });
@@ -71,7 +103,7 @@ describe('runAgent', () => {
       role: m.role,
       content: (m.content as { type: string; text: string }[]).map((p) => p.text).join(''),
     }));
-    expect(turns).toEqual(messages);
+    expect(turns).toEqual([...messages.slice(0, 2), { role: 'user', content: `${nowLine(at)}\n\ne pra pão de forma qual eu uso?` }]);
   });
 
   it('calls a plugin tool and then answers with what it returned', async () => {
@@ -384,10 +416,10 @@ describe('hooks', () => {
   it('sends the instructions turn.start returns and reports the turn and its steps with the origin', async () => {
     const { hooks, emitted } = recordingHooks('Responda como pirata.');
     const model = textModel(['Arr, anotado.']);
-    await runAgent({ messages: ask('anota pão'), settings, createModel: () => model, instructions: 'Base.', hooks, origin });
+    await runAgent({ messages: ask('anota pão'), settings, createModel: () => model, instructions: 'Base.', hooks, origin, now: () => 0 });
 
     expect(hooks.turnStart).toHaveBeenCalledWith({ origin, model: 'autor/modelo', instructions: 'Base.', messages: ask('anota pão'), tools: [] });
-    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: 'Base.\n\nResponda como pirata.' });
+    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: `Base.\n\nResponda como pirata.\n\n${nowLine(0)}` });
     expect(emitted.map((o) => o.name)).toEqual(['step.end', 'turn.end']);
     expect(emitted[1].event).toEqual(expect.objectContaining({ origin, status: 'done', reply: 'Arr, anotado.', model: 'autor/modelo' }));
   });
@@ -396,6 +428,26 @@ describe('hooks', () => {
     const { hooks, emitted } = recordingHooks();
     await runAgent({ messages: ask('oi'), settings, createModel: () => failingModel(new Error('x')), hooks, origin });
     expect(emitted.at(-1)).toEqual({ name: 'turn.end', event: expect.objectContaining({ status: 'failed', reply: MESSAGES.failed }) });
+  });
+
+  it('tells turn.end which tools ran and keeps the turn out of memory when one of them asks', async () => {
+    const { hooks, emitted } = recordingHooks();
+    const execute = jest.fn(async () => ({ ok: true, reply: 'Anotado.' }));
+    const run = (keepOutOfMemory: boolean) =>
+      runAgent({
+        messages: ask('almocei arroz e feijão'),
+        settings,
+        createModel: () => toolThenTextModel('Anotado.'),
+        tools: [{ ...addTool(execute), keepOutOfMemory }],
+        hooks,
+        origin,
+      });
+    await run(true);
+    expect(emitted.at(-1)).toEqual({ name: 'turn.end', event: expect.objectContaining({ tools: ['finance.add'], keepOutOfMemory: true }) });
+    await run(false);
+    const last = emitted.at(-1)!.event as { tools: string[]; keepOutOfMemory?: boolean };
+    expect(last.tools).toEqual(['finance.add']);
+    expect(last.keepOutOfMemory).toBeUndefined();
   });
 
   it('gives each tool call its id and the turn origin, for the tool hooks', async () => {

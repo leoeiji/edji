@@ -3,7 +3,7 @@ import type { PluginContext, Tool } from '@/core/plugin';
 import { openTestDb } from '@/testing/nodeSqlite';
 import { FINANCE_MIGRATIONS } from '../store';
 import { financeTools } from '../tools';
-import { parseOccurredAt } from '../transaction';
+import { parseOccurredAt } from '@/core/dates';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
 

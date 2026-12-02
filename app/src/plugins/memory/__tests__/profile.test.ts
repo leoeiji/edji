@@ -8,14 +8,15 @@ function fact(id: number, text: string, createdAt: number): Memory {
 }
 
 describe('profileText', () => {
-  it('starts with today, for questions like "semana passada"', () => {
+  it('is empty without facts: the date comes from the core\'s "agora" line, live every turn', () => {
     expect(todayLine(NOW)).toBe('domingo, 29/11/2026 (2026-11-29)');
-    expect(profileText([], 0, NOW)).toBe('## Memória\nHoje é domingo, 29/11/2026 (2026-11-29).');
+    expect(profileText([], 0)).toBe('');
+    expect(profileText([fact(1, 'Mora em São Paulo', NOW)], 1)).not.toContain('Hoje é');
   });
 
   it('lists facts oldest first, so the newer of two that disagree comes last', () => {
     const newestFirst = [fact(2, 'Mudou para Curitiba', new Date(2026, 9, 14).getTime()), fact(1, 'Mora em São Paulo', new Date(2026, 2, 2).getTime())];
-    const text = profileText(newestFirst, 2, NOW);
+    const text = profileText(newestFirst, 2);
     expect(text).toContain('vale o mais novo');
     expect(text.indexOf('2026-03-02 Mora em São Paulo')).toBeLessThan(text.indexOf('2026-10-14 Mudou para Curitiba'));
     expect(text).not.toContain('Há mais');
@@ -24,7 +25,7 @@ describe('profileText', () => {
   it('keeps the newest facts within the size cap and points at search for the rest', () => {
     const long = 'x'.repeat(200);
     const newestFirst = Array.from({ length: 30 }, (_, i) => fact(30 - i, `${30 - i} ${long}`, NOW - i * 1000));
-    const text = profileText(newestFirst, 45, NOW);
+    const text = profileText(newestFirst, 45);
     const lines = text.split('\n').filter((l) => l.startsWith('- '));
     expect(lines.join('\n').length).toBeLessThanOrEqual(MAX_PROFILE_CHARS);
     expect(lines[lines.length - 1]).toContain('30 x'); // the newest made it, last

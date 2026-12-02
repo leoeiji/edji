@@ -11,6 +11,8 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 - **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário e notificação. As rotinas rodam em Kotlin, mesmo com o app fechado.
 - **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: o que mudou, por categoria e quais contas se repetem.
 - **Memória.** O Edji guarda fatos sobre você e acontecimentos com data. O agente busca nessas memórias por palavra e por sentido. Com "Aprender com as conversas" ligado, ele anota sozinho o que você contou. Tudo pode ser visto, editado e apagado na tela "Memória".
+- **Nutrição.** Você conta o que comeu ("almocei arroz, feijão e frango") e o Edji anota por refeição, com os valores da tabela TACO, que vem dentro do app. O que a tabela não tem entra como estimativa, marcada. Mande o PDF da sua nutricionista no chat e o Edji monta um rascunho com as metas e as refeições; o plano só vale depois que você confere e toca em "Salvar plano". Também lê a foto de um rótulo (e confirma com você antes de guardar), repete refeições, avisa à noite se você esqueceu de anotar uma refeição (por uma rotina) e gera o relatório da semana para a nutri, em PDF ou planilha, que você compartilha pelo Android. As telas Hoje, Semana e Plano ficam no grupo "Saúde" da aba lateral. O que você come e o seu plano nunca viram memória.
+- **Datas e horas.** O agente sabe o dia e a hora em toda resposta e faz contas de datas no próprio app: "sexta que vem", quanto falta, dias úteis e feriados nacionais.
 - **Skills.** São instruções que o agente carrega quando precisa. Algumas vêm com o app; outras você ou o próprio agente escrevem.
 - **Conexões MCP.** Você liga servidores MCP remotos, como o do GitHub, e o agente ganha as ferramentas deles. Na tela "MCP", cada ferramenta fica desligada, pede sua aprovação a cada uso ou roda sozinha. Quando uma pede aprovação, o chat mostra **Permitir** e **Recusar**, e a resposta continua depois do toque.
 - **Uso.** Cada resposta mostra os tokens que gastou. A tela "Uso" mostra o mês.
@@ -39,7 +41,8 @@ Para receber as versões de teste pelo próprio app, ligue **Versões de teste**
 - **O áudio nunca sai do aparelho**, e a transcrição é feita nele.
 - **Servidores MCP que você ligar** recebem o que o agente manda nas chamadas às ferramentas que você liberou, junto com o seu token. A lista de ferramentas que o agente vê só muda quando você toca em "Atualizar"; numa conversa, o app relê a lista do servidor uma vez por sessão, antes da primeira chamada, porque o servidor exige. O token fica no armazenamento seguro do aparelho. As rotinas nunca usam MCP.
 - **Rotinas que perguntam ao agente** usam o texto de uma notificação sem você estar presente. Por isso têm uma autorização própria, desligada por padrão.
-- **Ficam no celular:** conversas, memórias, finanças, rotinas, métricas de uso e os tokens dos servidores MCP.
+- **Ficam no celular:** conversas, memórias, finanças, refeições e planos alimentares, rotinas, métricas de uso e os tokens dos servidores MCP.
+- **Tabela de alimentos:** os valores vêm da Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição, NEPA/Unicamp, que permite a reprodução citando a fonte.
 - **Procurar atualização** é uma consulta ao GitHub. Só acontece quando você toca em "Procurar" ou liga a verificação diária.
 
 Os detalhes estão em [Princípios, no AGENTS.md](AGENTS.md#princípios) e nas decisões de cada função.
@@ -81,8 +84,9 @@ app/
     ui/                 componentes do Edji
     features/           chat, configurações, permissões, skills, MCP, registro
     agent/              agente (AI SDK + OpenRouter), modelo leve, hooks
-    core/               plugins, banco e migrações, conversas, uso, atualização, MCP
-    plugins/            routines, finance, usage, memory
+    core/               plugins, banco e migrações, datas, conversas, uso, atualização, MCP
+    plugins/            routines, finance, usage, memory, time, nutrition
+  scripts/              ícones e a tabela TACO (taco.py)
   modules/edji-assistant/
     android/            Kotlin: sessão de voz, STT, caixa de entrada, motor de rotinas
 docs/decisions/         ADRs
@@ -108,6 +112,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0012](docs/decisions/0012-memoria.md) | Memória |
 | [0013](docs/decisions/0013-conexoes-mcp.md) | Conexões MCP e aprovação de tools |
 | [0014](docs/decisions/0014-identidade-balao-e-camadas-do-frontend.md) | Identidade Balão, tokens e camadas do frontend |
+| [0015](docs/decisions/0015-nutricao-e-tempo.md) | Nutrição, grupo Saúde, linha "Agora" e plugin de tempo |
 
 ### Lançar uma versão
 

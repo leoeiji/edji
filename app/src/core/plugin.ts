@@ -21,8 +21,12 @@ export type PluginContext = {
   enabledTools(): Promise<Tool<any>[]>;
 };
 
-/** Result of running a tool: a short reply for the voice session ("Anotado."). */
-export type ToolResult = { ok: boolean; reply: string };
+/**
+ * Result of running a tool: a short reply for the voice session ("Anotado.").
+ * [notify]: a routine `run_tool` firing shows it as a notification (the
+ * reminder "o jantar ainda está vazio"); ignored anywhere else.
+ */
+export type ToolResult = { ok: boolean; reply: string; notify?: string };
 
 /** Subset of JSON Schema for one value. Nested objects and lists describe richer inputs, like a routine. */
 export type ValueSchema =
@@ -58,13 +62,19 @@ export type Tool<P = Record<string, unknown>> = {
    * avoid duplicates, since a failure can be retried.
    */
   routineAction?: boolean;
+  /**
+   * The data this tool handles never becomes a memory (what the person ate,
+   * their diet plan): a turn that calls it is skipped by the memory's
+   * extraction, whatever else was said in it.
+   */
+  keepOutOfMemory?: boolean;
 };
 
 /** A screen shown as an item of the app's side panel. */
 export type PluginView = {
   title: string;
-  /** `agent` puts the item inside the side panel's "Agente" group, after Skills. */
-  group?: 'agent';
+  /** `agent` puts the item inside the side panel's "Agente" group, after Skills; `health` in the "Saúde" group. */
+  group?: 'agent' | 'health';
   Component: ComponentType<{ ctx: PluginContext }>;
 };
 
