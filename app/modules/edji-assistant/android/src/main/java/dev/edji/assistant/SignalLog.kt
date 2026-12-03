@@ -26,9 +26,9 @@ object SignalLog {
     private const val KEY_LAST_APP = "last_app"
     /** Never import more app history than this: the first import, or after a long silence. */
     private const val MAX_IMPORT_MS = 24L * 60 * 60 * 1000
-    /** How far back the "now" snapshot looks for links still up and places not left. */
-    private const val SNAPSHOT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
-    private const val SNAPSHOT_ROWS = 2_000
+    /** A link still up or a place not left counts as "now" for this long; older ones were likely missed events. */
+    private const val ONGOING_MAX_MS = 24L * 60 * 60 * 1000
+    private const val SNAPSHOT_ROWS = 500
 
     /** When each app's last notification was logged; in memory, so a restart may log one more. */
     private val lastNotification = HashMap<String, Long>()
@@ -37,11 +37,13 @@ object SignalLog {
 
     fun isRecording(context: Context): Boolean = prefs(context).getBoolean(KEY_RECORDING, false)
 
-    /** Turning it on starts the app history now, never in the past. */
-    fun setRecording(context: Context, recording: Boolean) {
+    /** Turning it on starts the app history now, never in the past. Returns whether it changed. */
+    fun setRecording(context: Context, recording: Boolean): Boolean {
+        if (recording == isRecording(context)) return false
         val edit = prefs(context).edit().putBoolean(KEY_RECORDING, recording)
-        if (recording && !isRecording(context)) edit.putLong(KEY_USAGE_IMPORTED_AT, System.currentTimeMillis())
-        edit.apply()
+        if (recording) edit.putLong(KEY_USAGE_IMPORTED_AT, System.currentTimeMillis())
+        edit.commit()
+        return true
     }
 
     /** Logs one signal, after the app openings that came before it. Nothing while recording is off. */
@@ -75,7 +77,10 @@ object SignalLog {
         importAppUsage(context)
         val now = System.currentTimeMillis()
         val state = if (isRecording(context)) {
-            SignalState.snapshot(SignalStore.get(context).recent(now - SNAPSHOT_WINDOW_MS, SNAPSHOT_ROWS))
+            val store = SignalStore.get(context)
+            val links = store.recent(now - ONGOING_MAX_MS, SNAPSHOT_ROWS, SignalState.SNAPSHOT_KINDS)
+            val app = store.recent(now - ONGOING_MAX_MS, 1, listOf("app.opened"))
+            SignalState.snapshot(links + app, now, ONGOING_MAX_MS)
         } else {
             SignalSnapshot(emptyList(), null, null)
         }

@@ -6,6 +6,8 @@ import org.junit.Test
 
 class SignalStateTest {
 
+    private val NOW = 100L
+    private val DAY = 1_000L
     private var nextId = 0L
     private fun s(at: Long, kind: String, subject: String, label: String = subject) = Signal(++nextId, at, kind, subject, label)
 
@@ -19,6 +21,8 @@ class SignalStateTest {
                 s(40, "bluetooth.connected", "AA", "Carro"),
                 s(50, "bluetooth.disconnected", "BB", "Fone"),
             ).shuffled(),
+            NOW,
+            DAY,
         )
         assertEquals(listOf(Ongoing("AA", "Carro", 40)), snap.bluetooth)
     }
@@ -32,15 +36,30 @@ class SignalStateTest {
                 s(30, "place.enter", "trabalho", "Trabalho"),
                 s(35, "wifi.connected", "Escritorio"),
             ),
+            NOW,
+            DAY,
         )
         assertEquals(Ongoing("trabalho", "Trabalho", 30), snap.place)
-        assertNull(SignalState.snapshot(listOf(s(10, "place.enter", "casa"), s(20, "place.exit", "casa"))).place)
+        assertNull(SignalState.snapshot(listOf(s(10, "place.enter", "casa"), s(20, "place.exit", "casa")), NOW, DAY).place)
+    }
+
+    @Test
+    fun `a link or place too old to trust is left out`() {
+        val snap = SignalState.snapshot(
+            listOf(s(10, "bluetooth.connected", "AA", "Carro"), s(10, "place.enter", "casa", "Casa"), s(50, "bluetooth.connected", "BB", "Fone")),
+            now = 70,
+            maxAgeMs = 30,
+        )
+        assertEquals(listOf(Ongoing("BB", "Fone", 50)), snap.bluetooth)
+        assertNull(snap.place)
     }
 
     @Test
     fun `the last app is the newest opening`() {
         val snap = SignalState.snapshot(
             listOf(s(10, "app.opened", "com.spotify.music", "Spotify"), s(20, "app.opened", "com.whatsapp", "WhatsApp"), s(30, "notification.posted", "com.nubank")),
+            NOW,
+            DAY,
         )
         assertEquals(Ongoing("com.whatsapp", "WhatsApp", 20), snap.lastApp)
     }

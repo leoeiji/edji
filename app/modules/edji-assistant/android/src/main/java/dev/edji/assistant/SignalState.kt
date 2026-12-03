@@ -29,17 +29,22 @@ object SignalState {
         "app.opened",
     )
 
+    /** Kinds the snapshot rebuilds from; the rest can't crowd them out of the rows it reads. */
+    val SNAPSHOT_KINDS = listOf("bluetooth.connected", "bluetooth.disconnected", "place.enter", "place.exit")
+
     /**
      * Rebuilds the current state from [signals] (any order). Per device and
      * per place only the newest event counts: connected or entered means it
-     * still holds. Of several places entered and not left, the newest wins.
+     * still holds, unless it began more than [maxAgeMs] before [now]: a missed
+     * disconnect or exit must not tell the agent a stale fact every turn.
+     * Of several places entered and not left, the newest wins.
      */
-    fun snapshot(signals: List<Signal>): SignalSnapshot {
+    fun snapshot(signals: List<Signal>, now: Long, maxAgeMs: Long): SignalSnapshot {
         val newest = signals.sortedByDescending { it.at }
         fun stillOn(prefix: String, on: String): List<Ongoing> =
             newest.filter { it.kind.startsWith(prefix) }
                 .distinctBy { it.subject }
-                .filter { it.kind == on }
+                .filter { it.kind == on && now - it.at <= maxAgeMs }
                 .map { Ongoing(it.subject, it.label, it.at) }
         val app = newest.firstOrNull { it.kind == "app.opened" }
         return SignalSnapshot(

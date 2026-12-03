@@ -286,8 +286,9 @@ class EdjiAssistantModule : Module() {
 
         /** Records signals (the Contexto plugin is on) or stops; Wi-Fi and places are watched again to match. */
         AsyncFunction("setSignalsRecording") { recording: Boolean ->
-            SignalLog.setRecording(context, recording)
-            RoutineEngine.sync(context)
+            // Called on every app start with the plugin's state: sync only when it changed, on the engine thread.
+            val app = context.applicationContext
+            if (SignalLog.setRecording(app, recording)) RoutineEngine.post { RoutineEngine.sync(app) }
         }
 
         Function("isSignalsRecording") { SignalLog.isRecording(context) }
