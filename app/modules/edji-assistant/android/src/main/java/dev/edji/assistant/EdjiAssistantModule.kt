@@ -282,6 +282,25 @@ class EdjiAssistantModule : Module() {
             RoutineEngine.sync(context)
         }
 
+        // Signal log (ADR 0018)
+
+        /** Records signals (the Contexto plugin is on) or stops; Wi-Fi and places are watched again to match. */
+        AsyncFunction("setSignalsRecording") { recording: Boolean ->
+            SignalLog.setRecording(context, recording)
+            RoutineEngine.sync(context)
+        }
+
+        Function("isSignalsRecording") { SignalLog.isRecording(context) }
+
+        /** Signals since [since] (epoch ms), newest first; only [kinds] when not empty. */
+        AsyncFunction("recentSignals") { since: Double, limit: Int, kinds: List<String> ->
+            SignalLog.recent(context, since.toLong(), limit.coerceIn(1, 500), kinds)
+        }
+
+        AsyncFunction("currentContext") { SignalLog.currentContext(context) }
+
+        AsyncFunction("clearSignals") { SignalLog.clear(context) }
+
         // Permissions (ADR 0005)
 
         Function("permissionStatus") { ids: List<String> -> ids.associateWith { DevicePermissions.status(context, it) } }

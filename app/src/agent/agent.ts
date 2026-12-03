@@ -173,7 +173,7 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   if (!settings.model) return { status: 'setup', reply: MESSAGES.noModel };
 
   const startedAt = Date.now();
-  const instructions = await unlessAborted(
+  const start = await unlessAborted(
     hooks.turnStart({
       origin,
       model: settings.model,
@@ -184,22 +184,23 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     }),
     signal,
   );
-  // The clock changes every turn. A conversation keeps its system prompt byte-identical, so the
-  // provider can cache it and the history after it: the "agora" line rides on the newest message.
-  // Routines have no history to keep: there it ends the instructions.
+  // The clock and the plugins' context (ADR 0018) change every turn. A conversation keeps its system
+  // prompt byte-identical, so the provider can cache it and the history after it: those lines ride on
+  // the newest message. Routines have no history to keep: there they end the instructions.
   const at = (input.now ?? Date.now)();
   const inHistory = origin.source === 'chat' || origin.source === 'voice';
   const called: string[] = [];
+  const turnLines = start ? [nowLine(at), ...start.context].join('\n') : '';
   const result: AgentResult =
-    instructions === null
+    start === null
       ? { status: 'cancelled', reply: '' }
       : await streamTurn(
           { ...input, hooks, origin },
           settings.apiKey,
           settings.model,
-          inHistory ? instructions : withNow(instructions, at),
+          inHistory ? start.instructions : `${start.instructions}\n\n${turnLines}`,
           called,
-          inHistory ? nowLine(at) : null,
+          inHistory ? turnLines : null,
         );
   const keepOut = (tools ?? []).some((t) => t.keepOutOfMemory && called.includes(t.name));
   hooks.emit({

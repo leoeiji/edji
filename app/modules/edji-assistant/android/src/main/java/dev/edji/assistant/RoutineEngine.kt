@@ -83,9 +83,11 @@ object RoutineEngine {
     fun sync(context: Context, afterBoot: Boolean = false) {
         val app = context.applicationContext
         val routines = active(app)
+        // The signal log (ADR 0018) watches Wi-Fi and every saved place even with no routine for them.
+        val recording = SignalLog.isRecording(app)
         syncTime(app, routines)
-        syncPlaces(app, routines, afterBoot)
-        syncWifi(app, routines.any { it.trigger.optString("kind") == "wifi" })
+        syncPlaces(app, routines, afterBoot, allPlaces = recording)
+        syncWifi(app, recording || routines.any { it.trigger.optString("kind") == "wifi" })
         val due = RoutineStore.get(app).nextDueAt()
         if (due != null) scheduleQueueWakeup(app, due)
     }
@@ -110,10 +112,10 @@ object RoutineEngine {
      * radius reports "entering", so re-adding unchanged places on every sync
      * would fire their routines again. Each place is kept as `id|lat|lng|radius`.
      */
-    private fun syncPlaces(context: Context, routines: List<Routine>, afterBoot: Boolean) {
+    private fun syncPlaces(context: Context, routines: List<Routine>, afterBoot: Boolean, allPlaces: Boolean) {
         val location = context.getSystemService(LocationManager::class.java)
         val ids = routines.filter { it.trigger.optString("kind") == "place" }.map { it.trigger.getString("placeId") }.toSet()
-        val places = RoutineStore.get(context).listPlaces().filter { it.id in ids }
+        val places = RoutineStore.get(context).listPlaces().filter { allPlaces || it.id in ids }
         val wanted = places.associateBy { "${it.id}|${it.latitude}|${it.longitude}|${it.radiusM}" }
         val previous = if (afterBoot) emptySet() else prefs(context).getStringSet(KEY_PLACES, emptySet()).orEmpty()
         for (key in previous - wanted.keys) location.removeProximityAlert(placePendingIntent(context, key.substringBefore('|')))
@@ -159,6 +161,7 @@ object RoutineEngine {
     fun onBluetooth(context: Context, address: String, name: String, connected: Boolean) {
         val event = if (connected) "connected" else "disconnected"
         AssistantLog.log("rotinas: Bluetooth $event: $name")
+        SignalLog.record(context, "bluetooth.$event", address.uppercase(), name)
         fire(context, mapOf("device_name" to name, "device_address" to address), null) { t ->
             t.optString("kind") == "bluetooth" && t.optString("event") == event &&
                 t.optJSONObject("device")?.optString("address").equals(address, ignoreCase = true)
@@ -173,6 +176,8 @@ object RoutineEngine {
         if (last == now) return
         prefs.edit().putString(KEY_WIFI_SSID, now).apply()
         AssistantLog.log("rotinas: Wi-Fi ${last ?: "nenhum"} → ${now ?: "nenhum"}")
+        if (last != null) SignalLog.record(context, "wifi.disconnected", last, last)
+        if (now != null) SignalLog.record(context, "wifi.connected", now, now)
         if (last != null) fire(context, mapOf("ssid" to last), null) { t -> isWifi(t, "disconnected", last) }
         if (now != null) fire(context, mapOf("ssid" to now), null) { t -> isWifi(t, "connected", now) }
     }
@@ -181,6 +186,7 @@ object RoutineEngine {
         val event = if (entering) "enter" else "exit"
         val name = RoutineStore.get(context).listPlaces().firstOrNull { it.id == placeId }?.name ?: placeId
         AssistantLog.log("rotinas: lugar $event: $name")
+        SignalLog.record(context, "place.$event", placeId, name)
         fire(context, mapOf("place_name" to name), null) { t ->
             t.optString("kind") == "place" && t.optString("event") == event && t.optString("placeId") == placeId
         }
@@ -198,11 +204,9 @@ object RoutineEngine {
             if (!seenKeys.add(dedupe)) return
             if (seenKeys.size > MAX_SEEN_KEYS) seenKeys.remove(seenKeys.first())
         }
-        val label = try {
-            context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(packageName, 0)).toString()
-        } catch (e: Exception) {
-            packageName
-        }
+        val label = SignalLog.appLabel(context, packageName)
+        // Only which app posted it: notification text never goes to the signal log (ADR 0018).
+        SignalLog.record(context, "notification.posted", packageName, label, postedAt)
         val input = mapOf(
             "app_name" to label,
             "notification_title" to title,

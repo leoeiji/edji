@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core';
 import type { PermissionId, PermissionStatus } from '../../src/core/permissions';
+import type { DeviceContext, DeviceSignal, SignalKind } from '../../src/plugins/context/types';
 import type {
   BluetoothDevice,
   Place,
@@ -53,7 +54,23 @@ type EdjiAssistantNative = {
   addListener(event: 'onLog', listener: (e: { line: string }) => void): EventSubscription;
   addListener(event: 'onUpdate', listener: (e: UpdateEvent) => void): EventSubscription;
 } & RoutinesNative &
+  SignalsNative &
   UpdateNative;
+
+/**
+ * The signal log (ADR 0018), in `edji-signals.db`, which only the native side
+ * opens. Recording follows the Contexto plugin's switch.
+ */
+type SignalsNative = {
+  /** Starts or stops recording; Wi-Fi and every saved place are watched while it is on. */
+  setSignalsRecording(recording: boolean): Promise<void>;
+  isSignalsRecording(): boolean;
+  /** Signals since [since] (epoch ms), newest first; only [kinds] when not empty. */
+  recentSignals(since: number, limit: number, kinds: SignalKind[]): Promise<DeviceSignal[]>;
+  currentContext(): Promise<DeviceContext>;
+  /** Deletes every signal; resolves how many. */
+  clearSignals(): Promise<number>;
+};
 
 /** Progress and outcome of an in-app update (ADR 0007). `message` is short Portuguese, on `failed`. */
 export type UpdateEvent = {

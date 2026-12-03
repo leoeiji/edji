@@ -27,7 +27,11 @@ export type ToolCall = {
   signal?: AbortSignal;
 };
 
-/** Before the model is called. Handlers may add instructions. */
+/**
+ * Before the model is called. Handlers may add instructions, or context that
+ * changes every turn (ADR 0018), which rides on the newest message in the chat
+ * and the voice so the instructions stay cacheable.
+ */
 export type TurnStartEvent = {
   origin: HookOrigin;
   model: string;
@@ -39,7 +43,10 @@ export type TurnStartEvent = {
   /** Aborts when the turn is cancelled: there is no timeout, so a slow handler should listen to it. */
   signal?: AbortSignal;
 };
-export type TurnStartResult = { addInstructions?: string } | void;
+export type TurnStartResult = { addInstructions?: string; addContext?: string } | void;
+
+/** What `turn.start` handlers made of a turn: the final instructions and the context lines, in plugin order. */
+export type TurnStart = { instructions: string; context: string[] };
 
 /** After the model call ends, whatever the outcome. Observe only. */
 export type TurnEndEvent = {
@@ -84,8 +91,8 @@ export type ObserverEvent = { name: 'turn.end'; event: TurnEndEvent } | { name: 
  * plugins (`core/hooks.ts`), so `agent/` never knows the plugin registry.
  */
 export type HookDispatcher = {
-  /** Runs `turn.start` handlers in order; returns the final instructions. */
-  turnStart(event: TurnStartEvent): Promise<string>;
+  /** Runs `turn.start` handlers in order; returns the final instructions and the context lines. */
+  turnStart(event: TurnStartEvent): Promise<TurnStart>;
   /** Runs `tool.before` handlers in order; the first veto wins. */
   toolBefore(event: ToolBeforeEvent): Promise<{ veto: string } | { input: Record<string, unknown> }>;
   /** Queues an observer event: handlers run in order, after whatever was queued before, without blocking the caller. */
@@ -120,7 +127,7 @@ export function unlessAborted<T>(work: Promise<T>, signal: AbortSignal | undefin
 
 /** No plugin hooks: instructions and input go through unchanged. */
 export const NO_HOOKS: HookDispatcher = {
-  turnStart: async (e) => e.instructions,
+  turnStart: async (e) => ({ instructions: e.instructions, context: [] }),
   toolBefore: async (e) => ({ input: e.input }),
   emit: () => {},
   flush: async () => {},

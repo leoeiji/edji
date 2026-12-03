@@ -13,6 +13,7 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 - **Memória.** O Edji guarda fatos sobre você e acontecimentos com data. O agente busca nessas memórias por palavra e por sentido. Com "Aprender com as conversas" ligado, ele anota sozinho o que você contou. Tudo pode ser visto, editado e apagado na tela "Memória".
 - **Nutrição.** Você conta o que comeu ("almocei arroz, feijão e frango") e o Edji anota por refeição, com os valores da tabela TACO, que vem dentro do app; no chat, um cartão mostra o que foi anotado e como está o dia. O que a tabela não tem entra como estimativa, marcada. Mande o PDF da sua nutricionista no chat e o Edji monta um rascunho com as metas e as refeições; o plano só vale depois que você confere e toca em "Salvar plano". Para cadastrar um alimento seu, mande as fotos da embalagem e da tabela nutricional: o Edji mostra um cartão com os valores e a porção ("1 scoop = 30 g"), e só guarda quando você toca em Guardar; depois, "tomei 2 scoops" já vira 60 g. Também repete refeições, avisa à noite se você esqueceu de anotar uma refeição (por uma rotina) e gera o relatório da semana para a nutri, em PDF ou planilha, que você compartilha pelo Android. As telas Hoje, Semana, Plano e Alimentos ficam no grupo "Saúde" da aba lateral. O que você come e o seu plano nunca viram memória.
 - **Tom de voz.** Na tela "Tom", seis níveis de 0% a 100%, como o robô de *Interstellar*: humor, ironia (que pode zoar você), franqueza, formalidade, detalhe e iniciativa, com uma prévia e as predefinições Sério, Padrão e Descontraído. Também muda por voz: "Edji, humor 90%". Em dinheiro, erros, aprovações e saúde, ele fica neutro seja qual for o tom.
+- **Contexto.** Desligado por padrão. Ligado, o Edji registra no aparelho o que o celular percebe: Bluetooth, Wi-Fi, lugares salvos, de quais apps chegaram notificações (nunca o texto) e, se você liberar o "Acesso ao uso", quais apps você abre. A cada pedido no chat e na voz, o agente recebe uma linha com o momento ("no Wi-Fi Casa; Bluetooth conectado a Carro desde 18:40; bateria 54%") e pode consultar o histórico ("a que horas cheguei em casa?"). A tela "Contexto" mostra o momento e os sinais de hoje e de ontem, e apaga tudo. É a base para o Edji sugerir rotinas a partir dos seus hábitos (ADR 0018).
 - **Datas e horas.** O agente sabe o dia e a hora em toda resposta e faz contas de datas no próprio app: "sexta que vem", quanto falta, dias úteis e feriados nacionais.
 - **Skills.** São instruções que o agente carrega quando precisa. Algumas vêm com o app; outras você ou o próprio agente escrevem.
 - **Conexões MCP.** Você liga servidores MCP remotos, como o do GitHub, e o agente ganha as ferramentas deles. Na tela "MCP", cada ferramenta fica desligada, pede sua aprovação a cada uso ou roda sozinha. Quando uma pede aprovação, o chat mostra **Permitir** e **Recusar**, e a resposta continua depois do toque.
@@ -38,11 +39,12 @@ Para receber as versões de teste pelo próprio app, ligue **Versões de teste**
 - **Com a chave, vai para o OpenRouter:**
   - o texto da conversa e os anexos que você mandar;
   - o texto das memórias e das buscas, para gerar os embeddings;
-  - cada turno de conversa guardada, para o modelo leve, se a memória estiver aprendendo.
+  - cada turno de conversa guardada, para o modelo leve, se a memória estiver aprendendo;
+  - com o Contexto ligado, a linha do momento (lugar, Wi-Fi, Bluetooth, bateria e último app) em cada pedido do chat e da voz, se "Mandar contexto ao agente" estiver ligado, e os sinais que o agente consultar.
 - **O áudio nunca sai do aparelho**, e a transcrição é feita nele.
 - **Servidores MCP que você ligar** recebem o que o agente manda nas chamadas às ferramentas que você liberou, junto com o seu token. A lista de ferramentas que o agente vê só muda quando você toca em "Atualizar"; numa conversa, o app relê a lista do servidor uma vez por sessão, antes da primeira chamada, porque o servidor exige. O token fica no armazenamento seguro do aparelho. As rotinas nunca usam MCP.
 - **Rotinas que perguntam ao agente** usam o texto de uma notificação sem você estar presente. Por isso têm uma autorização própria, desligada por padrão.
-- **Ficam no celular:** conversas, memórias, finanças, refeições e planos alimentares, rotinas, métricas de uso e os tokens dos servidores MCP.
+- **Ficam no celular:** conversas, memórias, finanças, refeições e planos alimentares, rotinas, sinais do Contexto (por até 60 dias), métricas de uso e os tokens dos servidores MCP.
 - **Tabela de alimentos:** os valores vêm da Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição, NEPA/Unicamp, que permite a reprodução citando a fonte.
 - **Procurar atualização** é uma consulta ao GitHub. Só acontece quando você toca em "Procurar" ou liga a verificação diária.
 
@@ -86,7 +88,7 @@ app/
     features/           chat, configurações, permissões, skills, MCP, registro
     agent/              agente (AI SDK + OpenRouter), modelo leve, hooks
     core/               plugins, banco e migrações, datas, conversas, uso, atualização, MCP
-    plugins/            routines, finance, usage, memory, tone, time, nutrition
+    plugins/            routines, finance, usage, memory, tone, context, time, nutrition
   scripts/              ícones e a tabela TACO (taco.py)
   modules/edji-assistant/
     android/            Kotlin: sessão de voz, STT, caixa de entrada, motor de rotinas
@@ -116,6 +118,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0015](docs/decisions/0015-nutricao-e-tempo.md) | Nutrição, grupo Saúde, linha "Agora" e plugin de tempo |
 | [0016](docs/decisions/0016-telas-a2ui-no-chat.md) | Telas no chat com A2UI e "Meus alimentos" |
 | [0017](docs/decisions/0017-tom-de-voz.md) | Tom de voz ajustável |
+| [0018](docs/decisions/0018-sinais-e-contexto.md) | Sinais do aparelho, contexto e sugestões |
 
 ### Lançar uma versão
 
