@@ -1,5 +1,5 @@
 import type { AgentRoutineRun, PendingCommand, PendingRoutineRun, RoutineToolRun } from '../../../modules/edji-assistant';
-import { MESSAGES, ROUTINE_INSTRUCTIONS, runAgent } from '@/agent/agent';
+import { MESSAGES, PROACTIVE_INSTRUCTIONS, ROUTINE_INSTRUCTIONS, runAgent } from '@/agent/agent';
 import type { ToolBeforeEvent } from '@/agent/hooks';
 import { createDispatcher } from '../hooks';
 import {
@@ -8,6 +8,7 @@ import {
   messagesFor,
   processPendingCommands,
   processPendingRoutineRuns,
+  promptFor,
   routineReport,
   runRoutineTool,
   voiceChip,
@@ -130,13 +131,15 @@ describe('agent tools', () => {
 });
 
 describe('processPendingRoutineRuns', () => {
-  const run = (id: number, reply: 'silent' | 'notify' = 'silent'): AgentRoutineRun => ({
+  const run = (id: number, reply: AgentRoutineRun['reply'] = 'silent'): AgentRoutineRun => ({
     id,
     routineId: 'r1',
     kind: 'ask_agent',
     prompt: 'Registre: Compra aprovada de R$ 45,90 em PADARIA',
     reply,
     firedAt: 0,
+    proactive: false,
+    conversationId: null,
   });
   const toolRun = (id: number, tool: string, args: Record<string, unknown>): RoutineToolRun => ({
     id,
@@ -156,13 +159,13 @@ describe('processPendingRoutineRuns', () => {
     expect(await processPendingRoutineRuns()).toBe(1);
     expect(mockedRunAgent).not.toHaveBeenCalled();
     // The reply quotes the notification, so the run log keeps a generic detail.
-    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(8, 'done', 'finance.add: feito', null);
+    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(8, 'done', 'finance.add: feito', null, null);
   });
 
   it('fails a run_tool firing the tool refuses, so it reaches the failure queue', async () => {
     mockNative.pendingRoutineRuns.mockResolvedValueOnce([toolRun(9, 'finance.add', { amount: null, direction: 'out', description: 'x' })]);
     await processPendingRoutineRuns();
-    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(9, 'failed', 'Valor inválido. Use um número maior que zero, em reais.', null);
+    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(9, 'failed', 'Valor inválido. Use um número maior que zero, em reais.', null, null);
   });
 
   it('blocks a run_tool firing whose plugin is off or whose tool is not a routine action', async () => {
@@ -171,11 +174,11 @@ describe('processPendingRoutineRuns', () => {
     mockNative.pendingRoutineRuns.mockResolvedValueOnce([toolRun(10, 'finance.add', {})]);
     await processPendingRoutineRuns();
     mockDb.getAllAsync.mockImplementation(async () => []);
-    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(10, 'blocked', 'finance.add não está disponível (plugin desligado?)', null);
+    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(10, 'blocked', 'finance.add não está disponível (plugin desligado?)', null, null);
 
     mockNative.pendingRoutineRuns.mockResolvedValueOnce([toolRun(11, 'finance.summary', {})]);
     await processPendingRoutineRuns();
-    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(11, 'blocked', 'finance.summary não está disponível (plugin desligado?)', null);
+    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(11, 'blocked', 'finance.summary não está disponível (plugin desligado?)', null, null);
   });
 
   it('runs the queued prompt without the routines tools and with the routine instructions', async () => {
@@ -188,7 +191,44 @@ describe('processPendingRoutineRuns', () => {
     expect(input.instructions).toBe(ROUTINE_INSTRUCTIONS);
     // Only routine actions: never routines tools, never finance.delete.
     expect(input.tools?.map((t) => t.name)).toEqual(['finance.add', 'nutrition.remind_if_missing']);
-    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(7, 'done', 'Agente respondeu', 'Gasto de R$ 45,90 registrado.');
+    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(7, 'done', 'Agente respondeu', 'Gasto de R$ 45,90 registrado.', null);
+  });
+
+  it('runs a proactive firing with reading tools only and the proactive instructions', async () => {
+    mockNative.pendingRoutineRuns.mockResolvedValueOnce([{ ...run(12, 'silent'), proactive: true, prompt: 'Prepare o bom dia.' }]);
+    mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Bom dia.' });
+    await processPendingRoutineRuns();
+    const input = mockedRunAgent.mock.calls[0][0];
+    expect(input.instructions).toBe(PROACTIVE_INSTRUCTIONS);
+    expect(input.origin).toEqual({ source: 'proactive', routineRunId: 12 });
+    const names = input.tools?.map((t) => t.name) ?? [];
+    expect(names).toEqual(expect.arrayContaining(['finance.summary', 'memory.search', 'time.resolve']));
+    // Nothing that writes, and never a wake-up of its own: the Edji can't keep waking itself.
+    expect(names).not.toContain('finance.add');
+    expect(names).not.toContain('routines.wake_at');
+    expect(names.every((n) => !n.startsWith('routines.') && !n.startsWith('skills.'))).toBe(true);
+  });
+
+  it('delivers a conversation reply to the Edji conversation and links the notification to it', async () => {
+    mockNative.pendingRoutineRuns.mockResolvedValueOnce([{ ...run(13, 'conversation'), proactive: true }]);
+    mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Bom dia. Hoje você tem uma reunião às 10h.' });
+    mockDb.runAsync.mockResolvedValue({ changes: 1, lastInsertRowId: 42 });
+    await processPendingRoutineRuns();
+    const inserts = mockDb.runAsync.mock.calls.map((c) => String(c[0]));
+    expect(inserts.some((sql) => sql.includes('INSERT INTO chat_conversations'))).toBe(true);
+    expect(inserts.some((sql) => sql.includes('INSERT INTO chat_messages'))).toBe(true);
+    expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(
+      13,
+      'done',
+      'Agente respondeu',
+      'Bom dia. Hoje você tem uma reunião às 10h.',
+      'edji://chat/42',
+    );
+  });
+
+  it('turns a wake-up into a reminder written from the request', () => {
+    expect(promptFor({ routineId: 'edji:wake', prompt: 'ver se a entrega chegou' })).toContain('“ver se a entrega chegou”');
+    expect(promptFor({ routineId: 'r1', prompt: 'Prepare o bom dia.' })).toBe('Prepare o bom dia.');
   });
 
   it('tells the agent the turn comes from the routine firing, for the hooks', async () => {

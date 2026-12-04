@@ -97,6 +97,15 @@ describe('groupConversations', () => {
       ['Antes', [3]],
     ]);
   });
+  it('keeps the Edji conversation first, whatever its last activity (ADR 0019)', () => {
+    const now = at(2026, 11, 27, 9);
+    const edji = { ...conv(9, at(2026, 10, 1)), origin: 'edji' as const };
+    const groups = groupConversations([conv(1, at(2026, 11, 27, 8)), edji], now);
+    expect(groups.map((g) => [g.title, g.items.map((c) => c.id)])).toEqual([
+      ['Do Edji', [9]],
+      ['Hoje', [1]],
+    ]);
+  });
 });
 
 describe('chatRows with screens (ADR 0016)', () => {

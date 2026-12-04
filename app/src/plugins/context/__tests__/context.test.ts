@@ -88,6 +88,10 @@ describe('hook, tool and settings', () => {
     for (const s of ['routine', 'title', 'memory'] as const) expect(await turnStart(start({ source: s }), ctx)).toBeUndefined();
   });
 
+  it('adds the line to a turn where the Edji speaks on its own too (ADR 0019)', async () => {
+    expect(await turnStart(start({ source: 'proactive', routineRunId: 1 }), ctx)).toEqual({ addContext: expect.any(String) });
+  });
+
   it('sends nothing once the person turns sharing off', async () => {
     expect(await isSharing(db)).toBe(true);
     await setSharing(db, false);

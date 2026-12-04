@@ -39,6 +39,7 @@ object DevicePermissions {
             )
             "install_updates" -> granted(AppUpdater.canInstall(context))
             "usage_access" -> granted(SignalLog.hasUsageAccess(context))
+            "calendar" -> granted(has(context, Manifest.permission.READ_CALENDAR))
             else -> "unavailable"
         }
 

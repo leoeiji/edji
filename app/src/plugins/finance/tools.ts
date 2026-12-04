@@ -140,6 +140,7 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'finance.summary',
+      readOnly: true,
       label: 'Resumo do mês',
       description: 'Soma os gastos e as entradas de um mês, com os gastos por categoria.',
       parameters: {
@@ -163,6 +164,7 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'finance.recent',
+      readOnly: true,
       label: 'Registros recentes',
       description:
         'Lista os gastos e entradas mais novos, com id e data no fuso da pessoa. ' +

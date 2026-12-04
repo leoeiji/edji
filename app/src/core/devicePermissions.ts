@@ -10,6 +10,7 @@ const ANDROID_RUNTIME: Partial<Record<PermissionId, AndroidPermission>> = {
   notifications: PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
   nearby_devices: PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
   fine_location: PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+  calendar: PermissionsAndroid.PERMISSIONS.READ_CALENDAR,
   // Android 11+ answers this request by opening the location screen ("Permitir o tempo todo").
   background_location: PermissionsAndroid.PERMISSIONS.ACCESS_BACKGROUND_LOCATION,
 };

@@ -111,15 +111,20 @@ export type ConversationGroup = { title: string; items: Conversation[] };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Group of the Edji's own conversation (ADR 0019), always first. */
+export const EDJI_GROUP_TITLE = 'Do Edji';
+
 /**
- * Conversations by last activity, in the side panel's groups: Hoje, Ontem,
- * Esta semana (the last 7 days) and Antes. Empty groups are left out.
+ * Conversations by last activity, in the side panel's groups: the Edji's own
+ * conversation first (ADR 0019), then Hoje, Ontem, Esta semana (the last 7
+ * days) and Antes. Empty groups are left out.
  */
 export function groupConversations(conversations: Conversation[], now: number): ConversationGroup[] {
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
   const today = midnight.getTime();
   const groups: ConversationGroup[] = [
+    { title: EDJI_GROUP_TITLE, items: [] },
     { title: 'Hoje', items: [] },
     { title: 'Ontem', items: [] },
     { title: 'Esta semana', items: [] },
@@ -127,7 +132,7 @@ export function groupConversations(conversations: Conversation[], now: number): 
   ];
   for (const c of conversations) {
     const at = c.updatedAt;
-    const index = at >= today ? 0 : at >= today - DAY_MS ? 1 : at >= today - 6 * DAY_MS ? 2 : 3;
+    const index = c.origin === 'edji' ? 0 : at >= today ? 1 : at >= today - DAY_MS ? 2 : at >= today - 6 * DAY_MS ? 3 : 4;
     groups[index].items.push(c);
   }
   return groups.filter((g) => g.items.length > 0);

@@ -20,6 +20,7 @@ function kindsFor(kind: string | undefined): SignalKind[] | null {
 export function contextTools(source: SignalSource = NATIVE_SIGNALS, now: () => number = Date.now): Tool<any>[] {
   const recent: Tool<RecentParams> = {
     name: 'context.recent',
+    readOnly: true,
     label: 'Ver sinais do aparelho',
     description:
       'Lista o que o aparelho percebeu nas últimas horas: Bluetooth conectado e desconectado, Wi-Fi, lugares salvos (chegou, saiu), ' +

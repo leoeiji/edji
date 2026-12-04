@@ -148,6 +148,19 @@ export const ROUTINE_INSTRUCTIONS = [
   'Use as ferramentas quando fizer sentido e responda em português do Brasil, em uma ou duas frases, sem markdown.',
 ].join(' ');
 
+/**
+ * Instructions for a turn where the Edji speaks on its own (ADR 0019): a moment
+ * the person turned on (the morning brief) or a reminder they asked for. Read
+ * later, in the Edji's conversation and a notification. Only reading tools.
+ */
+export const PROACTIVE_INSTRUCTIONS = [
+  'Você é o Edji, um assistente no celular, falando por conta própria: ninguém pediu agora.',
+  'O pedido abaixo vem de um momento que a pessoa ligou, como o bom dia, ou de um lembrete que ela mesma pediu.',
+  'A resposta vai para a conversa Edji e para uma notificação: comece pelo que importa, em português do Brasil, curto e direto, sem markdown pesado.',
+  'Use só o que as ferramentas e o contexto trazem; não invente compromissos, valores nem notícias. Se não houver nada útil, diga isso em uma frase.',
+  'Em dinheiro, saúde, comida e corpo, fique neutro: sem comemorar, sem piada e sem conselho que ninguém pediu.',
+].join(' ');
+
 export const MESSAGES = {
   noKey: 'Falta a chave do OpenRouter. Coloque a chave e o modelo nas configurações.',
   noModel: 'Falta escolher o modelo. Coloque o ID do modelo nas configurações.',

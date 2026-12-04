@@ -28,10 +28,12 @@ class EdjiAssistantModule : Module() {
         )
     }
 
+    private val traceListener: (StoredTrace) -> Unit = { t -> sendEvent("onTrace", traceToMap(t)) }
+
     override fun definition() = ModuleDefinition {
         Name("EdjiAssistant")
 
-        Events("onLog", "onUpdate")
+        Events("onLog", "onUpdate", "onTrace")
 
         // Re-registers routine triggers on every app start, not only at boot, and drops the APK of a finished update.
         OnCreate {
@@ -44,10 +46,13 @@ class EdjiAssistantModule : Module() {
         OnStartObserving {
             AssistantLog.addListener(logListener)
             AppUpdater.addListener(updateListener)
+            // Traces reach JS only while a screen listens ("Ao vivo", ADR 0019).
+            RoutineEngine.addTraceListener(traceListener)
         }
         OnStopObserving {
             AssistantLog.removeListener(logListener)
             AppUpdater.removeListener(updateListener)
+            RoutineEngine.removeTraceListener(traceListener)
         }
 
         /** Pending voice commands, oldest first, each with the earlier turns of its session. */
@@ -149,6 +154,14 @@ class EdjiAssistantModule : Module() {
             RoutineJson.routineToMap(routine)
         }
 
+        /** Stores one of the Edji's own routines, a moment (ADR 0019), with the same checks. */
+        AsyncFunction("saveEdjiRoutine") { draft: Map<String, Any?> ->
+            val routine = RoutineStore.get(context).insertRoutine(validated(draft), RoutineJson.EDJI)
+            RoutineEngine.sync(context)
+            AssistantLog.log("rotinas: momento criado ${routine.name}")
+            RoutineJson.routineToMap(routine)
+        }
+
         /** Replaces a routine with a validated draft (examples included). Null if the id is unknown. */
         AsyncFunction("updateRoutine") { id: String, draft: Map<String, Any?> ->
             val store = RoutineStore.get(context)
@@ -245,7 +258,12 @@ class EdjiAssistantModule : Module() {
                 if (it.kind == "run_tool") {
                     base + mapOf("tool" to it.payload.optString("tool"), "args" to RoutineJson.toValue(it.payload.optJSONObject("args") ?: JSONObject()))
                 } else {
-                    base + mapOf("prompt" to it.prompt, "reply" to it.reply)
+                    base + mapOf(
+                        "prompt" to it.prompt,
+                        "reply" to it.reply,
+                        "proactive" to it.payload.optBoolean("proactive", false),
+                        "conversationId" to it.payload.optLong("conversation_id", 0L).takeIf { id -> id > 0 }?.toDouble(),
+                    )
                 }
             }
         }
@@ -254,7 +272,7 @@ class EdjiAssistantModule : Module() {
          * Reports a queued firing: `done`, `failed` (also kept in the failure
          * queue), `blocked` or `retry` (kept queued, retried later).
          */
-        AsyncFunction("completeRoutineRun") { id: Double, outcome: String, detail: String, notifyText: String? ->
+        AsyncFunction("completeRoutineRun") { id: Double, outcome: String, detail: String, notifyText: String?, link: String? ->
             val store = RoutineStore.get(context)
             val run = store.queued(id.toLong()) ?: return@AsyncFunction false
             if (outcome == "retry") {
@@ -262,14 +280,64 @@ class EdjiAssistantModule : Module() {
                 return@AsyncFunction true
             }
             require(outcome in setOf("done", "failed", "blocked")) { "Unknown outcome $outcome" }
+            val traceId = run.payload.optLong("trace_id", 0L)
             store.finish(run.id)
             store.recordRun(run.routineId, outcome, detail, run.firedAt)
             if (outcome == "failed") keepFailure(run, detail)
+            val delivered = notifyText != null
             if (notifyText != null) {
                 val name = store.getRoutine(run.routineId)?.name ?: "Edji"
-                ActionRunner.notifyReply(context, name, notifyText)
+                ActionRunner.notifyReply(context, name, notifyText, link)
+            }
+            if (traceId > 0) {
+                val nodes = when {
+                    run.kind == "run_tool" -> listOf("agente")
+                    outcome == "blocked" -> listOf("agente")
+                    delivered -> listOf("agente", "rede", "entrega")
+                    else -> listOf("agente", "rede")
+                }
+                store.extendBranch(traceId, run.payload.optInt("branch", 0), nodes, outcome, detail)?.let { store.getTrace(traceId)?.let(RoutineEngine::emitTrace) }
             }
             true
+        }
+
+        /** "O Edji pode falar sozinho" (ADR 0019). Off by default. */
+        Function("isProactiveAllowed") { RoutineEngine.isProactiveAllowed(context) }
+
+        Function("setProactiveAllowed") { allowed: Boolean -> RoutineEngine.setProactiveAllowed(context, allowed) }
+
+        /**
+         * Stores a wake-up the agent asked for (ADR 0019): at [at] (epoch ms) the
+         * prompt goes to the agent and the answer to [conversationId]. Resolves
+         * null, or a short Portuguese reason it wasn't stored.
+         */
+        AsyncFunction("scheduleWake") { at: Double, prompt: String, conversationId: Double? ->
+            RoutineEngine.scheduleWake(context, at.toLong(), prompt.trim().take(300), conversationId?.toLong())
+        }
+
+        /** What "Ao vivo" shows (ADR 0019): the state, the next timers, the gate and the traces of the last 24 h. */
+        AsyncFunction("engineSnapshot") {
+            val store = RoutineStore.get(context)
+            val now = System.currentTimeMillis()
+            mapOf(
+                "facts" to store.facts().values.map { mapOf("key" to it.key, "label" to it.label, "since" to it.since.toDouble()) },
+                "wifi" to RoutineEngine.currentSsid(context),
+                "charging" to SignalLog.charging(context),
+                "timers" to store.upcomingTimers(now, 5).map { mapOf("id" to it.id.toDouble(), "kind" to it.kind, "label" to it.label, "at" to it.at.toDouble()) },
+                "traces" to store.traces(now - EngineRules.TRACE_TTL_MS).map(::traceToMap),
+                "gate" to mapOf(
+                    "spokenToday" to RoutineEngine.spokenToday(context),
+                    "limit" to EngineRules.DAILY_LIMIT,
+                    "proactiveAllowed" to RoutineEngine.isProactiveAllowed(context),
+                    "agentAllowed" to RoutineEngine.isAgentAllowed(context),
+                ),
+                "recording" to SignalLog.isRecording(context),
+            )
+        }
+
+        /** Events of the phone's calendar between [from] and [to] (epoch ms), read on the device. Empty without the permission. */
+        AsyncFunction("calendarEvents") { from: Double, to: Double ->
+            CalendarSource.read(context, from.toLong(), to.toLong()).map(CalendarSource::toMap)
         }
 
         Function("isRoutinesAgentAllowed") { RoutineEngine.isAgentAllowed(context) }
@@ -337,6 +405,9 @@ class EdjiAssistantModule : Module() {
         val routine = RoutineStore.get(context).getRoutine(run.routineId) ?: return
         RoutineEngine.reportFailure(context, routine, "action", "ação ${run.actionIndex + 1}", reason, run.input)
     }
+
+    private fun traceToMap(t: StoredTrace): Map<String, Any?> =
+        mapOf("id" to t.id.toDouble(), "at" to t.at.toDouble(), "kind" to t.kind, "label" to t.label, "recorded" to t.recorded, "branches" to RoutineJson.toValue(t.branches))
 
     private fun placeToMap(p: Place): Map<String, Any> =
         mapOf("id" to p.id, "name" to p.name, "latitude" to p.latitude, "longitude" to p.longitude, "radiusM" to p.radiusM)

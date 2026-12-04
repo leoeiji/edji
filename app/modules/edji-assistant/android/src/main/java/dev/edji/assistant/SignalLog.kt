@@ -155,6 +155,9 @@ object SignalLog {
         return setOfNotNull(context.packageName, home, "com.android.systemui")
     }
 
+    /** Whether the phone is charging now; null when Android doesn't say. */
+    fun charging(context: Context): Boolean? = battery(context)?.get("charging") as? Boolean
+
     private fun battery(context: Context): Map<String, Any>? {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)

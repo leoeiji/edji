@@ -52,6 +52,7 @@ export function timeTools(now: () => number = Date.now): Tool<any>[] {
   return [
     {
       name: 'time.resolve',
+      readOnly: true,
       label: 'Calcular data',
       description:
         'Acha uma data a partir de hoje (ou de base): um dia da semana ("sexta que vem"), um dia do mês ("dia 5") ou um deslocamento ' +
@@ -100,6 +101,7 @@ export function timeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'time.between',
+      readOnly: true,
       label: 'Contar tempo',
       description:
         'Quanto tempo entre duas datas (dias, semanas, dias úteis sem feriados nacionais) ou dois horários (horas e minutos). ' +
@@ -136,6 +138,7 @@ export function timeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'time.add',
+      readOnly: true,
       label: 'Somar horas',
       description: 'Soma ou subtrai minutos e horas de um horário ("daqui a 40 minutos", "2h30 depois das 14h").',
       parameters: {
@@ -159,6 +162,7 @@ export function timeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'time.calendar',
+      readOnly: true,
       label: 'Ver calendário',
       description: 'Sobre um dia: dia da semana, semana do ano, dia do ano, último dia do mês e se é feriado nacional.',
       parameters: {
@@ -176,6 +180,7 @@ export function timeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'time.holidays',
+      readOnly: true,
       label: 'Ver feriados',
       description: 'Feriados nacionais e pontos facultativos federais de um ano. Estaduais e municipais ficam de fora.',
       parameters: {

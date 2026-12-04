@@ -71,6 +71,12 @@ export type Tool<P = Record<string, unknown>> = {
    * extraction, whatever else was said in it.
    */
   keepOutOfMemory?: boolean;
+  /**
+   * Only reads data on the device, with no network and no change: the only
+   * tools a turn where the Edji speaks on its own gets (ADR 0019), since nobody
+   * is there to check what it does.
+   */
+  readOnly?: boolean;
 };
 
 /**

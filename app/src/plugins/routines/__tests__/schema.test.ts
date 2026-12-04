@@ -226,3 +226,40 @@ describe('steps, references and run_tool', () => {
     );
   });
 });
+
+describe('conditions, sequences and the calendar (ADR 0019)', () => {
+  const morning = { id: 'manha', kind: 'when', all: [{ is: 'weekday' }, { is: 'before', time: '09:00' }] };
+  const leftHome = { id: 'saiu', kind: 'after', signal: 'place.exit', subject: 'home', label: 'Casa', withinMin: 15 };
+
+  it('keeps when and after steps, always stopping quietly', () => {
+    const r = parseRoutineDraft({ name: 'Carro', trigger: car, steps: [morning, leftHome], actions: [spotify] }, ctx);
+    expect(r.ok && r.draft.steps).toEqual([
+      { id: 'manha', kind: 'when', all: [{ is: 'weekday' }, { is: 'before', time: '09:00' }], onNoMatch: 'skip' },
+      { id: 'saiu', kind: 'after', signal: 'place.exit', subject: 'home', label: 'Casa', withinMin: 15, onNoMatch: 'skip' },
+    ]);
+  });
+
+  it('refuses unknown conditions, unknown places and long look-backs', () => {
+    const steps = (s: unknown) => reason({ name: 'Carro', trigger: car, steps: [s], actions: [spotify] });
+    expect(steps({ id: 'x', kind: 'when', all: [{ is: 'raining' }] })).toBe('Não conheço essa condição na etapa x.');
+    expect(steps({ id: 'x', kind: 'when', all: [] })).toBe('A etapa x precisa de pelo menos uma condição.');
+    expect(steps({ id: 'x', kind: 'when', all: [{ is: 'at_place', placeId: 'gym' }] })).toBe(DRAFT_ERRORS.unknownPlace);
+    expect(steps({ ...leftHome, withinMin: 600 })).toBe('Na etapa saiu, use de 1 a 240 minutos.');
+    expect(steps({ ...leftHome, signal: 'notification.posted' })).toBe('A etapa saiu procura um sinal que não conheço.');
+  });
+
+  it('accepts the calendar trigger and the answer in the Edji conversation', () => {
+    const r = parseRoutineDraft(
+      {
+        name: 'Antes da reunião',
+        trigger: { kind: 'calendar', minutesBefore: 15 },
+        actions: [{ kind: 'ask_agent', prompt: 'Prepare {input.event_title}.', reply: 'conversation' }],
+      },
+      ctx,
+    );
+    expect(r.ok).toBe(true);
+    expect(reason({ name: 'x', trigger: { kind: 'calendar', minutesBefore: 0 }, actions: [spotify] })).toBe(
+      'Use de 1 a 120 minutos antes do evento.',
+    );
+  });
+});

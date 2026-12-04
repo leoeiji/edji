@@ -1,4 +1,5 @@
 import type { Plugin } from '@/core/plugin';
+import { calendarPlugin } from './calendar';
 import { contextPlugin } from './context';
 import { financePlugin } from './finance';
 import { memoryPlugin } from './memory';
@@ -9,4 +10,4 @@ import { tonePlugin } from './tone';
 import { usagePlugin } from './usage';
 
 /** Every plugin compiled into the app, in side-panel order. Add new plugins here. */
-export const PLUGINS: Plugin[] = [routinesPlugin, financePlugin, usagePlugin, memoryPlugin, tonePlugin, contextPlugin, timePlugin, nutritionPlugin];
+export const PLUGINS: Plugin[] = [routinesPlugin, financePlugin, usagePlugin, memoryPlugin, tonePlugin, contextPlugin, timePlugin, calendarPlugin, nutritionPlugin];

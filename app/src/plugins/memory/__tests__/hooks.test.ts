@@ -55,6 +55,12 @@ describe('memory turn.start', () => {
     expect(added.addInstructions).toContain('Mudou para Curitiba');
   });
 
+  it('gives the profile to a turn where the Edji speaks on its own (ADR 0019)', async () => {
+    await fact('Mora em São Paulo', 1000);
+    const added = (await turnStart(start({ source: 'proactive', routineRunId: 1 }), ctx)) as { addInstructions: string };
+    expect(added.addInstructions).toContain('Mora em São Paulo');
+  });
+
   it('gives nothing to routines or the light model', async () => {
     await fact('Mora em São Paulo', 1000);
     for (const source of ['routine', 'title', 'memory'] as const) {

@@ -85,7 +85,8 @@ export const CHAT_MIGRATIONS: Migration[] = [
 /** A stored part: what the assistant says and does, a file the user attached, or a button they tapped. */
 export type ChatPart = AssistantPart | AttachmentPart | ActionPart;
 
-export type ConversationOrigin = 'app' | 'voice';
+/** `edji`: the fixed conversation where the Edji speaks on its own (ADR 0019); there is at most one. */
+export type ConversationOrigin = 'app' | 'voice' | 'edji';
 
 /**
  * Where the title came from. `pending`: the first words, waiting for the light
@@ -161,6 +162,21 @@ export async function getConversation(db: SQLiteDatabase, id: number): Promise<C
 export async function findVoiceConversation(db: SQLiteDatabase, sessionId: string): Promise<Conversation | null> {
   const r = await db.getFirstAsync<ConversationRow>('SELECT * FROM chat_conversations WHERE voice_session_id = ?', sessionId);
   return r ? toConversation(r) : null;
+}
+
+/** Title of the Edji's own conversation (ADR 0019). */
+export const EDJI_CONVERSATION_TITLE = 'Edji';
+
+/**
+ * The fixed conversation where the Edji speaks on its own (ADR 0019): the
+ * morning brief, reminders, moments. Created on first use, titled for good.
+ */
+export async function edjiConversation(db: SQLiteDatabase, now = Date.now()): Promise<Conversation> {
+  const r = await db.getFirstAsync<ConversationRow>("SELECT * FROM chat_conversations WHERE origin = 'edji' ORDER BY id LIMIT 1");
+  if (r) return toConversation(r);
+  const c = await createConversation(db, { title: EDJI_CONVERSATION_TITLE, origin: 'edji', now });
+  await db.runAsync("UPDATE chat_conversations SET title_status = 'manual' WHERE id = ?", c.id);
+  return { ...c, titleStatus: 'manual' };
 }
 
 /** Most recently active first. */

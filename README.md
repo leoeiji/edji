@@ -8,7 +8,9 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 
 - **Voz pelo botão lateral.** Segurar o botão abre a sessão de voz em cerca de 160 ms, também com a tela bloqueada. A fala vira texto no próprio aparelho, sem mandar áudio para fora. A resposta aparece em partes dentro do corpo do Edji, um balão de fala com dois olhos, com um chip para cada ação que o agente executou. Tocar nele abre o microfone de novo para continuar a conversa.
 - **Chat de texto.** É a tela inicial do app. Aceita fotos, PDFs e arquivos. Quando a resposta é uma tabela ou uma escolha, o Edji desenha uma tela no próprio chat, com botões que você toca para responder. Guarda o histórico de conversas na aba lateral. As conversas de voz também ficam guardadas, a menos que você desligue isso.
-- **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário e notificação. As rotinas rodam em Kotlin, mesmo com o app fechado.
+- **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário, notificação e alguns minutos antes de um evento da agenda. Dá para pôr condições ("só em dia útil", "se eu estiver em casa") e sequências ("se eu saí do trabalho há menos de 15 min"). As rotinas rodam em Kotlin, mesmo com o app fechado. A aba "Ao vivo" mostra o motor trabalhando: cada sinal do dia num relógio, o caminho que ele fez, o que o Porteiro decidiu e os próximos despertadores.
+- **O Edji falando sozinho.** Desligado por padrão. Ligado em Configurações, o Edji manda o bom dia às 7h nos dias úteis, com a agenda, o que a memória sabe e os gastos do mês, e os lembretes que você pedir ("me lembra amanhã às 9h de ver a entrega"). A mensagem chega na conversa "Edji", no topo da aba lateral, com uma notificação. No máximo 5 vezes por dia e nunca entre 22h e 8h, a não ser num horário que você escolheu (ADR 0019).
+- **Agenda.** O agente lê a agenda do celular, no próprio aparelho, com a sua permissão.
 - **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: o que mudou, por categoria e quais contas se repetem.
 - **Memória.** O Edji guarda fatos sobre você e acontecimentos com data. O agente busca nessas memórias por palavra e por sentido. Com "Aprender com as conversas" ligado, ele anota sozinho o que você contou. Tudo pode ser visto, editado e apagado na tela "Memória".
 - **Nutrição.** Você conta o que comeu ("almocei arroz, feijão e frango") e o Edji anota por refeição, com os valores da tabela TACO, que vem dentro do app; no chat, um cartão mostra o que foi anotado e como está o dia. O que a tabela não tem entra como estimativa, marcada. Mande o PDF da sua nutricionista no chat e o Edji monta um rascunho com as metas e as refeições; o plano só vale depois que você confere e toca em "Salvar plano". Para cadastrar um alimento seu, mande as fotos da embalagem e da tabela nutricional: o Edji mostra um cartão com os valores e a porção ("1 scoop = 30 g"), e só guarda quando você toca em Guardar; depois, "tomei 2 scoops" já vira 60 g. Também repete refeições, avisa à noite se você esqueceu de anotar uma refeição (por uma rotina) e gera o relatório da semana para a nutri, em PDF ou planilha, que você compartilha pelo Android. As telas Hoje, Semana, Plano e Alimentos ficam no grupo "Saúde" da aba lateral. O que você come e o seu plano nunca viram memória.
@@ -40,11 +42,12 @@ Para receber as versões de teste pelo próprio app, ligue **Versões de teste**
   - o texto da conversa e os anexos que você mandar;
   - o texto das memórias e das buscas, para gerar os embeddings;
   - cada turno de conversa guardada, para o modelo leve, se a memória estiver aprendendo;
-  - com o Contexto ligado, a linha do momento (lugar, Wi-Fi, Bluetooth, bateria e último app) em cada pedido do chat e da voz, se "Mandar contexto ao agente" estiver ligado, e os sinais que o agente consultar.
+  - com o Contexto ligado, a linha do momento (lugar, Wi-Fi, Bluetooth, bateria e último app) em cada pedido do chat e da voz, se "Mandar contexto ao agente" estiver ligado, e os sinais que o agente consultar;
+  - com "O Edji pode falar sozinho" ligado, sem você presente: o pedido do bom dia ou do lembrete, o que as ferramentas de leitura responderem (agenda, gastos do mês, memórias, sinais), o seu perfil da memória e a linha do momento.
 - **O áudio nunca sai do aparelho**, e a transcrição é feita nele.
 - **Servidores MCP que você ligar** recebem o que o agente manda nas chamadas às ferramentas que você liberou, junto com o seu token. A lista de ferramentas que o agente vê só muda quando você toca em "Atualizar"; numa conversa, o app relê a lista do servidor uma vez por sessão, antes da primeira chamada, porque o servidor exige. O token fica no armazenamento seguro do aparelho. As rotinas nunca usam MCP.
 - **Rotinas que perguntam ao agente** usam o texto de uma notificação sem você estar presente. Por isso têm uma autorização própria, desligada por padrão.
-- **Ficam no celular:** conversas, memórias, finanças, refeições e planos alimentares, rotinas, sinais do Contexto (por até 60 dias), métricas de uso e os tokens dos servidores MCP.
+- **Ficam no celular:** conversas, memórias, finanças, refeições e planos alimentares, rotinas, a agenda, sinais do Contexto (por até 60 dias), o rastro da aba "Ao vivo" (24 horas, sem texto de notificação, só dos sinais que alguma rotina usou ou que o Contexto já guarda), métricas de uso e os tokens dos servidores MCP.
 - **Tabela de alimentos:** os valores vêm da Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição, NEPA/Unicamp, que permite a reprodução citando a fonte.
 - **Procurar atualização** é uma consulta ao GitHub. Só acontece quando você toca em "Procurar" ou liga a verificação diária.
 
@@ -119,6 +122,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0016](docs/decisions/0016-telas-a2ui-no-chat.md) | Telas no chat com A2UI e "Meus alimentos" |
 | [0017](docs/decisions/0017-tom-de-voz.md) | Tom de voz ajustável |
 | [0018](docs/decisions/0018-sinais-e-contexto.md) | Sinais do aparelho, contexto e sugestões |
+| [0019](docs/decisions/0019-motor-de-eventos.md) | Motor de eventos, Momentos e o Edji falando sozinho |
 
 ### Lançar uma versão
 

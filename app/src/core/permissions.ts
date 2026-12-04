@@ -16,7 +16,8 @@ export type PermissionId =
   | 'background_launch'
   | 'battery_unrestricted'
   | 'install_updates'
-  | 'usage_access';
+  | 'usage_access'
+  | 'calendar';
 
 /**
  * `runtime`: granted in a system dialog shown over the app.
@@ -86,6 +87,13 @@ export const PERMISSIONS: Permission[] = [
     reason: 'Saber quais apps você abre, para o Contexto. Fica só no aparelho.',
     kind: 'special',
     group: 'context',
+  },
+  {
+    id: 'calendar',
+    label: 'Agenda',
+    reason: 'Rotinas antes de cada evento e a agenda no bom dia. Lida só no aparelho.',
+    kind: 'runtime',
+    group: 'routines',
   },
   {
     id: 'battery_unrestricted',

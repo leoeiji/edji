@@ -53,9 +53,76 @@ type EdjiAssistantNative = {
   openAssistantSettings(): void;
   addListener(event: 'onLog', listener: (e: { line: string }) => void): EventSubscription;
   addListener(event: 'onUpdate', listener: (e: UpdateEvent) => void): EventSubscription;
+  /** A signal's trace, new or extended (ADR 0019). Sent only while some screen listens. */
+  addListener(event: 'onTrace', listener: (e: EngineTrace) => void): EventSubscription;
 } & RoutinesNative &
   SignalsNative &
+  EngineNative &
   UpdateNative;
+
+/** A node of the engine a signal passes through, as "Ao vivo" draws it (ADR 0019). */
+export type EngineNode =
+  | 'fontes'
+  | 'despertador'
+  | 'despachante'
+  | 'rotinas'
+  | 'momentos'
+  | 'acoes'
+  | 'porteiro'
+  | 'tarefa'
+  | 'agente'
+  | 'rede'
+  | 'entrega';
+
+/**
+ * One consumer's way through the engine for a signal. `queued`: waiting for
+ * JS; `denied`: the gate said no; `skipped`: a step stopped it on purpose.
+ */
+export type TraceBranch = {
+  who: string;
+  consumer: 'rotinas' | 'momentos';
+  path: EngineNode[];
+  outcome: 'done' | 'queued' | 'denied' | 'skipped' | 'failed' | 'blocked';
+  reason: string;
+};
+
+/**
+ * What happened to one signal, kept 24 h on the device (ADR 0019). [label]
+ * names the device, network, place, app or routine; never notification text.
+ * [recorded]: it also went to the Contexto log.
+ */
+export type EngineTrace = { id: number; at: number; kind: string; label: string; recorded: boolean; branches: TraceBranch[] };
+
+/** A timer of the engine: a time routine, an event of the calendar, a wake-up the agent asked for, or the calendar refresh. */
+export type EngineTimer = { id: number; kind: 'routine' | 'calendar' | 'wake' | 'refresh'; label: string; at: number };
+
+/** What "Ao vivo" reads (ADR 0019). `facts` keys: `place:<id>`, `bluetooth:<address>`, `wifi`. */
+export type EngineSnapshot = {
+  facts: { key: string; label: string; since: number }[];
+  wifi: string | null;
+  charging: boolean | null;
+  timers: EngineTimer[];
+  traces: EngineTrace[];
+  gate: { spokenToday: number; limit: number; proactiveAllowed: boolean; agentAllowed: boolean };
+  recording: boolean;
+};
+
+/** An event of the phone's calendar, read on the device. */
+export type CalendarEvent = { id: number; title: string; begin: number; end: number; allDay: boolean; location: string | null };
+
+/** The event engine (ADR 0019): the Edji's moments, wake-ups, the calendar and what "Ao vivo" shows. */
+type EngineNative = {
+  /** "O Edji pode falar sozinho". Off by default. */
+  isProactiveAllowed(): boolean;
+  setProactiveAllowed(allowed: boolean): void;
+  /** Stores one of the Edji's own routines (a moment), with the same checks as [saveRoutine]. */
+  saveEdjiRoutine(draft: RoutineDraft): Promise<Routine>;
+  /** At [at] (epoch ms) [prompt] goes to the agent, the answer to [conversationId]. Null, or a short reason it wasn't stored. */
+  scheduleWake(at: number, prompt: string, conversationId: number | null): Promise<string | null>;
+  engineSnapshot(): Promise<EngineSnapshot>;
+  /** Events between [from] and [to] (epoch ms). Empty without the "Agenda" permission. */
+  calendarEvents(from: number, to: number): Promise<CalendarEvent[]>;
+};
 
 /**
  * The signal log (ADR 0018), in `edji-signals.db`, which only the native side
@@ -134,9 +201,9 @@ type RoutinesNative = {
   /**
    * Reports a queued firing. `retry` keeps it queued (no network) until it
    * expires; `failed` also lands in the failure queue; [notifyText] is shown
-   * as a notification when the routine asked for it.
+   * as a notification when the routine asked for it, opening [link] (`edji://...`) on tap.
    */
-  completeRoutineRun(id: number, outcome: RunOutcome | 'retry', detail: string, notifyText: string | null): Promise<boolean>;
+  completeRoutineRun(id: number, outcome: RunOutcome | 'retry', detail: string, notifyText: string | null, link: string | null): Promise<boolean>;
   /** Whether routines may send text to the agent with nobody present. Off by default. */
   isRoutinesAgentAllowed(): boolean;
   setRoutinesAgentAllowed(allowed: boolean): void;
@@ -149,8 +216,21 @@ type RoutinesNative = {
   syncRoutines(): void;
 };
 
-/** An `ask_agent` firing: the prompt with its references already filled in. */
-export type AgentRoutineRun = { id: number; routineId: string; kind: 'ask_agent'; prompt: string; reply: 'silent' | 'notify'; firedAt: number };
+/**
+ * An `ask_agent` firing: the prompt with its references already filled in.
+ * [proactive]: the Edji speaks on its own, a moment or a wake-up (ADR 0019);
+ * [conversationId]: where a wake-up's answer goes.
+ */
+export type AgentRoutineRun = {
+  id: number;
+  routineId: string;
+  kind: 'ask_agent';
+  prompt: string;
+  reply: 'silent' | 'notify' | 'conversation';
+  firedAt: number;
+  proactive: boolean;
+  conversationId: number | null;
+};
 
 /** A `run_tool` firing: the tool name and its arguments with references resolved. */
 export type RoutineToolRun = { id: number; routineId: string; kind: 'run_tool'; tool: string; args: Record<string, unknown>; firedAt: number };

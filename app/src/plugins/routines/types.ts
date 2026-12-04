@@ -36,7 +36,9 @@ export type Trigger =
    * A notification posted by one app. Never "every app". Filtering by text is
    * a `match` step. Its text stays on the device unless an action sends it.
    */
-  | { kind: 'notification'; packageName: string; appLabel: string };
+  | { kind: 'notification'; packageName: string; appLabel: string }
+  /** `minutesBefore` each timed event of the phone's calendar (ADR 0019). All-day events never fire. */
+  | { kind: 'calendar'; minutesBefore: number };
 
 export type TriggerKind = Trigger['kind'];
 
@@ -47,7 +49,41 @@ export const TRIGGER_OUTPUTS: Record<TriggerKind, string[]> = {
   place: ['place_name'],
   time: ['time'],
   notification: ['app_name', 'notification_title', 'notification_message', 'notification_id', 'posted_at'],
+  calendar: ['event_title', 'event_start', 'event_location'],
 };
+
+/** Max conditions of a `when` step, and max minutes an `after` step looks back. */
+export const MAX_CONDITIONS = 5;
+export const MAX_AFTER_MIN = 240;
+export const MAX_MINUTES_BEFORE = 120;
+
+/**
+ * Something that must hold when the routine fires (ADR 0019). Places and links
+ * come from the engine's state; Wi-Fi and charging are read live. `not` inverts it.
+ */
+export type Condition = (
+  | { is: 'weekday' }
+  | { is: 'weekend' }
+  | { is: 'charging' }
+  | { is: 'after'; time: string }
+  | { is: 'before'; time: string }
+  | { is: 'at_place'; placeId: string }
+  | { is: 'bluetooth'; address: string; name: string }
+  | { is: 'wifi'; ssid: string }
+) & { not?: boolean };
+
+/** Signals an `after` step can look back for, in the Contexto log. */
+export const AFTER_SIGNALS = [
+  'bluetooth.connected',
+  'bluetooth.disconnected',
+  'wifi.connected',
+  'wifi.disconnected',
+  'place.enter',
+  'place.exit',
+  'app.opened',
+] as const;
+
+export type AfterSignal = (typeof AFTER_SIGNALS)[number];
 
 /** `input.<output>` or `<stepId>.output.<name>`. */
 export type Ref = { ref: string };
@@ -71,7 +107,15 @@ export type Step =
   /** RE2 regex searched in the text; each named group `(?<name>...)` becomes `<id>.output.<name>`. Default `fail`. */
   | { id: string; kind: 'extract'; input: { text: Ref | Template }; pattern: string; onNoMatch: OnNoMatch }
   /** "1.234,56" → 1234.56 as `<id>.output.value`. Invalid text always fails. */
-  | { id: string; kind: 'number'; input: { text: Ref | Template }; format: 'pt-BR' | 'en-US' };
+  | { id: string; kind: 'number'; input: { text: Ref | Template }; format: 'pt-BR' | 'en-US' }
+  /** Goes on only if every condition holds now (ADR 0019); otherwise stops quietly. No outputs. */
+  | { id: string; kind: 'when'; all: Condition[]; onNoMatch: 'skip' }
+  /**
+   * Goes on only if [signal] on [subject] (address, SSID, place id or package)
+   * happened in the last [withinMin] minutes. Needs the Contexto log; without
+   * it, stops quietly. [label] names the subject for the sentence.
+   */
+  | { id: string; kind: 'after'; signal: AfterSignal; subject: string; label: string; withinMin: number; onNoMatch: 'skip' };
 
 export type StepKind = Step['kind'];
 
@@ -88,7 +132,8 @@ export type Action =
    * Sends [prompt] (with `{ref}` placeholders filled) to the agent with nobody
    * present. Uses the network; blocked unless the user turned on the routines opt-in.
    */
-  | { kind: 'ask_agent'; prompt: string; reply: 'silent' | 'notify' }
+  /** `conversation`: the answer goes to the Edji's conversation, with a notification that opens it (ADR 0019). */
+  | { kind: 'ask_agent'; prompt: string; reply: 'silent' | 'notify' | 'conversation' }
   /** Calls a plugin tool marked `routineAction`, with no model and no network. */
   | { kind: 'run_tool'; tool: string; input: Record<string, Value> };
 
@@ -103,11 +148,11 @@ export type Example = { input: Record<string, string>; skip?: boolean; outputs?:
 /** What the agent proposes; the native side adds id, dates and `enabled`. */
 export type RoutineDraft = { name: string; trigger: Trigger; steps: Step[]; actions: Action[]; examples: Example[] };
 
-/** A stored routine. New routines start enabled. Only the agent changes them for now. */
+/** A stored routine. New routines start enabled. `edji`: one of the Edji's own moments (ADR 0019). */
 export type Routine = RoutineDraft & {
   id: string;
   enabled: boolean;
-  createdBy: 'agent' | 'user';
+  createdBy: 'agent' | 'user' | 'edji';
   createdAt: number;
   updatedAt: number;
   lastRunAt: number | null;
@@ -144,6 +189,8 @@ export type TestCaseResult =
   | {
       label: string;
       outcome: 'run';
+      /** `when` and `after` steps a test can't evaluate (they depend on the moment); they count as passed. */
+      unchecked?: string[];
       /** Step outputs by reference. */
       values: Record<string, string | number>;
       actions: { kind: ActionKind; text?: string; prompt?: string; tool?: string; input?: Record<string, unknown> }[];

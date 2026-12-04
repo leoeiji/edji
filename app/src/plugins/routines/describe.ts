@@ -1,7 +1,9 @@
-import type { Action, RoutineDraft, Step, Trigger, Weekday } from './types';
+import type { Action, Condition, RoutineDraft, Step, Trigger, Weekday } from './types';
 
 /** Resolves names the routine only references by id. */
 export type DescribeContext = { placeName(placeId: string): string | undefined };
+
+const NO_NAMES: DescribeContext = { placeName: () => undefined };
 
 const WEEKDAYS: Record<Weekday, string> = { 1: 'seg', 2: 'ter', 3: 'qua', 4: 'qui', 5: 'sex', 6: 'sáb', 7: 'dom' };
 
@@ -9,8 +11,50 @@ const WEEKDAYS: Record<Weekday, string> = { 1: 'seg', 2: 'ter', 3: 'qua', 4: 'qu
  * One Portuguese sentence for a routine, shown in the list and read back in
  * the voice session: "Ao conectar em Carro, abrir Spotify."
  */
-export function describeRoutine(draft: Pick<RoutineDraft, 'trigger' | 'actions'>, ctx: DescribeContext): string {
-  return `${describeTrigger(draft.trigger, ctx)}, ${joinPt(draft.actions.map(describeAction))}.`;
+export function describeRoutine(draft: Pick<RoutineDraft, 'trigger' | 'actions'> & { steps?: Step[] }, ctx: DescribeContext): string {
+  const conditions = (draft.steps ?? []).flatMap((s) => describeGuard(s, ctx));
+  const when = conditions.length ? `, ${joinPt(conditions)}` : '';
+  return `${describeTrigger(draft.trigger, ctx)}${when}, ${joinPt(draft.actions.map(describeAction))}.`;
+}
+
+/** What a `when` or `after` step adds to the sentence (ADR 0019): "em dia útil", "se saiu de Trabalho há menos de 15 min". */
+function describeGuard(step: Step, ctx: DescribeContext): string[] {
+  if (step.kind === 'when') return step.all.map((c) => describeCondition(c, ctx));
+  if (step.kind === 'after') return [`se ${AFTER_VERBS[step.signal]} ${step.label} há menos de ${step.withinMin} min`];
+  return [];
+}
+
+const AFTER_VERBS: Record<Extract<Step, { kind: 'after' }>['signal'], string> = {
+  'bluetooth.connected': 'conectou em',
+  'bluetooth.disconnected': 'desconectou de',
+  'wifi.connected': 'conectou no Wi-Fi',
+  'wifi.disconnected': 'saiu do Wi-Fi',
+  'place.enter': 'chegou em',
+  'place.exit': 'saiu de',
+  'app.opened': 'abriu',
+};
+
+/** One condition in Portuguese: "em dia útil", "depois das 18:00", "se não estiver em Casa". */
+export function describeCondition(c: Condition, ctx: DescribeContext): string {
+  const no = c.not ? 'não ' : '';
+  switch (c.is) {
+    case 'weekday':
+      return c.not ? 'fora de dia útil' : 'em dia útil';
+    case 'weekend':
+      return c.not ? 'fora do fim de semana' : 'no fim de semana';
+    case 'after':
+      return c.not ? `antes das ${c.time}` : `depois das ${c.time}`;
+    case 'before':
+      return c.not ? `depois das ${c.time}` : `antes das ${c.time}`;
+    case 'at_place':
+      return `se ${no}estiver em ${ctx.placeName(c.placeId) ?? 'um lugar apagado'}`;
+    case 'bluetooth':
+      return `se ${no}estiver conectado em ${c.name}`;
+    case 'wifi':
+      return `se ${no}estiver no Wi-Fi ${c.ssid}`;
+    case 'charging':
+      return `se ${no}estiver carregando`;
+  }
 }
 
 export function describeTrigger(trigger: Trigger, ctx: DescribeContext): string {
@@ -27,11 +71,13 @@ export function describeTrigger(trigger: Trigger, ctx: DescribeContext): string 
       return `${describeDays(trigger.days)} às ${trigger.at}`;
     case 'notification':
       return `Ao chegar notificação do ${trigger.appLabel}`;
+    case 'calendar':
+      return `${trigger.minutesBefore} min antes de cada evento da agenda`;
   }
 }
 
 /** One step in Portuguese, for the routine's detail screen: "extrair value e merchant (extract_from_message)". */
-export function describeStep(step: Step): string {
+export function describeStep(step: Step, ctx: DescribeContext = NO_NAMES): string {
   switch (step.kind) {
     case 'match':
       return `seguir só se tiver “${step.contains}”${step.onNoMatch === 'fail' ? ', senão falhar' : ''}`;
@@ -42,6 +88,10 @@ export function describeStep(step: Step): string {
     }
     case 'number':
       return `converter em número (${step.id})`;
+    case 'when':
+      return `seguir só ${joinPt(step.all.map((c) => describeCondition(c, ctx)))} (${step.id})`;
+    case 'after':
+      return `seguir só ${describeGuard(step, ctx)[0]} (${step.id})`;
   }
 }
 
@@ -61,6 +111,7 @@ export function describeAction(action: Action): string {
         dnd: 'ligar o Não perturbe',
       }[action.mode];
     case 'ask_agent':
+      if (action.reply === 'conversation') return 'perguntar ao agente e mandar a resposta na conversa Edji';
       return action.reply === 'notify' ? 'perguntar ao agente e avisar a resposta' : 'perguntar ao agente';
     case 'run_tool':
       return `executar ${action.tool}`;
