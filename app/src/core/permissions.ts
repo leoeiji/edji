@@ -91,7 +91,7 @@ export const PERMISSIONS: Permission[] = [
   {
     id: 'calendar',
     label: 'Agenda',
-    reason: 'Rotinas antes de cada evento e a agenda no bom dia. Lida só no aparelho.',
+    reason: 'Ler e marcar eventos pelo Edji, rotinas antes de cada evento e a agenda no bom dia. Tudo no aparelho.',
     kind: 'runtime',
     group: 'routines',
   },

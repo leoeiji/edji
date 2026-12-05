@@ -12,8 +12,11 @@ import type { UsageSummary } from './usage';
 export type ChatRow =
   | { kind: 'user'; key: string; text: string; attachments: Attachment[] }
   | { kind: 'text'; key: string; text: string; streaming: boolean }
-  /** [approve]: the call waits for the person in this stored message (ADR 0013); the card shows Permitir and Recusar. */
-  | { kind: 'tool'; key: string; tool: ToolPart; approve?: { messageId: number } }
+  /**
+   * [approve]: the call waits for the person in this stored message (ADR 0013); the card shows Permitir and Recusar.
+   * [undo]: its change can be taken back (ADR 0020); the card shows Desfazer.
+   */
+  | { kind: 'tool'; key: string; tool: ToolPart; approve?: { messageId: number }; undo?: { messageId: number } }
   /** A screen a tool drew (ADR 0016). [active]: its buttons answer; only the newest finished reply's do, so an old card can't fire twice. */
   | { kind: 'surface'; key: string; surface: Surface; active: boolean }
   | { kind: 'error'; key: string; text: string; setup: boolean }
@@ -67,21 +70,35 @@ function replyRows(key: string, parts: AssistantPart[], status: MessageStatus, m
     const before = parts.slice(0, -1);
     const last = parts.at(-1);
     return [
-      ...partRows(key, before, false, undefined, false),
+      ...partRows(key, before, false, undefined, false, messageId),
       { kind: 'error', key: `${key}-error`, text: last?.type === 'text' ? last.text : '', setup: status === 'setup' },
     ];
   }
-  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined, active);
+  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined, active, messageId);
   if (status === 'streaming' && (parts.length === 0 || parts.at(-1)?.type === 'tool')) rows.push({ kind: 'thinking', key: `${key}-thinking` });
   if (status === 'cancelled') rows.push({ kind: 'stopped', key: `${key}-stopped` });
   return rows;
 }
 
-function partRows(key: string, parts: AssistantPart[], streaming: boolean, pausedMessageId: number | undefined, active: boolean): ChatRow[] {
+function partRows(
+  key: string,
+  parts: AssistantPart[],
+  streaming: boolean,
+  pausedMessageId: number | undefined,
+  active: boolean,
+  messageId?: number,
+): ChatRow[] {
   return parts.flatMap((p, i): ChatRow[] => {
     if (p.type === 'tool') {
       const waits = pausedMessageId !== undefined && p.state === 'approval' && !p.approval?.decision;
-      const card: ChatRow = { kind: 'tool', key: `${key}-${i}`, tool: p, ...(waits ? { approve: { messageId: pausedMessageId } } : {}) };
+      const undoable = messageId !== undefined && p.state === 'done' && p.undo && !p.undo.done;
+      const card: ChatRow = {
+        kind: 'tool',
+        key: `${key}-${i}`,
+        tool: p,
+        ...(waits ? { approve: { messageId: pausedMessageId } } : {}),
+        ...(undoable ? { undo: { messageId } } : {}),
+      };
       if (!p.surface) return [card];
       const surface: ChatRow = { kind: 'surface', key: `${key}-${i}-surface`, surface: p.surface, active };
       // The model's own screen is the answer itself: no card line above it.

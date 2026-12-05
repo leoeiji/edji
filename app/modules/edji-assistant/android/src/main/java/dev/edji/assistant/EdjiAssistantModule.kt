@@ -336,8 +336,45 @@ class EdjiAssistantModule : Module() {
         }
 
         /** Events of the phone's calendar between [from] and [to] (epoch ms), read on the device. Empty without the permission. */
-        AsyncFunction("calendarEvents") { from: Double, to: Double ->
-            CalendarSource.read(context, from.toLong(), to.toLong()).map(CalendarSource::toMap)
+        AsyncFunction("calendarEvents") { from: Double, to: Double, max: Int? ->
+            val limit = (max ?: 100).coerceIn(1, CalendarSource.MAX_SEARCH_EVENTS)
+            CalendarSource.read(context, from.toLong(), to.toLong(), limit).map(CalendarSource::toMap)
+        }
+
+        // Calendar tools (ADR 0020). Writes throw a short Portuguese message, which JS relays.
+
+        /** One instance by event id and begin, or null when it is gone. */
+        AsyncFunction("calendarInstance") { eventId: Double, begin: Double ->
+            CalendarSource.instance(context, eventId.toLong(), begin.toLong())?.let(CalendarSource::toMap)
+        }
+
+        /** The visible calendars, with an account label and never its address. */
+        AsyncFunction("calendarList") { CalendarSource.calendars(context).map(CalendarSource::toMap) }
+
+        AsyncFunction("calendarInsert") { calendarId: Double?, title: String, begin: Double, end: Double, allDay: Boolean, location: String? ->
+            CalendarSource.insert(context, calendarId?.toLong(), title, begin.toLong(), end.toLong(), allDay, location).toDouble()
+        }
+
+        /** The whole event as JSON, for the undo; it stays on the device. */
+        AsyncFunction("calendarSnapshot") { eventId: Double -> CalendarSource.snapshot(context, eventId.toLong()) }
+
+        AsyncFunction("calendarRestore") { snapshot: String -> CalendarSource.restore(context, snapshot).toDouble() }
+
+        /** Resolves the id of the exception it created ("only this" on a series), or null. */
+        AsyncFunction("calendarMove") { eventId: Double, instanceBegin: Double, newBegin: Double, newEnd: Double, onlyThis: Boolean ->
+            CalendarSource.move(context, eventId.toLong(), instanceBegin.toLong(), newBegin.toLong(), newEnd.toLong(), onlyThis)?.toDouble()
+        }
+
+        AsyncFunction("calendarCancel") { eventId: Double, instanceBegin: Double, onlyThis: Boolean ->
+            CalendarSource.cancel(context, eventId.toLong(), instanceBegin.toLong(), onlyThis)?.toDouble()
+        }
+
+        AsyncFunction("calendarDelete") { eventId: Double -> CalendarSource.delete(context, eventId.toLong()) }
+
+        AsyncFunction("calendarRevert") { eventId: Double, snapshot: String -> CalendarSource.revert(context, eventId.toLong(), snapshot) }
+
+        AsyncFunction("calendarRevertException") { exceptionId: Double, begin: Double, end: Double ->
+            CalendarSource.revertException(context, exceptionId.toLong(), begin.toLong(), end.toLong())
         }
 
         Function("isRoutinesAgentAllowed") { RoutineEngine.isAgentAllowed(context) }

@@ -4,13 +4,14 @@ import { PERMISSIONS, type PermissionId, type PermissionStatus } from './permiss
 
 export type PermissionStatuses = Record<PermissionId, PermissionStatus>;
 
-/** Runtime permissions asked with the system dialog; the rest open a settings screen. */
-const ANDROID_RUNTIME: Partial<Record<PermissionId, AndroidPermission>> = {
+/** Runtime permissions asked with the system dialog; the rest open a settings screen. Several are asked together. */
+const ANDROID_RUNTIME: Partial<Record<PermissionId, AndroidPermission | AndroidPermission[]>> = {
   microphone: PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
   notifications: PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
   nearby_devices: PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
   fine_location: PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-  calendar: PermissionsAndroid.PERMISSIONS.READ_CALENDAR,
+  // Reading and writing the calendar (ADR 0020), in one dialog.
+  calendar: [PermissionsAndroid.PERMISSIONS.READ_CALENDAR, PermissionsAndroid.PERMISSIONS.WRITE_CALENDAR],
   // Android 11+ answers this request by opening the location screen ("Permitir o tempo todo").
   background_location: PermissionsAndroid.PERMISSIONS.ACCESS_BACKGROUND_LOCATION,
 };
@@ -40,6 +41,10 @@ export async function requestPermission(id: PermissionId): Promise<void> {
   if (Platform.OS !== 'android' || !EdjiAssistant) return;
   if (id === 'assistant_role') return EdjiAssistant.openAssistantSettings();
   const runtime = ANDROID_RUNTIME[id];
+  if (Array.isArray(runtime)) {
+    await PermissionsAndroid.requestMultiple(runtime);
+    return;
+  }
   if (runtime) {
     await PermissionsAndroid.request(runtime);
     return;

@@ -5,13 +5,15 @@ import { formatDuration } from '@/core/chatView';
 import { toolLabel } from '@/core/registry';
 import { PLUGINS } from '@/plugins';
 import { radius, space, speakerCorners, useTheme, type ColorRole } from '@/theme';
-import { Actions, Button, Card, Icon, Mark, Row, Speech, Stack, Text, Touchable, type MarkState } from '@/ui';
+import { Actions, Button, Card, Icon, Mark, Row, Speech, Stack, Tag, Text, Touchable, type MarkState } from '@/ui';
 import { SkillRead } from './SkillRead';
 
 type Props = {
   tool: ToolPart;
   /** Set while the call waits for the person (ADR 0013): the card shows Permitir and Recusar. */
   onDecide?(approved: boolean): void;
+  /** Set while the change can be taken back (ADR 0020): the card shows Desfazer, without opening it. */
+  onUndo?(): void;
 };
 
 const STATE: Record<ToolPart['state'], { mark: MarkState; label: string }> = {
@@ -26,7 +28,7 @@ const STATE: Record<ToolPart['state'], { mark: MarkState; label: string }> = {
  * A tap opens the technical name, the input and the handler's reply. A call
  * that waits for approval is the Edji asking.
  */
-export function ToolCall({ tool, onDecide }: Props) {
+export function ToolCall({ tool, onDecide, onUndo }: Props) {
   const [open, setOpen] = useState(false);
   // Reading a skill is a quiet line and never shows the skill's text (ADR 0010).
   if (tool.name === 'skills.load') return <SkillRead tool={tool} />;
@@ -53,11 +55,15 @@ export function ToolCall({ tool, onDecide }: Props) {
     </Row>
   );
   const toggle = { onPress: () => setOpen((v) => !v), accessibilityState: { expanded: open }, accessibilityLabel: `${plugin} ${action}, ${label}` };
+  const undo = <Undo tool={tool} onUndo={onUndo} />;
   if (!open) {
     return (
-      <Touchable {...toggle} hitSlop={10}>
-        {line}
-      </Touchable>
+      <Stack gap="sm">
+        <Touchable {...toggle} hitSlop={10}>
+          {line}
+        </Touchable>
+        {undo}
+      </Stack>
     );
   }
   return (
@@ -74,7 +80,20 @@ export function ToolCall({ tool, onDecide }: Props) {
           <Button role="secondary" size="sm" onCard label="Abrir skill" onPress={() => Linking.openURL(`edji://skills/${skillId}`)} />
         </Actions>
       )}
+      {undo}
     </Card>
+  );
+}
+
+/** "Desfazer" while the change can be taken back, "Desfeito" once it was (ADR 0020). */
+function Undo({ tool, onUndo }: Pick<Props, 'tool' | 'onUndo'>) {
+  if (!tool.undo || tool.state !== 'done') return null;
+  if (tool.undo.done) return <Tag label="Desfeito" tone="outline" />;
+  if (!onUndo) return null;
+  return (
+    <Actions>
+      <Button size="sm" label="Desfazer" accessibilityLabel={`Desfazer: ${tool.undo.label}`} onPress={onUndo} />
+    </Actions>
   );
 }
 

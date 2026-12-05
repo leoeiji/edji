@@ -174,7 +174,9 @@ object RoutineEngine {
         val store = RoutineStore.get(context)
         val now = ZonedDateTime.now()
         store.replaceTimers(setOf("routine"), EngineRules.routineTimers(routines, now))
-        if (EngineRules.wantsCalendar(routines)) {
+        val wantsCalendar = EngineRules.wantsCalendar(routines)
+        CalendarWatchJob.watch(context, wantsCalendar)
+        if (wantsCalendar) {
             val nowMs = now.toInstant().toEpochMilli()
             val events = CalendarSource.read(context, nowMs, nowMs + EngineRules.CALENDAR_AHEAD_MS)
             val refresh = PlannedTimer("refresh:calendar", EngineRules.nextRefresh(now), "refresh", "refresh:calendar", "Ler a agenda")

@@ -80,6 +80,11 @@ export const CHAT_MIGRATIONS: Migration[] = [
     version: 4,
     sql: `ALTER TABLE chat_parts ADD COLUMN surface_json TEXT;`,
   },
+  {
+    // Undo (ADR 0020): how to take a tool's change back, and whether the person did.
+    version: 5,
+    sql: `ALTER TABLE chat_parts ADD COLUMN undo_json TEXT;`,
+  },
 ];
 
 /** A stored part: what the assistant says and does, a file the user attached, or a button they tapped. */
@@ -261,8 +266,8 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
   await db.runAsync(
     `INSERT OR REPLACE INTO chat_parts
        (message_id, seq, type, text, tool_call_id, tool_name, input_json, output, state, duration_ms, att_kind, att_uri, att_name, att_mime, att_size,
-        approval_id, approval_decision, surface_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        approval_id, approval_decision, surface_json, undo_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     messageId,
     seq,
     part.type,
@@ -281,6 +286,7 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
     tool?.approval?.id ?? null,
     tool?.approval?.decision ?? null,
     tool?.surface ? toEnvelope(tool.surface) : null,
+    tool?.undo ? JSON.stringify(tool.undo) : null,
   );
 }
 
@@ -317,6 +323,7 @@ type PartRow = {
   approval_id: string | null;
   approval_decision: ToolApproval['decision'] | null;
   surface_json: string | null;
+  undo_json: string | null;
 };
 
 /** The messages of a conversation, oldest first, with their parts in order. */
@@ -366,7 +373,45 @@ function toPart(p: PartRow): ChatPart {
     ...(p.duration_ms !== null ? { durationMs: p.duration_ms } : {}),
     ...(p.approval_id ? { approval: { id: p.approval_id, ...(p.approval_decision ? { decision: p.approval_decision } : {}) } } : {}),
     ...(surface ? { surface } : {}),
+    ...undoOf(p.undo_json),
   };
+}
+
+function undoOf(json: string | null): { undo?: NonNullable<ToolPart['undo']> } {
+  if (!json) return {};
+  try {
+    const u: unknown = JSON.parse(json);
+    if (!u || typeof u !== 'object') return {};
+    const { tool, input, label, done } = u as Record<string, unknown>;
+    if (typeof tool !== 'string' || typeof label !== 'string' || !input || typeof input !== 'object') return {};
+    return { undo: { tool, input: input as Record<string, unknown>, label, ...(done === true ? { done: true } : {}) } };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Marks a tool's change as taken back (ADR 0020), once: returns the undo it
+ * had, or null when there is none or it was already done.
+ */
+export async function markUndone(db: SQLiteDatabase, messageId: number, toolCallId: string): Promise<NonNullable<ToolPart['undo']> | null> {
+  const row = await db.getFirstAsync<{ undo_json: string | null }>(
+    "SELECT undo_json FROM chat_parts WHERE message_id = ? AND tool_call_id = ? AND type = 'tool'",
+    messageId,
+    toolCallId,
+  );
+  const { undo } = undoOf(row?.undo_json ?? null);
+  if (!undo || undo.done) return null;
+  const r = await db.runAsync(
+    'UPDATE chat_parts SET undo_json = ? WHERE message_id = ? AND tool_call_id = ? AND undo_json = ?',
+    JSON.stringify({ ...undo, done: true }),
+    messageId,
+    toolCallId,
+    row!.undo_json,
+  );
+  if (r.changes === 0) return null;
+  emitChanged(CHAT_TOPIC);
+  return undo;
 }
 
 /** The visible text of a message: its text parts, joined. */

@@ -10,6 +10,7 @@ import {
   type AgentTool,
   type ChatMessage,
   type ToolEvent,
+  type ToolPart,
 } from '@/agent/agent';
 import { NO_HOOKS, type HookDispatcher } from '@/agent/hooks';
 import { uiTools } from './a2ui/tools';
@@ -23,20 +24,21 @@ import {
   edjiConversation,
   findVoiceConversation,
   getConversation,
+  markUndone,
   savesVoiceConversations,
 } from './chatStore';
 import { runPersistedTurn, titleConversation } from './chatTurn';
 import { emitChanged } from './events';
 import { createDispatcher, withHooks } from './hooks';
 import { MCP_MIGRATIONS, MCP_SCHEMA_ID } from './mcp/store';
-import { mcpTools } from './mcp/tools';
+import { NEEDS_CHAT, mcpTools } from './mcp/tools';
 import { catalogText, listSkills } from './skills/catalog';
 import { SKILLS_MIGRATIONS, SKILLS_SCHEMA_ID } from './skills/store';
 import { skillTools } from './skills/tools';
 import { skillDisplayName, type Skill } from './skills/types';
 import { USAGE_MIGRATIONS, USAGE_SCHEMA_ID, usageRecorder } from './usage';
 import { openRouterModel } from '@/agent/openrouter';
-import type { PluginContext, Tool } from './plugin';
+import type { PluginContext, Tool, ToolResult } from './plugin';
 import { availableTools, enabledPlugins, toolLabel, validatePlugins } from './registry';
 import { loadModelSettings, type ModelSettings } from '@/agent/settings';
 
@@ -88,7 +90,7 @@ export async function loadHooks(): Promise<HookDispatcher> {
 export async function agentTools(
   include: (tool: Tool<any>, pluginId: string) => boolean = () => true,
   hooks: HookDispatcher = NO_HOOKS,
-  { screens = false }: { screens?: boolean } = {},
+  { screens = false, approvals = false }: { screens?: boolean; approvals?: boolean } = {},
 ): Promise<AgentTool[]> {
   const states = await loadPluginStates(await getDb());
   const plugins = enabledPlugins(PLUGINS, states);
@@ -103,7 +105,12 @@ export async function agentTools(
           description: t.description,
           parameters: t.parameters,
           ...(t.keepOutOfMemory ? { keepOutOfMemory: true } : {}),
-          execute: (params, call) => t.run(params, ctx, call),
+          // A call that must wait for the person (ADR 0020) pauses the turn where it can, and refuses where nobody can answer.
+          ...(t.needsApproval && approvals ? { needsApproval: (params: Record<string, unknown>) => t.needsApproval!(params, ctx) } : {}),
+          execute: async (params, call) => {
+            if (t.needsApproval && !approvals && (await t.needsApproval(params, ctx).catch(() => true))) return { ok: false, reply: NEEDS_CHAT };
+            return t.run(params, ctx, call);
+          },
         }),
       );
   };
@@ -127,8 +134,47 @@ export async function conversationTools(
   hooks: HookDispatcher,
   { approvals, screens = false }: { approvals: boolean; screens?: boolean },
 ): Promise<AgentTool[]> {
-  const [own, mcp] = await Promise.all([agentTools(undefined, hooks, { screens }), mcpTools(await getDb(), { hooks, approvals })]);
+  const [own, mcp] = await Promise.all([agentTools(undefined, hooks, { screens, approvals }), mcpTools(await getDb(), { hooks, approvals })]);
   return [...own, ...mcp];
+}
+
+/** What the chat shows when the tool that takes a change back is gone (its plugin turned off). */
+export const UNDO_UNAVAILABLE = 'Não deu para desfazer: o plugin dessa ação está desligado.';
+
+/**
+ * The chat's "Desfazer" (ADR 0020): runs the undo a tool left on its card,
+ * directly, without the model, and stores it as a tool call of its own in the
+ * conversation, so the model reads later that the change was taken back. Runs
+ * once: the card loses the button first. If the undo fails, the button comes
+ * back, so the person can try again.
+ */
+export async function undoToolCall(conversationId: number, messageId: number, toolCallId: string): Promise<ToolResult | null> {
+  await ensureReady();
+  const db = await getDb();
+  const undo = await markUndone(db, messageId, toolCallId);
+  if (!undo) return null;
+  const hooks = await loadHooks();
+  const [tool] = await agentTools((t) => t.name === undo.tool, hooks);
+  const id = `undo-${toolCallId}`;
+  const startedAt = Date.now();
+  let result: ToolResult;
+  try {
+    result = tool ? await tool.execute(undo.input, { callId: id, origin: { source: 'chat' } }) : { ok: false, reply: UNDO_UNAVAILABLE };
+  } catch {
+    result = { ok: false, reply: 'Algo falhou ao desfazer.' };
+  }
+  await hooks.flush();
+  await addMessage(db, conversationId, {
+    role: 'assistant',
+    status: 'done',
+    parts: [{ type: 'tool', id, name: undo.tool, input: undo.input, state: result.ok ? 'done' : 'failed', output: result.reply, durationMs: Date.now() - startedAt }],
+  });
+  if (!result.ok) await restoreUndo(db, messageId, toolCallId, undo);
+  return result;
+}
+
+async function restoreUndo(db: Awaited<ReturnType<typeof getDb>>, messageId: number, toolCallId: string, undo: NonNullable<ToolPart['undo']>) {
+  await db.runAsync('UPDATE chat_parts SET undo_json = ? WHERE message_id = ? AND tool_call_id = ?', JSON.stringify({ ...undo, done: false }), messageId, toolCallId);
 }
 
 /** What the voice session says when a call waits for approval: the person answers in the chat. */
@@ -222,7 +268,9 @@ async function answer(c: PendingCommand): Promise<Answer> {
       hooks,
       onToolEvent: (e: ToolEvent) => {
         const chip = voiceChip(e.name, skills, e.input);
-        if (!assistant.pushTool(c.id, e.id, chip.label, e.state, chip.kind)) controller.abort();
+        // A change that can be taken back gets "Desfazer" on its chip (ADR 0020); a tap says "Desfaz" as the next turn.
+        const kind = chip.kind === 'tool' && e.state === 'done' && e.undo ? 'undo' : chip.kind;
+        if (!assistant.pushTool(c.id, e.id, chip.label, e.state, kind)) controller.abort();
       },
       onText: (text: string) => {
         if (first) {

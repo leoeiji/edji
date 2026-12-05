@@ -36,8 +36,25 @@ data class LiveState(val wifi: String?, val charging: Boolean?)
 /** A timer the engine wants armed (ADR 0019). [key] is stable, so a sync replaces it instead of adding another. */
 data class PlannedTimer(val key: String, val at: Long, val kind: String, val subject: String, val label: String)
 
-/** An event of the phone's calendar, as the calendar source reads it. */
-data class CalendarEvent(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val location: String?)
+/**
+ * An event instance of the phone's calendar, as the calendar source reads it.
+ * The rest (ADR 0020) is for the agent's tools: which calendar, whether it
+ * repeats, whether the person organizes it and how many guests it has.
+ */
+data class CalendarEvent(
+    val id: Long,
+    val title: String,
+    val begin: Long,
+    val end: Long,
+    val allDay: Boolean,
+    val location: String?,
+    val calendarId: Long = 0,
+    val calendarName: String = "",
+    val recurring: Boolean = false,
+    val organizer: Boolean = true,
+    val guests: Int = 0,
+    val writable: Boolean = false,
+)
 
 /** What the gate decided (ADR 0019). [reason] is short Portuguese, shown in "Ao vivo". */
 data class GateDecision(val ok: Boolean, val reason: String)

@@ -355,18 +355,35 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
                 "approval" -> "?"
                 else -> "✓"
             }
-            chip.text = "$mark  $label"
+            val undo = kind == "undo" && toolState == "done"
+            chip.text = if (undo) "$mark  $label  ·  $UNDO_LABEL" else "$mark  $label"
             chip.setTextColor(if (failed) EdjiColors.RED else EdjiColors.PINE)
             if (toolState == "approval") asked = true
+            if (undo) {
+                // The tap is the person's next turn, as if they said it: the agent calls calendar.undo (ADR 0020).
+                chip.isClickable = true
+                chip.setOnClickListener { sayUndo(chip) }
+            }
         }
         chip.contentDescription = "$label, " + when (toolState) {
             "running" -> "rodando"
             "failed" -> "falhou"
             "approval" -> "precisa da sua aprovação"
-            else -> "concluída"
+            else -> if (kind == "undo") "concluída; toque para desfazer" else "concluída"
         }
         armTimeout(id, STALL_TIMEOUT_MS)
         scrollToEnd()
+    }
+
+    /** "Desfazer" on a chip: only while the session is idle, once; it becomes a turn that says "Desfaz". */
+    private fun sayUndo(chip: TextView) {
+        if (state != State.IDLE) return
+        chip.isClickable = false
+        chip.setOnClickListener(null)
+        chip.text = chip.text.toString().removeSuffix("  ·  $UNDO_LABEL")
+        closeTurn()
+        (question ?: addQuestion()).text = UNDO_SPOKEN
+        send(UNDO_SPOKEN)
     }
 
     private fun addChip(): TextView {
@@ -527,6 +544,10 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     }
 
     companion object {
+        /** What a chip that can be taken back adds, and what its tap says as the next turn (ADR 0020). */
+        const val UNDO_LABEL = "Desfazer"
+        const val UNDO_SPOKEN = "Desfaz"
+
         /** Waits this long for the model's first words after the transcript is stored. */
         const val FIRST_TEXT_TIMEOUT_MS = 20_000L
 

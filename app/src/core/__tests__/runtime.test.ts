@@ -2,10 +2,12 @@ import type { AgentRoutineRun, PendingCommand, PendingRoutineRun, RoutineToolRun
 import { MESSAGES, PROACTIVE_INSTRUCTIONS, ROUTINE_INSTRUCTIONS, runAgent } from '@/agent/agent';
 import type { ToolBeforeEvent } from '@/agent/hooks';
 import { createDispatcher } from '../hooks';
+import { NEEDS_CHAT } from '../mcp/tools';
 import {
   agentInstructions,
   agentTools,
   messagesFor,
+  proactiveTool,
   processPendingCommands,
   processPendingRoutineRuns,
   promptFor,
@@ -39,6 +41,8 @@ const mockNative = {
   log: jest.fn(),
   pendingRoutineRuns: jest.fn<Promise<PendingRoutineRun[]>, []>(),
   completeRoutineRun: jest.fn(async () => true),
+  permissionStatus: jest.fn(() => ({ calendar: 'granted' })),
+  calendarInstance: jest.fn(async () => ({ id: 1, begin: 1, end: 2, organizer: true, guests: 3, writable: true })),
 };
 jest.mock('../../../modules/edji-assistant', () => ({
   get EdjiAssistant() {
@@ -127,6 +131,29 @@ describe('agent tools', () => {
     mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Nenhuma.' });
     await processPendingCommands();
     expect(mockedRunAgent.mock.calls[0][0].tools?.map((t) => t.name)).toContain('routines.create');
+  });
+});
+
+describe('calendar writes (ADR 0020)', () => {
+  const WRITES = ['calendar.add', 'calendar.move', 'calendar.cancel', 'calendar.undo'];
+
+  it('never reach a proactive turn or a routine; reads do reach the proactive turn', async () => {
+    const proactive = (await agentTools(proactiveTool)).map((t) => t.name);
+    expect(proactive).toEqual(expect.arrayContaining(['calendar.events', 'calendar.search', 'calendar.free', 'calendar.calendars']));
+    expect(proactive.filter((n) => WRITES.includes(n))).toEqual([]);
+    const routine = (await agentTools((t) => t.routineAction === true)).map((t) => t.name);
+    expect(routine.filter((n) => n.startsWith('calendar.'))).toEqual([]);
+  });
+
+  it('pause for approval where someone can answer, and refuse where nobody can', async () => {
+    const withApprovals = (await agentTools(undefined, undefined, { approvals: true })).find((t) => t.name === 'calendar.move')!;
+    expect(typeof withApprovals.needsApproval).toBe('function');
+    expect(await (withApprovals.needsApproval as (p: Record<string, unknown>) => Promise<boolean>)({ event: '1@1' })).toBe(true);
+
+    const without = (await agentTools()).find((t) => t.name === 'calendar.move')!;
+    expect(without.needsApproval).toBeUndefined();
+    expect(await without.execute({ event: '1@1', start: '2026-12-07T16:00' })).toEqual({ ok: false, reply: NEEDS_CHAT });
+    expect((await agentTools()).find((t) => t.name === 'calendar.add')!.needsApproval).toBeUndefined();
   });
 });
 
