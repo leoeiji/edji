@@ -43,7 +43,7 @@ export async function runLight(deps: LightDeps, instructions: string, prompt: st
   try {
     const { text } = await generateText({
       model: deps.createModel(apiKey, lightModel),
-      instructions: withNow(system, (deps.now ?? Date.now)()),
+      instructions: [withNow(system.instructions, (deps.now ?? Date.now)()), ...system.context].join('\n'),
       prompt,
       maxRetries: 1,
       abortSignal: deps.signal,

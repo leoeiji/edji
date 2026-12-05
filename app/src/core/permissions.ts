@@ -15,7 +15,9 @@ export type PermissionId =
   | 'dnd_access'
   | 'background_launch'
   | 'battery_unrestricted'
-  | 'install_updates';
+  | 'install_updates'
+  | 'usage_access'
+  | 'calendar';
 
 /**
  * `runtime`: granted in a system dialog shown over the app.
@@ -23,7 +25,7 @@ export type PermissionId =
  */
 export type PermissionKind = 'runtime' | 'special';
 
-export type PermissionGroupId = 'voice' | 'routines' | 'reliability';
+export type PermissionGroupId = 'voice' | 'routines' | 'context' | 'reliability';
 
 /** `unavailable`: the native side can't tell yet, or the device doesn't have it. */
 export type PermissionStatus = 'granted' | 'denied' | 'unavailable';
@@ -45,6 +47,7 @@ export type Permission = {
 export const PERMISSION_GROUPS: { id: PermissionGroupId; title: string }[] = [
   { id: 'voice', title: 'Voz' },
   { id: 'routines', title: 'Rotinas' },
+  { id: 'context', title: 'Contexto' },
   { id: 'reliability', title: 'Funcionamento' },
 ];
 
@@ -76,6 +79,20 @@ export const PERMISSIONS: Permission[] = [
     label: 'Abrir apps em segundo plano',
     reason: 'Abrir um app ou link quando a rotina dispara.',
     kind: 'special',
+    group: 'routines',
+  },
+  {
+    id: 'usage_access',
+    label: 'Acesso ao uso',
+    reason: 'Saber quais apps você abre, para o Contexto. Fica só no aparelho.',
+    kind: 'special',
+    group: 'context',
+  },
+  {
+    id: 'calendar',
+    label: 'Agenda',
+    reason: 'Ler e marcar eventos pelo Edji, rotinas antes de cada evento e a agenda no bom dia. Tudo no aparelho.',
+    kind: 'runtime',
     group: 'routines',
   },
   {

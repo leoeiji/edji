@@ -32,8 +32,20 @@ describe('createDispatcher', () => {
       ],
       jest.fn(),
     );
-    expect(await hooks.turnStart(turnStart)).toBe('Base.\n\nFale como pirata.\n\nSeja breve.');
+    expect((await hooks.turnStart(turnStart)).instructions).toBe('Base.\n\nFale como pirata.\n\nSeja breve.');
     expect(seen).toEqual(['Base.\n\nFale como pirata.']);
+  });
+
+  it('collects the context lines of turn.start handlers in plugin order, apart from the instructions', async () => {
+    const hooks = createDispatcher(
+      [
+        entry('a', { 'turn.start': () => ({ addContext: ' Contexto: no carro. ' }) }),
+        entry('b', { 'turn.start': () => ({ addInstructions: 'Seja breve.', addContext: 'Agenda: nada hoje.' }) }),
+        entry('c', { 'turn.start': () => ({ addContext: '  ' }) }),
+      ],
+      jest.fn(),
+    );
+    expect(await hooks.turnStart(turnStart)).toEqual({ instructions: 'Base.\n\nSeja breve.', context: ['Contexto: no carro.', 'Agenda: nada hoje.'] });
   });
 
   it('passes the changed input down the chain and stops at the first veto', async () => {
@@ -68,7 +80,7 @@ describe('createDispatcher', () => {
       ],
       log,
     );
-    expect(await hooks.turnStart(turnStart)).toBe('Base.\n\nExtra.');
+    expect(await hooks.turnStart(turnStart)).toEqual({ instructions: 'Base.\n\nExtra.', context: [] });
     expect(log).toHaveBeenCalledWith('hook: a falhou em turn.start');
     expect(JSON.stringify(log.mock.calls)).not.toContain('segredo');
   });

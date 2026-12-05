@@ -26,6 +26,8 @@ object ActionRunner {
     private const val CHANNEL_ID = "routines"
     /** A "tap to open" notification disappears if left alone. */
     private const val TAP_TIMEOUT_MS = 2 * 60_000L
+    /** Triggers that fire at a time someone chose: the quiet hours don't hold them back (ADR 0019). */
+    private val SCHEDULED_TRIGGERS = setOf("time", "calendar")
 
     /**
      * Runs action [index] of [routine]. [values] holds the trigger input and
@@ -40,15 +42,18 @@ object ActionRunner {
         values: Map<String, Any>,
         input: Map<String, String>,
         dedupeKey: String?,
+        trace: TraceBranch? = null,
     ): ActionOutcome =
         try {
-            when (action.getString("kind")) {
+            val kind = action.getString("kind")
+            if (kind != "ask_agent" && kind != "run_tool") trace?.add("acoes")
+            when (kind) {
                 "open_app" -> openApp(context, routine, action.getString("packageName"), action.getString("label"))
                 "open_url" -> openUrl(context, routine, action.getString("url"))
                 "notify" -> notifyText(context, routine.name, RoutinePipeline.fill(action.getString("text"), values))
                 "sound_mode" -> soundMode(context, action.getString("mode"))
-                "ask_agent" -> askAgent(context, routine, action, index, values, input, dedupeKey)
-                "run_tool" -> runTool(context, routine, action, index, values, input, dedupeKey)
+                "ask_agent" -> askAgent(context, routine, action, index, values, input, dedupeKey, trace)
+                "run_tool" -> runTool(context, routine, action, index, values, input, dedupeKey, trace)
                 else -> ActionOutcome("failed", "Ação desconhecida")
             }
         } catch (e: SecurityException) {
@@ -129,7 +134,12 @@ object ActionRunner {
         return ActionOutcome("failed", "Modo de som desconhecido")
     }
 
-    /** Queues the prompt for the JS agent and wakes it. The result is logged when JS reports back. */
+    /**
+     * Queues the prompt for the JS agent and wakes it, if the gate lets it
+     * through (ADR 0019): the routines opt-in for the person's routines,
+     * "O Edji pode falar sozinho" and its limits for the Edji's moments. The
+     * result is logged when JS reports back.
+     */
     private fun askAgent(
         context: Context,
         routine: Routine,
@@ -138,10 +148,19 @@ object ActionRunner {
         values: Map<String, Any>,
         input: Map<String, String>,
         dedupeKey: String?,
+        trace: TraceBranch?,
     ): ActionOutcome {
-        if (!RoutineEngine.isAgentAllowed(context)) return ActionOutcome("blocked", "Rotinas não podem enviar texto ao agente (Configurações)")
+        val proactive = routine.createdBy == RoutineJson.EDJI
+        trace?.add("porteiro")
+        val decision = RoutineEngine.gate(context, proactive, scheduled = routine.trigger.optString("kind") in SCHEDULED_TRIGGERS)
+        if (!decision.ok) {
+            trace?.end("denied", decision.reason)
+            return ActionOutcome("blocked", if (proactive) decision.reason else "Rotinas não podem enviar texto ao agente (Configurações)")
+        }
+        if (proactive) RoutineEngine.admitSpoken(context)
         val prompt = RoutinePipeline.fill(action.getString("prompt"), values)
-        return enqueue(context, routine, "ask_agent", index, prompt, action.getString("reply"), JSONObject(), input, dedupeKey, "Na fila do agente")
+        val payload = JSONObject().put("proactive", proactive)
+        return enqueue(context, routine, "ask_agent", index, prompt, action.getString("reply"), payload, input, dedupeKey, "Na fila do agente", trace)
     }
 
     /**
@@ -156,10 +175,12 @@ object ActionRunner {
         values: Map<String, Any>,
         input: Map<String, String>,
         dedupeKey: String?,
+        trace: TraceBranch?,
     ): ActionOutcome {
         val tool = action.getString("tool")
+        trace?.add("porteiro")
         val payload = JSONObject().put("tool", tool).put("args", RoutineJson.toolArgs(action, values))
-        return enqueue(context, routine, "run_tool", index, "", "silent", payload, input, dedupeKey, "Na fila: $tool")
+        return enqueue(context, routine, "run_tool", index, "", "silent", payload, input, dedupeKey, "Na fila: $tool", trace)
     }
 
     /** The dedupe key includes the action index, so two actions of one routine don't cancel each other. */
@@ -174,17 +195,36 @@ object ActionRunner {
         input: Map<String, String>,
         dedupeKey: String?,
         queuedDetail: String,
+        trace: TraceBranch?,
     ): ActionOutcome {
         val key = dedupeKey?.let { "${routine.id}|$index|$it" }
+        if (trace != null) {
+            payload.put("trace_id", trace.traceId).put("branch", trace.index)
+            trace.add("tarefa")
+            trace.end("queued", queuedDetail)
+            trace.flush()
+        }
         val queued = RoutineStore.get(context).enqueue(routine.id, kind, index, prompt, reply, payload, input, key)
-        if (!queued) return ActionOutcome("done", "Já estava na fila")
+        if (!queued) {
+            trace?.end("skipped", "Já estava na fila")
+            return ActionOutcome("done", "Já estava na fila")
+        }
         if (!EdjiCommandTaskService.start(context, "routine")) RoutineEngine.scheduleQueueWakeup(context)
         return ActionOutcome("done", queuedDetail)
     }
 
-    /** Shows the agent's reply of an `ask_agent` routine. */
-    fun notifyReply(context: Context, routineName: String, text: String) {
-        if (canNotify(context)) post(context, routineName, text, null, null)
+    /** Shows the agent's reply of an `ask_agent` routine; [link] (an `edji://` link) opens on tap. */
+    fun notifyReply(context: Context, routineName: String, text: String, link: String? = null) {
+        if (!canNotify(context)) return
+        val tap = link?.takeIf { it.startsWith("edji://") }?.let {
+            PendingIntent.getActivity(
+                context,
+                it.hashCode(),
+                Intent(Intent.ACTION_VIEW, Uri.parse(it)).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+        post(context, routineName, text, tap, null)
     }
 
     /**

@@ -7,6 +7,7 @@ const TRIGGER_PERMISSIONS: Record<Trigger['kind'], PermissionId[]> = {
   place: ['fine_location', 'background_location'],
   time: ['exact_alarms'],
   notification: ['notification_access'],
+  calendar: ['calendar', 'exact_alarms'],
 };
 
 /** Permissions a trigger needs. */
@@ -26,7 +27,7 @@ export function actionPermissions(action: Action): PermissionId[] {
       // Normal and vibrate need nothing; leaving silent or DND touches the DND policy.
       return action.mode === 'silent' || action.mode === 'dnd' ? ['dnd_access'] : [];
     case 'ask_agent':
-      return action.reply === 'notify' ? ['notifications'] : [];
+      return action.reply === 'silent' ? [] : ['notifications'];
     case 'run_tool':
       // Runs in JS with no network; a failure notifies, but that is optional.
       return [];

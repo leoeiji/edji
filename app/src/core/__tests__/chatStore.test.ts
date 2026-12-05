@@ -9,6 +9,7 @@ import {
   createConversation,
   deleteAllConversations,
   deleteConversation,
+  edjiConversation,
   findVoiceConversation,
   getConversation,
   historyFor,
@@ -40,7 +41,7 @@ const count = async (table: string) => (await db.getFirstAsync<{ n: number }>(`S
 describe('chat migrations', () => {
   it('apply once and record the version', async () => {
     await applyMigrations(db, CHAT_SCHEMA_ID, CHAT_MIGRATIONS); // second run is a no-op, not a "table exists" error
-    expect(await db.getFirstAsync('SELECT version FROM plugin_schema WHERE id = ?', CHAT_SCHEMA_ID)).toEqual({ version: 4 });
+    expect(await db.getFirstAsync('SELECT version FROM plugin_schema WHERE id = ?', CHAT_SCHEMA_ID)).toEqual({ version: 5 });
   });
 });
 
@@ -193,5 +194,15 @@ describe('attachments', () => {
     await addMessage(db, b.id, { role: 'user', status: 'done', parts: [sheet] });
     await deleteAllConversations(db);
     expect(mockRemoveFiles).toHaveBeenCalledWith([photo.uri, sheet.uri]);
+  });
+});
+
+describe('the Edji conversation (ADR 0019)', () => {
+  it('is created once, titled for good, and reused', async () => {
+    const first = await edjiConversation(db, 1000);
+    expect(first).toEqual(expect.objectContaining({ title: 'Edji', origin: 'edji', titleStatus: 'manual' }));
+    expect((await getConversation(db, first.id))?.titleStatus).toBe('manual');
+    expect((await edjiConversation(db, 2000)).id).toBe(first.id);
+    expect(await count('chat_conversations')).toBe(1);
   });
 });

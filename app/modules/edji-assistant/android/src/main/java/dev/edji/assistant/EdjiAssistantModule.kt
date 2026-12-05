@@ -28,10 +28,12 @@ class EdjiAssistantModule : Module() {
         )
     }
 
+    private val traceListener: (StoredTrace) -> Unit = { t -> sendEvent("onTrace", traceToMap(t)) }
+
     override fun definition() = ModuleDefinition {
         Name("EdjiAssistant")
 
-        Events("onLog", "onUpdate")
+        Events("onLog", "onUpdate", "onTrace")
 
         // Re-registers routine triggers on every app start, not only at boot, and drops the APK of a finished update.
         OnCreate {
@@ -44,10 +46,13 @@ class EdjiAssistantModule : Module() {
         OnStartObserving {
             AssistantLog.addListener(logListener)
             AppUpdater.addListener(updateListener)
+            // Traces reach JS only while a screen listens ("Ao vivo", ADR 0019).
+            RoutineEngine.addTraceListener(traceListener)
         }
         OnStopObserving {
             AssistantLog.removeListener(logListener)
             AppUpdater.removeListener(updateListener)
+            RoutineEngine.removeTraceListener(traceListener)
         }
 
         /** Pending voice commands, oldest first, each with the earlier turns of its session. */
@@ -149,6 +154,14 @@ class EdjiAssistantModule : Module() {
             RoutineJson.routineToMap(routine)
         }
 
+        /** Stores one of the Edji's own routines, a moment (ADR 0019), with the same checks. */
+        AsyncFunction("saveEdjiRoutine") { draft: Map<String, Any?> ->
+            val routine = RoutineStore.get(context).insertRoutine(validated(draft), RoutineJson.EDJI)
+            RoutineEngine.sync(context)
+            AssistantLog.log("rotinas: momento criado ${routine.name}")
+            RoutineJson.routineToMap(routine)
+        }
+
         /** Replaces a routine with a validated draft (examples included). Null if the id is unknown. */
         AsyncFunction("updateRoutine") { id: String, draft: Map<String, Any?> ->
             val store = RoutineStore.get(context)
@@ -245,7 +258,12 @@ class EdjiAssistantModule : Module() {
                 if (it.kind == "run_tool") {
                     base + mapOf("tool" to it.payload.optString("tool"), "args" to RoutineJson.toValue(it.payload.optJSONObject("args") ?: JSONObject()))
                 } else {
-                    base + mapOf("prompt" to it.prompt, "reply" to it.reply)
+                    base + mapOf(
+                        "prompt" to it.prompt,
+                        "reply" to it.reply,
+                        "proactive" to it.payload.optBoolean("proactive", false),
+                        "conversationId" to it.payload.optLong("conversation_id", 0L).takeIf { id -> id > 0 }?.toDouble(),
+                    )
                 }
             }
         }
@@ -254,7 +272,7 @@ class EdjiAssistantModule : Module() {
          * Reports a queued firing: `done`, `failed` (also kept in the failure
          * queue), `blocked` or `retry` (kept queued, retried later).
          */
-        AsyncFunction("completeRoutineRun") { id: Double, outcome: String, detail: String, notifyText: String? ->
+        AsyncFunction("completeRoutineRun") { id: Double, outcome: String, detail: String, notifyText: String?, link: String? ->
             val store = RoutineStore.get(context)
             val run = store.queued(id.toLong()) ?: return@AsyncFunction false
             if (outcome == "retry") {
@@ -262,14 +280,101 @@ class EdjiAssistantModule : Module() {
                 return@AsyncFunction true
             }
             require(outcome in setOf("done", "failed", "blocked")) { "Unknown outcome $outcome" }
+            val traceId = run.payload.optLong("trace_id", 0L)
             store.finish(run.id)
             store.recordRun(run.routineId, outcome, detail, run.firedAt)
             if (outcome == "failed") keepFailure(run, detail)
+            val delivered = notifyText != null
             if (notifyText != null) {
                 val name = store.getRoutine(run.routineId)?.name ?: "Edji"
-                ActionRunner.notifyReply(context, name, notifyText)
+                ActionRunner.notifyReply(context, name, notifyText, link)
+            }
+            if (traceId > 0) {
+                val nodes = when {
+                    run.kind == "run_tool" -> listOf("agente")
+                    outcome == "blocked" -> listOf("agente")
+                    delivered -> listOf("agente", "rede", "entrega")
+                    else -> listOf("agente", "rede")
+                }
+                store.extendBranch(traceId, run.payload.optInt("branch", 0), nodes, outcome, detail)?.let { store.getTrace(traceId)?.let(RoutineEngine::emitTrace) }
             }
             true
+        }
+
+        /** "O Edji pode falar sozinho" (ADR 0019). Off by default. */
+        Function("isProactiveAllowed") { RoutineEngine.isProactiveAllowed(context) }
+
+        Function("setProactiveAllowed") { allowed: Boolean -> RoutineEngine.setProactiveAllowed(context, allowed) }
+
+        /**
+         * Stores a wake-up the agent asked for (ADR 0019): at [at] (epoch ms) the
+         * prompt goes to the agent and the answer to [conversationId]. Resolves
+         * null, or a short Portuguese reason it wasn't stored.
+         */
+        AsyncFunction("scheduleWake") { at: Double, prompt: String, conversationId: Double? ->
+            RoutineEngine.scheduleWake(context, at.toLong(), prompt.trim().take(300), conversationId?.toLong())
+        }
+
+        /** What "Ao vivo" shows (ADR 0019): the state, the next timers, the gate and the traces of the last 24 h. */
+        AsyncFunction("engineSnapshot") {
+            val store = RoutineStore.get(context)
+            val now = System.currentTimeMillis()
+            mapOf(
+                "facts" to store.facts().values.map { mapOf("key" to it.key, "label" to it.label, "since" to it.since.toDouble()) },
+                "wifi" to RoutineEngine.currentSsid(context),
+                "charging" to SignalLog.charging(context),
+                "timers" to store.upcomingTimers(now, 5).map { mapOf("id" to it.id.toDouble(), "kind" to it.kind, "label" to it.label, "at" to it.at.toDouble()) },
+                "traces" to store.traces(now - EngineRules.TRACE_TTL_MS).map(::traceToMap),
+                "gate" to mapOf(
+                    "spokenToday" to RoutineEngine.spokenToday(context),
+                    "limit" to EngineRules.DAILY_LIMIT,
+                    "proactiveAllowed" to RoutineEngine.isProactiveAllowed(context),
+                    "agentAllowed" to RoutineEngine.isAgentAllowed(context),
+                ),
+                "recording" to SignalLog.isRecording(context),
+            )
+        }
+
+        /** Events of the phone's calendar between [from] and [to] (epoch ms), read on the device. Empty without the permission. */
+        AsyncFunction("calendarEvents") { from: Double, to: Double, max: Int? ->
+            val limit = (max ?: 100).coerceIn(1, CalendarSource.MAX_SEARCH_EVENTS)
+            CalendarSource.read(context, from.toLong(), to.toLong(), limit).map(CalendarSource::toMap)
+        }
+
+        // Calendar tools (ADR 0020). Writes throw a short Portuguese message, which JS relays.
+
+        /** One instance by event id and begin, or null when it is gone. */
+        AsyncFunction("calendarInstance") { eventId: Double, begin: Double ->
+            CalendarSource.instance(context, eventId.toLong(), begin.toLong())?.let(CalendarSource::toMap)
+        }
+
+        /** The visible calendars, with an account label and never its address. */
+        AsyncFunction("calendarList") { CalendarSource.calendars(context).map(CalendarSource::toMap) }
+
+        AsyncFunction("calendarInsert") { calendarId: Double?, title: String, begin: Double, end: Double, allDay: Boolean, location: String? ->
+            CalendarSource.insert(context, calendarId?.toLong(), title, begin.toLong(), end.toLong(), allDay, location).toDouble()
+        }
+
+        /** The whole event as JSON, for the undo; it stays on the device. */
+        AsyncFunction("calendarSnapshot") { eventId: Double -> CalendarSource.snapshot(context, eventId.toLong()) }
+
+        AsyncFunction("calendarRestore") { snapshot: String -> CalendarSource.restore(context, snapshot).toDouble() }
+
+        /** Resolves the id of the exception it created ("only this" on a series), or null. */
+        AsyncFunction("calendarMove") { eventId: Double, instanceBegin: Double, newBegin: Double, newEnd: Double, onlyThis: Boolean ->
+            CalendarSource.move(context, eventId.toLong(), instanceBegin.toLong(), newBegin.toLong(), newEnd.toLong(), onlyThis)?.toDouble()
+        }
+
+        AsyncFunction("calendarCancel") { eventId: Double, instanceBegin: Double, onlyThis: Boolean ->
+            CalendarSource.cancel(context, eventId.toLong(), instanceBegin.toLong(), onlyThis)?.toDouble()
+        }
+
+        AsyncFunction("calendarDelete") { eventId: Double -> CalendarSource.delete(context, eventId.toLong()) }
+
+        AsyncFunction("calendarRevert") { eventId: Double, snapshot: String -> CalendarSource.revert(context, eventId.toLong(), snapshot) }
+
+        AsyncFunction("calendarRevertException") { exceptionId: Double, begin: Double, end: Double ->
+            CalendarSource.revertException(context, exceptionId.toLong(), begin.toLong(), end.toLong())
         }
 
         Function("isRoutinesAgentAllowed") { RoutineEngine.isAgentAllowed(context) }
@@ -281,6 +386,26 @@ class EdjiAssistantModule : Module() {
             RoutineEngine.setPaused(context, paused)
             RoutineEngine.sync(context)
         }
+
+        // Signal log (ADR 0018)
+
+        /** Records signals (the Contexto plugin is on) or stops; Wi-Fi and places are watched again to match. */
+        AsyncFunction("setSignalsRecording") { recording: Boolean ->
+            // Called on every app start with the plugin's state: sync only when it changed, on the engine thread.
+            val app = context.applicationContext
+            if (SignalLog.setRecording(app, recording)) RoutineEngine.post { RoutineEngine.sync(app) }
+        }
+
+        Function("isSignalsRecording") { SignalLog.isRecording(context) }
+
+        /** Signals since [since] (epoch ms), newest first; only [kinds] when not empty. */
+        AsyncFunction("recentSignals") { since: Double, limit: Int, kinds: List<String> ->
+            SignalLog.recent(context, since.toLong(), limit.coerceIn(1, 500), kinds)
+        }
+
+        AsyncFunction("currentContext") { SignalLog.currentContext(context) }
+
+        AsyncFunction("clearSignals") { SignalLog.clear(context) }
 
         // Permissions (ADR 0005)
 
@@ -317,6 +442,9 @@ class EdjiAssistantModule : Module() {
         val routine = RoutineStore.get(context).getRoutine(run.routineId) ?: return
         RoutineEngine.reportFailure(context, routine, "action", "ação ${run.actionIndex + 1}", reason, run.input)
     }
+
+    private fun traceToMap(t: StoredTrace): Map<String, Any?> =
+        mapOf("id" to t.id.toDouble(), "at" to t.at.toDouble(), "kind" to t.kind, "label" to t.label, "recorded" to t.recorded, "branches" to RoutineJson.toValue(t.branches))
 
     private fun placeToMap(p: Place): Map<String, Any> =
         mapOf("id" to p.id, "name" to p.name, "latitude" to p.latitude, "longitude" to p.longitude, "radiusM" to p.radiusM)

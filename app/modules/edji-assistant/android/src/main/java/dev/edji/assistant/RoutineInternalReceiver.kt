@@ -7,7 +7,7 @@ import android.location.LocationManager
 
 /**
  * Not exported: only Edji's own PendingIntents reach it (alarms, proximity
- * alerts, network callbacks and the `ask_agent` queue wakeup).
+ * alerts, network callbacks, the engine timer and the queue wakeup).
  */
 class RoutineInternalReceiver : BroadcastReceiver() {
 
@@ -17,7 +17,9 @@ class RoutineInternalReceiver : BroadcastReceiver() {
         RoutineEngine.post {
             try {
                 when (intent.action) {
-                    ACTION_TIME -> intent.data?.lastPathSegment?.let { RoutineEngine.onTime(app, it) }
+                    ACTION_TIMER -> RoutineEngine.onTimers(app)
+                    // An alarm from before ADR 0019: the timers replace it.
+                    ACTION_TIME -> RoutineEngine.onLegacyTime(app)
                     ACTION_PLACE -> {
                         val placeId = intent.data?.lastPathSegment ?: return@post
                         if (!intent.hasExtra(LocationManager.KEY_PROXIMITY_ENTERING)) return@post
@@ -34,6 +36,7 @@ class RoutineInternalReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_TIME = "dev.edji.assistant.ROUTINE_TIME"
+        const val ACTION_TIMER = "dev.edji.assistant.ENGINE_TIMER"
         const val ACTION_PLACE = "dev.edji.assistant.ROUTINE_PLACE"
         const val ACTION_NETWORK = "dev.edji.assistant.ROUTINE_NETWORK"
         const val ACTION_QUEUE = "dev.edji.assistant.ROUTINE_QUEUE"

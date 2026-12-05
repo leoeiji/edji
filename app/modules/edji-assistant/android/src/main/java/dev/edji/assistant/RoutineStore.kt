@@ -29,6 +29,17 @@ data class Place(val id: String, val name: String, val latitude: Double, val lon
 data class RoutineRun(val id: Long, val routineId: String, val firedAt: Long, val outcome: String, val detail: String)
 
 /**
+ * A timer of the engine (ADR 0019). [kind]: `routine` (a time routine's next
+ * run), `calendar` (before an event), `wake` (the agent asked to be woken;
+ * [payload] holds the request and the conversation) or `refresh` (read the
+ * calendar again).
+ */
+data class StoredTimer(val id: Long, val key: String, val at: Long, val kind: String, val subject: String, val label: String, val payload: JSONObject)
+
+/** One signal's way through the engine, kept [EngineRules.TRACE_TTL_MS] for "Ao vivo". Never holds notification text. */
+data class StoredTrace(val id: Long, val at: Long, val kind: String, val label: String, val recorded: Boolean, val branches: JSONArray)
+
+/**
  * A firing waiting for the JS runtime: `ask_agent` ([prompt], [reply]) or
  * `run_tool` ([payload] holds `tool` and the resolved `args`). [input] is the
  * trigger output, kept so a failure can go to the failure queue.
@@ -127,11 +138,44 @@ class RoutineStore private constructor(context: Context) :
             """.trimIndent(),
         )
         upgradeTo2(db, freshTables = true)
+        upgradeTo3(db)
     }
 
     /** Never drop data: each version only adds to the previous one. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) upgradeTo2(db, freshTables = false)
+        if (oldVersion < 3) upgradeTo3(db)
+    }
+
+    /** Version 3 (ADR 0019): the engine's timers, state and traces. Only adds tables. */
+    private fun upgradeTo3(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE timers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timer_key TEXT NOT NULL UNIQUE,
+                at INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                label TEXT NOT NULL,
+                payload_json TEXT NOT NULL DEFAULT '{}'
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX timers_at ON timers(at)")
+        db.execSQL("CREATE TABLE engine_state (fact_key TEXT PRIMARY KEY, label TEXT NOT NULL, since INTEGER NOT NULL)")
+        db.execSQL(
+            """
+            CREATE TABLE engine_traces (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                label TEXT NOT NULL,
+                recorded INTEGER NOT NULL,
+                branches_json TEXT NOT NULL DEFAULT '[]'
+            )
+            """.trimIndent(),
+        )
     }
 
     /** Version 2: steps and examples on routines, `run_tool` in the queue, the failure queue. */
@@ -393,6 +437,176 @@ class RoutineStore private constructor(context: Context) :
             if (c.moveToNext() && !c.isNull(0)) c.getLong(0) else null
         }
 
+    // Timers (ADR 0019)
+
+    /** Replaces every timer of [kinds] with [planned]; wake-ups are never touched. */
+    @Synchronized
+    fun replaceTimers(kinds: Set<String>, planned: List<PlannedTimer>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val keep = planned.map { it.key }.toSet()
+            val existing = db.rawQuery("SELECT timer_key, kind FROM timers", null).use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) }
+            }
+            for ((key, kind) in existing) if (kind in kinds && key !in keep) db.delete("timers", "timer_key = ?", arrayOf(key))
+            for (t in planned) {
+                db.insertWithOnConflict(
+                    "timers",
+                    null,
+                    ContentValues().apply {
+                        put("timer_key", t.key)
+                        put("at", t.at)
+                        put("kind", t.kind)
+                        put("subject", t.subject)
+                        put("label", t.label)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Stores a wake-up the agent asked for. Returns its id. */
+    fun addWake(at: Long, label: String, payload: JSONObject): Long {
+        val key = "wake:" + UUID.randomUUID().toString().replace("-", "").take(12)
+        return writableDatabase.insertOrThrow(
+            "timers",
+            null,
+            ContentValues().apply {
+                put("timer_key", key)
+                put("at", at)
+                put("kind", "wake")
+                put("subject", key)
+                put("label", label)
+                put("payload_json", payload.toString())
+            },
+        )
+    }
+
+    fun setTimerPayload(key: String, payload: JSONObject) {
+        writableDatabase.update("timers", ContentValues().apply { put("payload_json", payload.toString()) }, "timer_key = ?", arrayOf(key))
+    }
+
+    fun countWakes(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM timers WHERE kind = 'wake'", null).use { c -> if (c.moveToNext()) c.getInt(0) else 0 }
+
+    fun deleteTimer(id: Long): Boolean = writableDatabase.delete("timers", "id = ?", arrayOf(id.toString())) > 0
+
+    /** Timers due by [now], oldest first. */
+    fun dueTimers(now: Long): List<StoredTimer> = timersWhere("at <= ?", arrayOf(now.toString()), null)
+
+    /** The next timers after [now], soonest first. */
+    fun upcomingTimers(now: Long, limit: Int): List<StoredTimer> = timersWhere("at > ?", arrayOf(now.toString()), limit)
+
+    fun nextTimerAt(): Long? =
+        readableDatabase.rawQuery("SELECT MIN(at) FROM timers", null).use { c -> if (c.moveToNext() && !c.isNull(0)) c.getLong(0) else null }
+
+    private fun timersWhere(where: String, args: Array<String>, limit: Int?): List<StoredTimer> =
+        readableDatabase.query("timers", null, where, args, null, null, "at, id", limit?.toString()).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(
+                        StoredTimer(
+                            id = c.getLong(c.getColumnIndexOrThrow("id")),
+                            key = c.getString(c.getColumnIndexOrThrow("timer_key")),
+                            at = c.getLong(c.getColumnIndexOrThrow("at")),
+                            kind = c.getString(c.getColumnIndexOrThrow("kind")),
+                            subject = c.getString(c.getColumnIndexOrThrow("subject")),
+                            label = c.getString(c.getColumnIndexOrThrow("label")),
+                            payload = JSONObject(c.getString(c.getColumnIndexOrThrow("payload_json"))),
+                        ),
+                    )
+                }
+            }
+        }
+
+    // Engine state (ADR 0019)
+
+    fun facts(): Map<String, StateFact> =
+        readableDatabase.rawQuery("SELECT fact_key, label, since FROM engine_state", null).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), StateFact(c.getString(0), c.getString(1), c.getLong(2))) }
+        }
+
+    fun applyState(changes: List<StateChange>) {
+        val db = writableDatabase
+        for (ch in changes) {
+            if (ch.label == null) {
+                db.delete("engine_state", "fact_key = ?", arrayOf(ch.key))
+            } else {
+                db.insertWithOnConflict(
+                    "engine_state",
+                    null,
+                    ContentValues().apply {
+                        put("fact_key", ch.key)
+                        put("label", ch.label.take(200))
+                        put("since", ch.since)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+        }
+    }
+
+    // Traces (ADR 0019)
+
+    fun insertTrace(at: Long, kind: String, label: String, recorded: Boolean): Long {
+        val db = writableDatabase
+        db.delete("engine_traces", "at < ?", arrayOf((System.currentTimeMillis() - EngineRules.TRACE_TTL_MS).toString()))
+        return db.insert(
+            "engine_traces",
+            null,
+            ContentValues().apply {
+                put("at", at)
+                put("kind", kind)
+                put("label", label.take(200))
+                put("recorded", if (recorded) 1 else 0)
+            },
+        )
+    }
+
+    @Synchronized
+    fun setBranches(traceId: Long, branches: JSONArray) {
+        writableDatabase.update("engine_traces", ContentValues().apply { put("branches_json", branches.toString()) }, "id = ?", arrayOf(traceId.toString()))
+    }
+
+    /** Extends branch [index] of trace [traceId] with [nodes] and its new outcome; nothing if the trace is gone. */
+    @Synchronized
+    fun extendBranch(traceId: Long, index: Int, nodes: List<String>, outcome: String, reason: String): StoredTrace? {
+        val trace = getTrace(traceId) ?: return null
+        val branch = trace.branches.optJSONObject(index) ?: return null
+        val path = branch.getJSONArray("path")
+        for (n in nodes) path.put(n)
+        branch.put("outcome", outcome).put("reason", reason)
+        setBranches(traceId, trace.branches)
+        return trace
+    }
+
+    fun getTrace(id: Long): StoredTrace? = tracesWhere("id = ?", arrayOf(id.toString())).firstOrNull()
+
+    /** Traces since [since], newest first. */
+    fun traces(since: Long): List<StoredTrace> = tracesWhere("at >= ?", arrayOf(since.toString()))
+
+    private fun tracesWhere(where: String, args: Array<String>): List<StoredTrace> =
+        readableDatabase.query("engine_traces", null, where, args, null, null, "at DESC, id DESC", "500").use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(
+                        StoredTrace(
+                            id = c.getLong(c.getColumnIndexOrThrow("id")),
+                            at = c.getLong(c.getColumnIndexOrThrow("at")),
+                            kind = c.getString(c.getColumnIndexOrThrow("kind")),
+                            label = c.getString(c.getColumnIndexOrThrow("label")),
+                            recorded = c.getInt(c.getColumnIndexOrThrow("recorded")) == 1,
+                            branches = JSONArray(c.getString(c.getColumnIndexOrThrow("branches_json"))),
+                        ),
+                    )
+                }
+            }
+        }
+
     // Failure queue
 
     /** Keeps a failed firing with its trigger input. Prunes old rows. Returns the id. */
@@ -475,7 +689,7 @@ class RoutineStore private constructor(context: Context) :
     }
 
     companion object {
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
         /** Version of the trigger, step, action and example JSON (`ROUTINE_SCHEMA_VERSION` in JS). */
         const val SCHEMA_VERSION = 2
         private const val QUEUE_COLUMNS = "id, routine_id, kind, action_index, prompt, reply, payload_json, input_json, fired_at"

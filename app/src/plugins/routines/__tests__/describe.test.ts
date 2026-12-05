@@ -1,5 +1,5 @@
 import { describeRoutine, describeStep } from '../describe';
-import type { Action, Trigger } from '../types';
+import type { Action, Step, Trigger } from '../types';
 
 const ctx = { placeName: (id: string) => ({ home: 'Casa' })[id] };
 const spotify: Action = { kind: 'open_app', packageName: 'com.spotify.music', label: 'Spotify' };
@@ -64,5 +64,29 @@ describe('describeStep', () => {
       'conferir o texto com a regex, senão ignorar (filter)',
     );
     expect(describeStep({ id: 'amount', kind: 'number', input: { text }, format: 'pt-BR' })).toBe('converter em número (amount)');
+  });
+});
+
+describe('conditions and sequences in the sentence (ADR 0019)', () => {
+  const car: Trigger = { kind: 'bluetooth', event: 'connected', device: { address: '4C:11:22:33:44:9A', name: 'Carro' } };
+
+  it('says the conditions between the trigger and the actions', () => {
+    const steps: Step[] = [
+      { id: 'util', kind: 'when', all: [{ is: 'weekday' }, { is: 'at_place', placeId: 'home', not: true }], onNoMatch: 'skip' },
+      { id: 'saiu', kind: 'after', signal: 'place.exit', subject: 'work', label: 'Trabalho', withinMin: 15, onNoMatch: 'skip' },
+    ];
+    expect(describeRoutine({ trigger: car, actions: [spotify], steps }, ctx)).toBe(
+      'Ao conectar em Carro, em dia útil, se não estiver em Casa e se saiu de Trabalho há menos de 15 min, abrir Spotify.',
+    );
+    expect(describeStep(steps[0], ctx)).toBe('seguir só em dia útil e se não estiver em Casa (util)');
+  });
+
+  it('describes the calendar trigger and the conversation reply', () => {
+    expect(
+      describeRoutine(
+        { trigger: { kind: 'calendar', minutesBefore: 15 }, actions: [{ kind: 'ask_agent', prompt: 'x', reply: 'conversation' }] },
+        ctx,
+      ),
+    ).toBe('15 min antes de cada evento da agenda, perguntar ao agente e mandar a resposta na conversa Edji.');
   });
 });
