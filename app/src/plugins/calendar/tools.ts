@@ -1,7 +1,7 @@
 import { EdjiAssistant, type CalendarEvent, type DeviceCalendar } from '../../../modules/edji-assistant';
 import { DAY_MS, addDays, clock, dayKey, dayRange, longDay, parseDayKey, parseOccurredAt, shortDay } from '@/core/dates';
 import type { PluginContext, Tool, ToolResult } from '@/core/plugin';
-import { clearUndone, findChange, markUndone, recordChange, type CalendarChange } from './store';
+import { UNDO_TTL_MS, clearUndone, findChange, markUndone, recordChange, type CalendarChange } from './store';
 
 /** What the calendar tools need from the device; the native module in the app, a fake in tests. */
 export type CalendarBackend = Pick<
@@ -144,10 +144,20 @@ function asText(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-/** The first line of a native error: the module rejects with a short Portuguese message. */
+/**
+ * The native side's own Portuguese message. Expo wraps a Kotlin throw as
+ * "Call to function '…' has been rejected.\n→ Caused by: java.lang.IllegalStateException: Evento não encontrado.":
+ * the text after the last "Caused by", without the exception's class.
+ */
+export function nativeMessage(e: unknown): string | null {
+  const raw = e instanceof Error ? e.message : typeof e === 'string' ? e : '';
+  const cause = raw.split('Caused by:').at(-1) ?? '';
+  const message = cause.replace(/^\s*(?:[\w$]+\.)*[\w$]*(?:Exception|Error):\s*/, '').split('\n')[0].trim();
+  return message && message.length < 120 ? message : null;
+}
+
 function failure(e: unknown): ToolResult {
-  const message = e instanceof Error ? e.message.split('\n')[0].trim() : '';
-  return { ok: false, reply: message && message.length < 120 ? message : CALENDAR_REPLIES.failed };
+  return { ok: false, reply: nativeMessage(e) ?? CALENDAR_REPLIES.failed };
 }
 
 /** UTC midnight of [day] and of the day after [lastDay]: how the provider stores all-day events. */
@@ -198,7 +208,7 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
     return Boolean(e && e.organizer && e.guests > 0);
   }
 
-  const undoOf = (change: number, label: string) => ({ tool: 'calendar.undo', input: { change }, label });
+  const undoOf = (change: number, label: string) => ({ tool: 'calendar.undo', input: { change }, label, until: now() + UNDO_TTL_MS });
   const onlyThis = (scope: unknown) => scope !== 'all';
 
   return [
@@ -486,10 +496,11 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
         const id = typeof params.change === 'number' && Number.isInteger(params.change) ? params.change : null;
         const change = await findChange(ctx.db, id, now());
         if (!change) return { ok: false, reply: CALENDAR_REPLIES.nothingToUndo };
-        if (change.undoneAt !== null) return { ok: false, reply: CALENDAR_REPLIES.alreadyUndone };
+        // Already taken back (by voice, say): the person got what they asked for.
+        if (change.undoneAt !== null) return { ok: true, reply: CALENDAR_REPLIES.alreadyUndone };
         const r = ready();
         if ('stop' in r) return r.stop;
-        if (!(await markUndone(ctx.db, change.id, now()))) return { ok: false, reply: CALENDAR_REPLIES.alreadyUndone };
+        if (!(await markUndone(ctx.db, change.id, now()))) return { ok: true, reply: CALENDAR_REPLIES.alreadyUndone };
         try {
           await undoChange(r.b, change);
         } catch (e) {

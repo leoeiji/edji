@@ -57,6 +57,8 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     private var asked = false
     /** Tool chips of the current turn, by tool call id. */
     private val chips = mutableMapOf<String, TextView>()
+    /** The one chip that offers "Desfazer": the newest change's (ADR 0020). */
+    private var undoChip: TextView? = null
     /** The current turn: the question, the reply and the space that keeps the reply at the bottom. */
     private var question: TextView? = null
     private var reply: SpeechCard? = null
@@ -203,6 +205,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     private fun resetConversation() {
         messages?.removeAllViews()
+        undoChip = null
         question = null
         reply = null
         spacer = null
@@ -360,7 +363,10 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
             chip.setTextColor(if (failed) EdjiColors.RED else EdjiColors.PINE)
             if (toolState == "approval") asked = true
             if (undo) {
-                // The tap is the person's next turn, as if they said it: the agent calls calendar.undo (ADR 0020).
+                // The tap is the person's next turn, as if they said it: the agent calls calendar.undo (ADR 0020),
+                // which takes back the newest change. So only the newest chip offers it.
+                undoChip?.takeIf { it !== chip }?.let(::dropUndo)
+                undoChip = chip
                 chip.isClickable = true
                 chip.setOnClickListener { sayUndo(chip) }
             }
@@ -378,12 +384,17 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     /** "Desfazer" on a chip: only while the session is idle, once; it becomes a turn that says "Desfaz". */
     private fun sayUndo(chip: TextView) {
         if (state != State.IDLE) return
-        chip.isClickable = false
-        chip.setOnClickListener(null)
-        chip.text = chip.text.toString().removeSuffix("  ·  $UNDO_LABEL")
+        dropUndo(chip)
+        undoChip = null
         closeTurn()
         (question ?: addQuestion()).text = UNDO_SPOKEN
         send(UNDO_SPOKEN)
+    }
+
+    private fun dropUndo(chip: TextView) {
+        chip.isClickable = false
+        chip.setOnClickListener(null)
+        chip.text = chip.text.toString().removeSuffix("  ·  $UNDO_LABEL")
     }
 
     private fun addChip(): TextView {

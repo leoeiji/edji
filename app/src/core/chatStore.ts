@@ -382,9 +382,11 @@ function undoOf(json: string | null): { undo?: NonNullable<ToolPart['undo']> } {
   try {
     const u: unknown = JSON.parse(json);
     if (!u || typeof u !== 'object') return {};
-    const { tool, input, label, done } = u as Record<string, unknown>;
+    const { tool, input, label, until, done } = u as Record<string, unknown>;
     if (typeof tool !== 'string' || typeof label !== 'string' || !input || typeof input !== 'object') return {};
-    return { undo: { tool, input: input as Record<string, unknown>, label, ...(done === true ? { done: true } : {}) } };
+    return {
+      undo: { tool, input: input as Record<string, unknown>, label, ...(typeof until === 'number' ? { until } : {}), ...(done === true ? { done: true } : {}) },
+    };
   } catch {
     return {};
   }

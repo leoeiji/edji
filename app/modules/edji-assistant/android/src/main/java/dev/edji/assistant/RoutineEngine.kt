@@ -159,6 +159,8 @@ object RoutineEngine {
         planTimers(app, routines)
         val due = RoutineStore.get(app).nextDueAt()
         if (due != null) scheduleQueueWakeup(app, due)
+        // Last: scheduling the watcher stops it if it is the job running this sync (ADR 0020).
+        CalendarWatchJob.watch(app, EngineRules.wantsCalendar(routines))
     }
 
     /** Before ADR 0019 each time routine had its own alarm; they would fire twice next to the timers. */
@@ -174,9 +176,7 @@ object RoutineEngine {
         val store = RoutineStore.get(context)
         val now = ZonedDateTime.now()
         store.replaceTimers(setOf("routine"), EngineRules.routineTimers(routines, now))
-        val wantsCalendar = EngineRules.wantsCalendar(routines)
-        CalendarWatchJob.watch(context, wantsCalendar)
-        if (wantsCalendar) {
+        if (EngineRules.wantsCalendar(routines)) {
             val nowMs = now.toInstant().toEpochMilli()
             val events = CalendarSource.read(context, nowMs, nowMs + EngineRules.CALENDAR_AHEAD_MS)
             val refresh = PlannedTimer("refresh:calendar", EngineRules.nextRefresh(now), "refresh", "refresh:calendar", "Ler a agenda")

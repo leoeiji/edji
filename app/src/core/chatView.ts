@@ -42,7 +42,12 @@ export type LiveTurn = {
  * Rows oldest first; the screen's inverted list reverses them. A finished
  * reply with counted tokens in [usage] (by message id) ends with its usage line.
  */
-export function chatRows(messages: StoredMessage[], live: LiveTurn | null, usage: Map<number, UsageSummary> = new Map()): ChatRow[] {
+export function chatRows(
+  messages: StoredMessage[],
+  live: LiveTurn | null,
+  usage: Map<number, UsageSummary> = new Map(),
+  now: number = Date.now(),
+): ChatRow[] {
   const rows: ChatRow[] = [];
   const cut = live?.fromMessageId;
   const newest = live ? undefined : messages.at(-1);
@@ -52,7 +57,7 @@ export function chatRows(messages: StoredMessage[], live: LiveTurn | null, usage
     if (m.role === 'user') {
       rows.push({ kind: 'user', key: `m${m.id}`, text: partsText(m.parts), attachments: messageAttachments(m.parts) });
     } else {
-      rows.push(...replyRows(`m${m.id}`, m.parts.filter(isAssistantPart), m.status, m.id, m.id === activeId));
+      rows.push(...replyRows(`m${m.id}`, m.parts.filter(isAssistantPart), m.status, m.id, m.id === activeId, now));
       const u = usage.get(m.id);
       if (u && u.totalTokens > 0 && m.status !== 'streaming') rows.push({ kind: 'usage', key: `m${m.id}-usage`, messageId: m.id, usage: u });
     }
@@ -64,17 +69,17 @@ export function chatRows(messages: StoredMessage[], live: LiveTurn | null, usage
   return rows;
 }
 
-function replyRows(key: string, parts: AssistantPart[], status: MessageStatus, messageId?: number, active = false): ChatRow[] {
+function replyRows(key: string, parts: AssistantPart[], status: MessageStatus, messageId?: number, active = false, now = Date.now()): ChatRow[] {
   if (status === 'failed' || status === 'setup') {
     // The error text is the last part; what streamed before it (if anything) still shows.
     const before = parts.slice(0, -1);
     const last = parts.at(-1);
     return [
-      ...partRows(key, before, false, undefined, false, messageId),
+      ...partRows(key, before, false, undefined, false, messageId, now),
       { kind: 'error', key: `${key}-error`, text: last?.type === 'text' ? last.text : '', setup: status === 'setup' },
     ];
   }
-  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined, active, messageId);
+  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined, active, messageId, now);
   if (status === 'streaming' && (parts.length === 0 || parts.at(-1)?.type === 'tool')) rows.push({ kind: 'thinking', key: `${key}-thinking` });
   if (status === 'cancelled') rows.push({ kind: 'stopped', key: `${key}-stopped` });
   return rows;
@@ -87,11 +92,12 @@ function partRows(
   pausedMessageId: number | undefined,
   active: boolean,
   messageId?: number,
+  now = Date.now(),
 ): ChatRow[] {
   return parts.flatMap((p, i): ChatRow[] => {
     if (p.type === 'tool') {
       const waits = pausedMessageId !== undefined && p.state === 'approval' && !p.approval?.decision;
-      const undoable = messageId !== undefined && p.state === 'done' && p.undo && !p.undo.done;
+      const undoable = messageId !== undefined && p.state === 'done' && p.undo && !p.undo.done && (p.undo.until === undefined || p.undo.until > now);
       const card: ChatRow = {
         kind: 'tool',
         key: `${key}-${i}`,

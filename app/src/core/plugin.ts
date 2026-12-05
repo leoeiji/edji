@@ -36,9 +36,10 @@ export type ToolResult = { ok: boolean; reply: string; notify?: string; surface?
 /**
  * A tool call that takes back what another one did (ADR 0020): [tool] is a
  * `<pluginId>.<action>` of the same plugin, run with [input]; [label] names
- * the change for the chat ("Dentista, sexta, 14:00").
+ * the change for the chat ("Dentista, sexta, 14:00"); [until] (epoch ms):
+ * the chat stops offering it then.
  */
-export type ToolUndo = { tool: string; input: Record<string, unknown>; label: string };
+export type ToolUndo = { tool: string; input: Record<string, unknown>; label: string; until?: number };
 
 /** Subset of JSON Schema for one value. Nested objects and lists describe richer inputs, like a routine. */
 export type ValueSchema =

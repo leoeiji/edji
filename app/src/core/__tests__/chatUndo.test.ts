@@ -100,6 +100,15 @@ describe('undo on a tool card (ADR 0020)', () => {
     expect((tool as { tool: ToolPart }).tool.undo).toEqual({ ...UNDO, done: true });
   });
 
+  it('stops offering Desfazer once the undo expires', async () => {
+    const { c } = await turn('sozinho');
+    const messages = await loadMessages(db, c.id);
+    const part = messages[1].parts[0] as ToolPart;
+    part.undo = { ...UNDO, until: 1_000 };
+    expect(chatRows(messages, null, new Map(), 999).find((r) => r.kind === 'tool')).toHaveProperty('undo');
+    expect(chatRows(messages, null, new Map(), 1_000).find((r) => r.kind === 'tool')).not.toHaveProperty('undo');
+  });
+
   it('has nothing to undo on a call that left no undo', async () => {
     const { result } = await turn('sozinho');
     expect(await markUndone(db, result.messageId, 'outra')).toBeNull();

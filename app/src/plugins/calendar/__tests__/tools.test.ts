@@ -3,7 +3,7 @@ import { applyMigrations } from '@/core/db';
 import type { PluginContext, Tool } from '@/core/plugin';
 import { openTestDb } from '@/testing/nodeSqlite';
 import { CALENDAR_MIGRATIONS, UNDO_TTL_MS } from '../store';
-import { CALENDAR_REPLIES, allDayBounds, calendarTools, describeEvents, eventDay, freeSlots, parseRef, type CalendarBackend } from '../tools';
+import { CALENDAR_REPLIES, allDayBounds, calendarTools, describeEvents, eventDay, freeSlots, nativeMessage, parseRef, type CalendarBackend } from '../tools';
 
 jest.mock('../../../../modules/edji-assistant', () => ({ EdjiAssistant: null }));
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
@@ -204,7 +204,7 @@ describe('calendar.add', () => {
     expect(r.ok).toBe(true);
     expect(backend.calendarInsert).toHaveBeenCalledWith(1, 'Dentista', at(11, 14), at(11, 15), false, null);
     expect(r.reply).toBe('Marcado: Dentista, Sexta, 11 de dez, 14:00–15:00, na agenda Pessoal. (mudança 1; dá para desfazer em 24 h)');
-    expect(r.undo).toEqual({ tool: 'calendar.undo', input: { change: 1 }, label: 'Dentista, Sexta, 11 de dez, 14:00–15:00' });
+    expect(r.undo).toEqual({ tool: 'calendar.undo', input: { change: 1 }, label: 'Dentista, Sexta, 11 de dez, 14:00–15:00', until: clock + UNDO_TTL_MS });
     expect(events.size).toBe(1);
   });
 
@@ -224,10 +224,20 @@ describe('calendar.add', () => {
     expect(backend.calendarInsert).not.toHaveBeenCalled();
   });
 
-  it('relays the calendar’s own refusal', async () => {
+  it('relays the calendar’s own refusal, unwrapped from the native module’s rejection', async () => {
     const { run, backend } = await setup();
-    (backend.calendarInsert as jest.Mock).mockRejectedValueOnce(new Error('Falta permitir editar a Agenda.'));
+    const rejected = new Error(
+      "Call to function 'EdjiAssistant.calendarInsert' has been rejected.\n→ Caused by: java.lang.IllegalStateException: Falta permitir editar a Agenda.",
+    );
+    (backend.calendarInsert as jest.Mock).mockRejectedValueOnce(rejected);
     expect(await run('add', { title: 'Dentista', start: '2026-12-11T14:00' })).toEqual({ ok: false, reply: 'Falta permitir editar a Agenda.' });
+  });
+
+  it('reads the native message from plain and wrapped errors, and falls back on anything else', () => {
+    expect(nativeMessage(new Error('Evento não encontrado.'))).toBe('Evento não encontrado.');
+    expect(nativeMessage(new Error('Rejected.\n→ Caused by: Wrapper.\n→ Caused by: kotlin.IllegalStateException: Evento não encontrado.'))).toBe('Evento não encontrado.');
+    expect(nativeMessage(new Error(''))).toBeNull();
+    expect(nativeMessage({})).toBeNull();
   });
 });
 
@@ -298,7 +308,8 @@ describe('calendar.undo', () => {
     const { run } = await setup();
     await run('add', { title: 'Jantar', start: '2026-12-11T20:00' });
     expect((await run('undo', { change: 1 })).ok).toBe(true);
-    expect(await run('undo', { change: 1 })).toEqual({ ok: false, reply: CALENDAR_REPLIES.alreadyUndone });
+    // Taken back already (by voice, say): what the person asked for, so not a failure.
+    expect(await run('undo', { change: 1 })).toEqual({ ok: true, reply: CALENDAR_REPLIES.alreadyUndone });
     expect(await run('undo', {})).toEqual({ ok: false, reply: CALENDAR_REPLIES.nothingToUndo });
 
     await run('add', { title: 'Cinema', start: '2026-12-12T20:00' });
