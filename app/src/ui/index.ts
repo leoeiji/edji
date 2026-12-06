@@ -24,6 +24,7 @@ export { Text } from './Text';
 export { TextField } from './TextField';
 export { Toggle } from './Toggle';
 export { Touchable } from './Touchable';
+export { useBackHandler } from './useBackHandler';
 export { useKeyboardInset } from './useKeyboardInset';
 export { DragList } from './DragList';
 export { TAB_BAR_HEIGHT, TabBar, type TabItem } from './TabBar';
