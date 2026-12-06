@@ -85,6 +85,11 @@ export const CHAT_MIGRATIONS: Migration[] = [
     version: 5,
     sql: `ALTER TABLE chat_parts ADD COLUMN undo_json TEXT;`,
   },
+  {
+    // Attachment notes (ADR 0009, emenda): one line on what an image or PDF holds, for the turns that no longer send it.
+    version: 6,
+    sql: `ALTER TABLE chat_parts ADD COLUMN att_note TEXT;`,
+  },
 ];
 
 /** A stored part: what the assistant says and does, a file the user attached, or a button they tapped. */
@@ -266,8 +271,8 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
   await db.runAsync(
     `INSERT OR REPLACE INTO chat_parts
        (message_id, seq, type, text, tool_call_id, tool_name, input_json, output, state, duration_ms, att_kind, att_uri, att_name, att_mime, att_size,
-        approval_id, approval_decision, surface_json, undo_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        approval_id, approval_decision, surface_json, undo_json, att_note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     messageId,
     seq,
     part.type,
@@ -287,7 +292,13 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
     tool?.approval?.decision ?? null,
     tool?.surface ? toEnvelope(tool.surface) : null,
     tool?.undo ? JSON.stringify(tool.undo) : null,
+    file?.note ?? null,
   );
+}
+
+/** Stores the light model's note on an attachment of a user message, found by its file. */
+export async function setAttachmentNote(db: SQLiteDatabase, messageId: number, uri: string, note: string): Promise<void> {
+  await db.runAsync("UPDATE chat_parts SET att_note = ? WHERE message_id = ? AND type = 'attachment' AND att_uri = ?", note, messageId, uri);
 }
 
 export async function setMessageStatus(db: SQLiteDatabase, messageId: number, status: MessageStatus): Promise<void> {
@@ -320,6 +331,7 @@ type PartRow = {
   att_name: string | null;
   att_mime: string | null;
   att_size: number | null;
+  att_note: string | null;
   approval_id: string | null;
   approval_decision: ToolApproval['decision'] | null;
   surface_json: string | null;
@@ -349,7 +361,15 @@ export async function loadMessages(db: SQLiteDatabase, conversationId: number): 
 function toPart(p: PartRow): ChatPart {
   if (p.type === 'text') return { type: 'text', text: p.text ?? '' };
   if (p.type === 'attachment') {
-    return { type: 'attachment', kind: p.att_kind ?? 'file', uri: p.att_uri ?? '', name: p.att_name ?? 'arquivo', mime: p.att_mime ?? '', size: p.att_size ?? 0 };
+    return {
+      type: 'attachment',
+      kind: p.att_kind ?? 'file',
+      uri: p.att_uri ?? '',
+      name: p.att_name ?? 'arquivo',
+      mime: p.att_mime ?? '',
+      size: p.att_size ?? 0,
+      ...(p.att_note ? { note: p.att_note } : {}),
+    };
   }
   let input: Record<string, unknown> = {};
   try {

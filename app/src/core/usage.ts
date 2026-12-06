@@ -14,7 +14,7 @@ export const USAGE_TOPIC = '_usage';
  * `ask_agent` routine, or the light model naming a conversation or reading
  * a finished turn for the memory (ADR 0012).
  */
-export type UsageSource = 'chat' | 'voice' | 'routine' | 'proactive' | 'title' | 'memory';
+export type UsageSource = 'chat' | 'voice' | 'routine' | 'proactive' | 'title' | 'memory' | 'attachment';
 
 /**
  * One row per model step (ADR 0008), on the phone only. No foreign keys to

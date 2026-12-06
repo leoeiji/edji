@@ -1,11 +1,12 @@
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { MESSAGES } from '@/agent/agent';
+import { LOADED_FILES, MESSAGES } from '@/agent/agent';
 import { openTestDb } from '@/testing/nodeSqlite';
 import { applyMigrations } from '../db';
 import { CHAT_MIGRATIONS, CHAT_SCHEMA_ID, createConversation, getConversation, loadMessages } from '../chatStore';
-import { runPersistedTurn, titleConversation } from '../chatTurn';
+import { KEEP_FULL_TURNS } from '@/agent/attachments';
+import { describeAttachments, runPersistedTurn, titleConversation } from '../chatTurn';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
 
@@ -69,7 +70,14 @@ describe('runPersistedTurn with attachments', () => {
     expect(sent).toContain('texto:file:///a/gastos.csv');
   });
 
-  it('keeps an image-only message (no text) and replays earlier images as a note, text files in full', async () => {
+  /** Runs one plain turn with no files and returns the model, to read what it was sent. */
+  async function ask(conversationId: number, userText: string, reply = 'Ok.') {
+    const model = scripted([step(text('t', [reply]))]);
+    await runPersistedTurn({ db, conversationId, userText, reader, settings, createModel: () => model });
+    return model;
+  }
+
+  it('keeps an image in full for the next turns, then sends it as a note with a ref; text files always in full', async () => {
     const c = await createConversation(db, { title: 'Cupom', origin: 'app' });
     await runPersistedTurn({
       db,
@@ -80,12 +88,67 @@ describe('runPersistedTurn with attachments', () => {
       settings,
       createModel: () => scripted([step(text('a', ['Anotei.']))]),
     });
-    const second = scripted([step(text('b', ['Mesmo mercado.']))]);
-    await runPersistedTurn({ db, conversationId: c.id, userText: 'e o total?', reader, settings, createModel: () => second });
-    const sent = JSON.stringify(second.doStreamCalls[0].prompt);
+    const [user] = await loadMessages(db, c.id);
+    for (let turn = 1; turn <= KEEP_FULL_TURNS; turn++) {
+      const sent = JSON.stringify((await ask(c.id, `pergunta ${turn}`)).doStreamCalls[0].prompt);
+      expect(sent).toContain(b64('file:///a/cupom.jpg'));
+    }
+    const later = await ask(c.id, 'e o total?');
+    const sent = JSON.stringify(later.doStreamCalls[0].prompt);
     expect(sent).not.toContain(b64('file:///a/cupom.jpg'));
-    expect(sent).toContain('[Anexo enviado antes: cupom.jpg]');
+    expect(sent).toContain(`[Anexo enviado antes: cupom.jpg. Para ver de novo, use attachments__read com id \\"${user.id}.0\\".]`);
     expect(sent).toContain('texto:file:///a/gastos.csv');
+    expect(JSON.stringify(later.doStreamCalls[0].tools)).toContain('attachments__read');
+  });
+
+  it('loads an old image again with attachments.read, for that reply only', async () => {
+    const c = await createConversation(db, { title: 'Cupom', origin: 'app' });
+    await runPersistedTurn({ db, conversationId: c.id, userText: 'guarda', attachments: [photo], reader, settings, createModel: () => scripted([step(text('a', ['Ok.']))]) });
+    const [user] = await loadMessages(db, c.id);
+    for (let turn = 0; turn < KEEP_FULL_TURNS; turn++) await ask(c.id, `pergunta ${turn}`);
+    const model = scripted([
+      step([{ type: 'tool-call', toolCallId: 'r1', toolName: 'attachments__read', input: JSON.stringify({ id: `${user.id}.0` }) }], 'tool-calls'),
+      step(text('b', ['Foram R$ 31,90.'])),
+    ]);
+    const result = await runPersistedTurn({ db, conversationId: c.id, userText: 'quanto deu o cupom?', reader, settings, createModel: () => model });
+    expect(result.reply).toBe('Foram R$ 31,90.');
+    expect(JSON.stringify(model.doStreamCalls[0].prompt)).not.toContain(b64('file:///a/cupom.jpg'));
+    const second = JSON.stringify(model.doStreamCalls[1].prompt);
+    expect(second).toContain(b64('file:///a/cupom.jpg'));
+    expect(second).toContain(LOADED_FILES);
+    // The next turn does not carry it: the loaded file was never stored.
+    const after = await ask(c.id, 'valeu');
+    expect(JSON.stringify(after.doStreamCalls[0].prompt)).not.toContain(b64('file:///a/cupom.jpg'));
+  });
+
+  it('describes an image once with the light model and sends the note once the file is left out', async () => {
+    const c = await createConversation(db, { title: 'Cupom', origin: 'app' });
+    let userId = 0;
+    await runPersistedTurn({
+      db,
+      conversationId: c.id,
+      userText: 'guarda',
+      attachments: [photo],
+      reader,
+      settings,
+      createModel: () => scripted([step(text('a', ['Ok.']))]),
+      onStored: (id) => (userId = id),
+    });
+    const light = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: 'text', text: '"Cupom da padaria, total R$ 31,90"\nmais nada' }],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage,
+        warnings: [],
+      }),
+    });
+    await describeAttachments(db, userId, [photo], reader, { settings: { ...settings, lightModel: 'autor/leve' }, createModel: () => light, conversationId: c.id });
+    expect(JSON.stringify(light.doGenerateCalls[0].prompt)).toContain(b64('file:///a/cupom.jpg'));
+    const [user] = await loadMessages(db, c.id);
+    expect(user.parts[0]).toMatchObject({ type: 'attachment', note: 'Cupom da padaria, total R$ 31,90' });
+    for (let turn = 0; turn < KEEP_FULL_TURNS; turn++) await ask(c.id, `pergunta ${turn}`);
+    const sent = JSON.stringify((await ask(c.id, 'e aí?')).doStreamCalls[0].prompt);
+    expect(sent).toContain('cupom.jpg · Cupom da padaria, total R$ 31,90');
   });
 });
 

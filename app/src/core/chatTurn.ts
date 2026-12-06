@@ -1,8 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { INTERRUPTED_TOOL, runAgent, type AgentResult, type AgentTool, type AssistantPart, type ChatMessage, type ToolEvent } from '@/agent/agent';
-import { loadForModel, type Attachment, type AttachmentReader, type ModelAttachment } from '@/agent/attachments';
+import { classify, cleanNote, KEEP_FULL_TURNS, loadForModel, type Attachment, type AttachmentReader, type ModelAttachment } from '@/agent/attachments';
 import type { HookDispatcher } from '@/agent/hooks';
-import { generateTitle } from '@/agent/light';
+import { describeAttachment, generateTitle } from '@/agent/light';
 import type { CreateModel } from '@/agent/providers';
 import type { ModelSettings } from '@/agent/settings';
 import type { ActionPart } from './a2ui/types';
@@ -13,6 +13,7 @@ import {
   loadMessages,
   messageAttachments,
   savePart,
+  setAttachmentNote,
   setMessageStatus,
   settleTitle,
   userContent,
@@ -77,7 +78,7 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
   const attachments = input.attachments ?? [];
   await expireApprovals(db, conversationId);
   const stored = await loadMessages(db, conversationId);
-  const history = historyFor(stored, await earlierAttachments(stored, input.reader));
+  const history = historyFor(stored, await earlierAttachments(stored, input.reader, KEEP_FULL_TURNS));
   const current = input.reader && attachments.length ? await loadForModel(attachments, input.reader, true) : [];
   const userParts: ChatPart[] = [
     ...attachments.map((a): ChatPart => ({ type: 'attachment', ...a })),
@@ -88,7 +89,7 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
   input.onStored?.(userMessageId);
   const messageId = await addMessage(db, conversationId, { role: 'assistant', status: 'streaming', parts: [], now: now() });
   const messages: ChatMessage[] = [...history, { role: 'user', content: userContent(userParts), ...(current.length ? { attachments: current } : {}) }];
-  return streamReply(input, messageId, messages, []);
+  return streamReply(withAttachmentTool(input, stored, KEEP_FULL_TURNS), messageId, messages, []);
 }
 
 /**
@@ -103,21 +104,101 @@ export async function resumePersistedTurn(input: ResumeInput): Promise<TurnResul
   const paused = stored[at];
   if (!paused || paused.role !== 'assistant' || paused.status !== 'approval' || waitingApprovals(paused.parts).length) return null;
   const upTo = stored.slice(0, at + 1);
-  const messages = historyFor(upTo, await earlierAttachments(upTo, input.reader));
+  // The turn being resumed is part of [upTo]: its own message counts as the current one.
+  const messages = historyFor(upTo, await earlierAttachments(upTo, input.reader, KEEP_FULL_TURNS + 1));
   await setMessageStatus(db, messageId, 'streaming');
   const parts = paused.parts.filter((p): p is AssistantPart => p.type === 'text' || p.type === 'tool');
-  return streamReply(input, messageId, messages, parts);
+  return streamReply(withAttachmentTool(input, upTo, KEEP_FULL_TURNS + 1), messageId, messages, parts);
 }
 
-/** Earlier turns' files for the model: text files in full, images and PDFs as a note (the user paid for them once). */
-async function earlierAttachments(stored: StoredMessage[], reader: AttachmentReader | undefined): Promise<Map<number, ModelAttachment[]>> {
+/**
+ * Earlier turns' files for the model: text files in full; images and PDFs in
+ * full for the last [fullTurns] user messages, and as a note (with the ref
+ * `attachments.read` takes) before that, so they are paid for a few times, not forever.
+ */
+async function earlierAttachments(stored: StoredMessage[], reader: AttachmentReader | undefined, fullTurns: number): Promise<Map<number, ModelAttachment[]>> {
   const earlier = new Map<number, ModelAttachment[]>();
   if (!reader) return earlier;
-  for (const m of stored) {
+  const users = stored.filter((m) => m.role === 'user');
+  for (const [i, m] of users.entries()) {
     const files = messageAttachments(m.parts);
-    if (m.role === 'user' && files.length) earlier.set(m.id, await loadForModel(files, reader, false));
+    if (files.length) earlier.set(m.id, await loadForModel(files, reader, i >= users.length - fullTurns, String(m.id)));
   }
   return earlier;
+}
+
+/** The images and PDFs that went back as a note, by the ref in that note. */
+export function readableAttachments(stored: StoredMessage[], fullTurns: number): Map<string, Attachment> {
+  const out = new Map<string, Attachment>();
+  const users = stored.filter((m) => m.role === 'user');
+  for (const [i, m] of users.entries()) {
+    if (i >= users.length - fullTurns) continue;
+    for (const [at, a] of messageAttachments(m.parts).entries()) {
+      const kind = classify(a.name, a.mime);
+      if (kind === 'image' || kind === 'pdf') out.set(`${m.id}.${at}`, a);
+    }
+  }
+  return out;
+}
+
+/** Name of the core tool that loads an earlier attachment again. */
+export const ATTACHMENTS_READ = 'attachments.read';
+
+/**
+ * `attachments.read`: loads an image or PDF of an earlier turn again, for
+ * this reply only (the agent shows it in the next step and never stores it).
+ * Offered only when some file of the conversation went back as a note.
+ */
+export function attachmentTool(files: Map<string, Attachment>, reader: AttachmentReader): AgentTool | null {
+  if (files.size === 0) return null;
+  return {
+    name: ATTACHMENTS_READ,
+    description:
+      'Carrega de novo uma imagem ou PDF que a pessoa anexou antes nesta conversa, para responder sobre o conteúdo. ' +
+      'Use só quando a nota do anexo não bastar; o id está na nota ("[Anexo enviado antes: ...]").',
+    parameters: { type: 'object', properties: { id: { type: 'string', description: 'O id do anexo, como "12.0".' } }, required: ['id'] },
+    async execute(params) {
+      const id = typeof params.id === 'string' ? params.id.trim() : '';
+      const file = files.get(id);
+      if (!file) return { ok: false, reply: 'Não achei esse anexo nesta conversa.' };
+      const [loaded] = await loadForModel([file], reader, true);
+      if (!loaded || loaded.type === 'omitted') return { ok: false, reply: `O arquivo ${file.name} não está mais no aparelho.` };
+      return { ok: true, reply: `Carreguei ${file.name}; ele vem logo abaixo.`, files: [loaded] };
+    },
+  };
+}
+
+/** [input] with `attachments.read` added to its tools when the history has files to read again. */
+function withAttachmentTool<T extends { tools?: AgentTool[]; reader?: AttachmentReader }>(input: T, stored: StoredMessage[], fullTurns: number): T {
+  if (!input.reader) return input;
+  const tool = attachmentTool(readableAttachments(stored, fullTurns), input.reader);
+  return tool ? { ...input, tools: [...(input.tools ?? []), tool] } : input;
+}
+
+/**
+ * Writes a one-line note on each image and PDF of a user message (ADR 0009,
+ * emenda), from the light model, once, after the reply: later turns that no
+ * longer send the file send the note. Best effort; a file without a note just
+ * goes back by its name.
+ */
+export async function describeAttachments(
+  db: SQLiteDatabase,
+  userMessageId: number,
+  attachments: Attachment[],
+  reader: AttachmentReader,
+  deps: { settings: ModelSettings; createModel: CreateModel; hooks?: HookDispatcher; conversationId?: number },
+): Promise<void> {
+  for (const a of attachments) {
+    const kind = classify(a.name, a.mime);
+    if ((kind !== 'image' && kind !== 'pdf') || a.note) continue;
+    const [loaded] = await loadForModel([a], reader, true);
+    if (!loaded || (loaded.type !== 'image' && loaded.type !== 'pdf')) continue;
+    const origin = { source: 'attachment' as const, conversationId: deps.conversationId ?? null, messageId: userMessageId };
+    const usage = usageRecorder(db, origin);
+    const note = cleanNote(await describeAttachment(loaded, { ...deps, origin, onStep: usage.onStep }));
+    await usage.flush();
+    if (note) await setAttachmentNote(db, userMessageId, a.uri, note);
+  }
 }
 
 /** Runs the agent on [messages] and saves its reply into [messageId] as it streams, after the [initial] parts. */

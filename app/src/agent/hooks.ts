@@ -7,7 +7,7 @@ import type { StepMetrics } from './metrics';
  * a wake-up, ADR 0019), a conversation title (light model), or the memory
  * reading a finished turn (light model, ADR 0012).
  */
-export type HookSource = 'chat' | 'voice' | 'routine' | 'proactive' | 'title' | 'memory';
+export type HookSource = 'chat' | 'voice' | 'routine' | 'proactive' | 'title' | 'memory' | 'attachment';
 
 /** What a hook event belongs to. Only `source` is always there: an unsaved voice session has no conversation. */
 export type HookOrigin = {

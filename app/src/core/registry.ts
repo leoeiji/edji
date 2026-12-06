@@ -105,6 +105,7 @@ export function toolDoing(plugins: Plugin[], name: string): string {
 }
 
 export function toolLabel(plugins: Plugin[], name: string): string {
+  if (name === 'attachments.read') return 'Anexos · Ler de novo';
   const skill = skillToolLabel(name) ?? uiToolLabel(name) ?? mcpToolLabel(name);
   if (skill) return skill;
   for (const p of plugins) {

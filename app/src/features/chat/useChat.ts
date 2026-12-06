@@ -16,7 +16,7 @@ import {
   waitingApprovals,
   type StoredMessage,
 } from '@/core/chatStore';
-import { resumePersistedTurn, runPersistedTurn, titleConversation } from '@/core/chatTurn';
+import { describeAttachments, resumePersistedTurn, runPersistedTurn, titleConversation } from '@/core/chatTurn';
 import type { LiveTurn } from '@/core/chatView';
 import { getDb } from '@/core/db';
 import { onChanged } from '@/core/events';
@@ -102,6 +102,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
       controller.current = abort;
       // Stored rows of this turn reload while it streams; until its id is known, hide anything newer than what is shown.
       let fromMessageId = conversation.id === conversationId ? lastShownId.current + 1 : 0;
+      let storedUserId: number | null = null;
       // A tap shows as its label, like something the person said.
       const shownText = action?.label ?? userText;
       setLive({ conversationId: conversation.id, userText: shownText, attachments, parts: [], fromMessageId });
@@ -118,6 +119,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
           signal: abort.signal,
           onStored: (id) => {
             fromMessageId = id;
+            storedUserId = id;
             setLive((l) => (l ? { ...l, fromMessageId: id } : l));
           },
           onParts: (parts) => setLive({ conversationId: conversation.id, userText: shownText, attachments, parts, fromMessageId }),
@@ -126,6 +128,10 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
         if (shown.current === conversation.id) setMessages(await loadMessages(db, conversation.id));
         setLive(null);
         await titleConversation(db, conversation, shownText || attachments[0]?.name || 'Anexo', result, { settings, createModel, hooks });
+        // After the reply and the title: a note per image or PDF, for the turns that will no longer send the file.
+        if (storedUserId !== null && attachments.length) {
+          await describeAttachments(db, storedUserId, attachments, attachmentReader, { settings, createModel, hooks, conversationId: conversation.id }).catch(() => {});
+        }
       } finally {
         controller.current = null;
         setLive(null);

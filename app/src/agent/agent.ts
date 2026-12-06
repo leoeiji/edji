@@ -77,8 +77,13 @@ export type AgentTool = {
   needsApproval?: boolean | ((params: Record<string, unknown>) => Promise<boolean>);
   /** Calling it keeps the whole turn out of the memory (see `Tool.keepOutOfMemory`). */
   keepOutOfMemory?: boolean;
-  /** [call] carries the model's tool call id and the turn's origin, for the plugins' tool hooks (ADR 0011). */
-  execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult>;
+  /**
+   * [call] carries the model's tool call id and the turn's origin, for the
+   * plugins' tool hooks (ADR 0011). [files]: attachments to show the model
+   * right after this call (`attachments.read`), in a user message of the next
+   * step only; never stored, so they cost nothing on later turns.
+   */
+  execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult & { files?: ModelAttachment[] }>;
 };
 
 /**
@@ -139,6 +144,9 @@ export const CHAT_INSTRUCTIONS = [
 
 /** What a cut-off tool call returns when the history goes back to the model. */
 export const INTERRUPTED_TOOL = 'Interrompida antes de terminar.';
+
+/** Introduces the files a tool loaded (`attachments.read`), in the user message that carries them. */
+export const LOADED_FILES = 'Anexo carregado de novo, só para esta resposta:';
 
 /** What the model gets for a call the person refused (ADR 0013). */
 export const DENIED_TOOL = 'A pessoa recusou.';
@@ -277,6 +285,8 @@ async function streamTurn(
   const nameOf = (modelName: string) => names.get(modelName) ?? pluginToolName(modelName);
   // A resumed call reports its result without a new `tool-call`: its input comes from the stored part.
   const inputs = new Map<string, Record<string, unknown>>();
+  // Files a tool loaded in this step, for the model's next step only.
+  const loaded: ModelAttachment[] = [];
   for (const m of messages) {
     if (m.role === 'assistant') for (const p of m.parts ?? []) if (p.type === 'tool' && p.state === 'approval') inputs.set(p.id, p.input);
   }
@@ -286,7 +296,13 @@ async function streamTurn(
       model: createModel(connections, model),
       instructions: system,
       messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
-      ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin, surfaces, undos), stopWhen: isStepCount(MAX_STEPS) } : {}),
+      ...(tools?.length
+        ? {
+            tools: toToolSet(tools, outcomes, origin, surfaces, undos, loaded),
+            stopWhen: isStepCount(MAX_STEPS),
+            prepareStep: ({ messages: sent }: { messages: ModelMessage[] }) => withLoadedFiles(sent, loaded.splice(0)),
+          }
+        : {}),
       abortSignal: signal,
       maxRetries: 1,
       onError: () => {}, // errors are read from fullStream below; the default logs to console.error
@@ -464,6 +480,16 @@ export function toModelMessages(history: ChatMessage[], { withTools = true }: { 
   return out;
 }
 
+/**
+ * The step's messages plus, when a tool loaded files in the step before, one
+ * user message with them after the tool results. The SDK carries it into the
+ * later steps of this turn; it is never stored.
+ */
+export function withLoadedFiles(messages: ModelMessage[], files: ModelAttachment[]): { messages?: ModelMessage[] } {
+  if (files.length === 0) return {};
+  return { messages: [...messages, { role: 'user', content: userContent(LOADED_FILES, files) }] };
+}
+
 /** A user turn with attachments: the files first, then what the user wrote. */
 function userContent(text: string, attachments: ModelAttachment[]): Extract<ModelMessage, { role: 'user' }>['content'] {
   const parts: Exclude<Extract<ModelMessage, { role: 'user' }>['content'], string> = [];
@@ -471,7 +497,7 @@ function userContent(text: string, attachments: ModelAttachment[]): Extract<Mode
     if (a.type === 'image') parts.push({ type: 'file', data: a.data, mediaType: a.mime });
     else if (a.type === 'pdf') parts.push({ type: 'file', data: a.data, mediaType: a.mime, filename: a.name });
     else if (a.type === 'text') parts.push({ type: 'text', text: `[Arquivo: ${a.name}]\n${a.text}` });
-    else parts.push({ type: 'text', text: omittedNote(a.name) });
+    else parts.push({ type: 'text', text: omittedNote(a.name, a.note, a.ref) });
   }
   if (text) parts.push({ type: 'text', text });
   return parts;
@@ -489,6 +515,7 @@ function toToolSet(
   origin: HookOrigin,
   surfaces: Map<string, Surface>,
   undos: Map<string, ToolUndo>,
+  loaded: ModelAttachment[] = [],
 ): ToolSet {
   return Object.fromEntries(
     tools.map((t) => [
@@ -503,6 +530,7 @@ function toToolSet(
             outcomes.set(toolCallId, result.ok);
             if (result.surface) surfaces.set(toolCallId, result.surface);
             if (result.ok && result.undo) undos.set(toolCallId, result.undo);
+            if (result.ok && result.files?.length) loaded.push(...result.files);
             return result.reply;
           } catch {
             outcomes.set(toolCallId, false);
