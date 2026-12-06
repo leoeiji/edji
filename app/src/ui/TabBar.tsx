@@ -22,6 +22,9 @@ export const TAB_BAR_HEIGHT = 64;
 
 const PILL = { width: 56, height: 32 };
 
+/** How close the sliding pill must be to its item for the icon to light up. */
+const ARRIVED_DP = 6;
+
 /** Where an item's pill slot sits in the bar: the item's place in the bar plus the slot's place in the item. */
 type Slot = { x: number; y: number };
 
@@ -59,7 +62,8 @@ function useReducedMotion() {
  * right), the others are muted.
  *
  * There is one pill for the whole bar, always in `accent`, that slides to the
- * lit item with a spring and stretches on the way; the icon it lands on pops.
+ * lit item with a spring and stretches on the way; the icon it lands on lights
+ * up and pops.
  * With reduced motion the pill only jumps. A single pill that never changes
  * color also keeps its corners: lighting a transparent pill per item lost the
  * radii on Android.
@@ -78,6 +82,8 @@ export function TabBar({ items, activeKey, onPress, onLongPress, longPressHint }
   const shown = useRef(new Animated.Value(0)).current;
   const pop = useRef(new Animated.Value(1)).current;
   const placed = useRef(false);
+  /** The item the pill is on: its icon turns `onAccent` only then, so it never shows mint on the bar's background. */
+  const [landed, setLanded] = useState<string | null>(activeKey);
 
   const measure = (key: string, part: 'item' | 'slot') => (e: LayoutChangeEvent) => {
     const { x: lx, y: ly } = e.nativeEvent.layout;
@@ -95,6 +101,7 @@ export function TabBar({ items, activeKey, onPress, onLongPress, longPressHint }
     const move = pillMove(placed.current, reduced, target !== undefined);
     placed.current = move !== 'hide';
     if (move === 'hide') {
+      setLanded(null);
       if (reduced) shown.setValue(0);
       else Animated.timing(shown, { toValue: 0, duration: 120, useNativeDriver: true }).start();
       return;
@@ -105,24 +112,36 @@ export function TabBar({ items, activeKey, onPress, onLongPress, longPressHint }
       y.setValue(to.y);
       stretch.setValue(1);
       pop.setValue(1);
+      setLanded(activeKey);
       if (move === 'jump') return shown.setValue(1);
       shown.setValue(0);
       Animated.spring(shown, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 6 }).start();
       return;
     }
-    pop.setValue(0.8);
-    Animated.parallel([
+    setLanded(null);
+    let arrived = false;
+    const land = () => {
+      if (arrived) return;
+      arrived = true;
+      x.removeListener(watch);
+      setLanded(activeKey);
+      pop.setValue(0.8);
+      Animated.spring(pop, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 14 }).start();
+    };
+    const watch = x.addListener(({ value }) => Math.abs(value - to.x) < ARRIVED_DP && land());
+    const slide = Animated.parallel([
       Animated.spring(x, { toValue: to.x, useNativeDriver: true, speed: 16, bounciness: 7 }),
       Animated.spring(y, { toValue: to.y, useNativeDriver: true, speed: 16, bounciness: 7 }),
       Animated.sequence([
         Animated.timing(stretch, { toValue: 1.3, duration: 90, useNativeDriver: true }),
         Animated.spring(stretch, { toValue: 1, useNativeDriver: true, speed: 14, bounciness: 10 }),
       ]),
-      Animated.sequence([
-        Animated.delay(60),
-        Animated.spring(pop, { toValue: 1, useNativeDriver: true, speed: 18, bounciness: 14 }),
-      ]),
-    ]).start();
+    ]);
+    slide.start(land);
+    return () => {
+      x.removeListener(watch);
+      slide.stop();
+    };
   }, [target?.x, target?.y, reduced]); // the slot moves, not the object
 
   return (
@@ -148,6 +167,7 @@ export function TabBar({ items, activeKey, onPress, onLongPress, longPressHint }
       />
       {items.map((item) => {
         const active = item.key === activeKey;
+        const lit = active && item.key === landed;
         return (
           <Pressable
             key={item.key}
@@ -161,8 +181,8 @@ export function TabBar({ items, activeKey, onPress, onLongPress, longPressHint }
             accessibilityHint={onLongPress ? longPressHint : undefined}
             style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
           >
-            <Animated.View onLayout={measure(item.key, 'slot')} style={[styles.pill, active && { transform: [{ scale: pop }] }]}>
-              <Icon name={item.icon} color={active ? 'onAccent' : 'muted'} />
+            <Animated.View onLayout={measure(item.key, 'slot')} style={[styles.pill, lit && { transform: [{ scale: pop }] }]}>
+              <Icon name={item.icon} color={lit ? 'onAccent' : 'muted'} />
             </Animated.View>
             <Text variant="tab" color={active ? 'text' : 'muted'} numberOfLines={1}>
               {item.label}
