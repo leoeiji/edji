@@ -33,9 +33,9 @@ class EdjiNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        val (title, text) = textOf(sbn) ?: return
+        val content = textOf(sbn) ?: return
         val app = applicationContext
-        RoutineEngine.post { RoutineEngine.onNotification(app, sbn.packageName, title, text, sbn.postTime, sbn.key) }
+        RoutineEngine.post { RoutineEngine.onNotification(app, sbn.packageName, content, sbn.postTime, sbn.key) }
     }
 
     /**
@@ -47,10 +47,13 @@ class EdjiNotificationListener : NotificationListenerService() {
             .filter { it.packageName == pkg }
             .sortedByDescending { it.postTime }
             .mapNotNull { sbn ->
-                val (title, text) = textOf(sbn) ?: return@mapNotNull null
+                val content = textOf(sbn) ?: return@mapNotNull null
+                val text = content.text
                 val sample = mutableMapOf<String, Any>(
-                    "notification_title" to title,
+                    "notification_title" to content.title,
                     "notification_message" to text,
+                    "notification_sender" to content.sender,
+                    "notification_conversation" to content.conversation,
                     "posted_at" to java.time.Instant.ofEpochMilli(sbn.postTime).toString(),
                 )
                 // Without a body, say what the app did send, so the cause can be seen (keys only, never values).
@@ -59,14 +62,14 @@ class EdjiNotificationListener : NotificationListenerService() {
             }
             .take(MAX_SAMPLES)
 
-    /** Title and text, or null for what the trigger ignores (group summaries, ongoing, empty). */
-    private fun textOf(sbn: StatusBarNotification): Pair<String, String>? {
+    /** Title, text and sender, or null for what the trigger ignores (group summaries, ongoing, empty). */
+    private fun textOf(sbn: StatusBarNotification): NotificationContent? {
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || n.flags and Notification.FLAG_ONGOING_EVENT != 0) return null
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES).orEmpty()
-            .mapNotNull { (it as? Bundle)?.getCharSequence("text") }
+        val bundles = extras.getParcelableArray(Notification.EXTRA_MESSAGES).orEmpty().mapNotNull { it as? Bundle }
+        val messages = bundles.mapNotNull { it.getCharSequence("text") }
         val text = NotificationText.pick(
             bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
             text = extras.getCharSequence(Notification.EXTRA_TEXT),
@@ -78,7 +81,18 @@ class EdjiNotificationListener : NotificationListenerService() {
         )
         val body = text.ifEmpty { remoteViewsText(n, title) }
         if (title.isEmpty() && body.isEmpty()) return null
-        return title to body
+        // Messages are oldest first; the newest one's sender is who notified now.
+        val last = bundles.lastOrNull()
+        @Suppress("DEPRECATION")
+        val person = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) last?.getParcelable<android.app.Person>("sender_person")?.name else null
+        val lastSender = person ?: last?.getCharSequence("sender")
+        val (sender, conversation) = NotificationText.sender(
+            lastMessageSender = lastSender,
+            title = title,
+            conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE),
+            isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false),
+        )
+        return NotificationContent(title, body, sender, conversation)
     }
 
     /**
@@ -102,6 +116,9 @@ class EdjiNotificationListener : NotificationListenerService() {
             ""
         }
     }
+
+    /** What the trigger reads from one notification (ADR 0005, 0021). */
+    data class NotificationContent(val title: String, val text: String, val sender: String, val conversation: String)
 
     companion object {
         private const val MAX_SAMPLES = 5

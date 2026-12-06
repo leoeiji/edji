@@ -70,7 +70,9 @@ export function describeTrigger(trigger: Trigger, ctx: DescribeContext): string 
     case 'time':
       return `${describeDays(trigger.days)} às ${trigger.at}`;
     case 'notification':
-      return `Ao chegar notificação do ${trigger.appLabel}`;
+      return trigger.senders?.length
+        ? `Ao chegar notificação do ${trigger.appLabel} de ${joinPt(trigger.senders)}`
+        : `Ao chegar notificação do ${trigger.appLabel}`;
     case 'calendar':
       return `${trigger.minutesBefore} min antes de cada evento da agenda`;
   }
@@ -103,6 +105,8 @@ export function describeAction(action: Action): string {
       return `avisar “${action.text}”`;
     case 'open_url':
       return `abrir o link ${linkTarget(action.url)}`;
+    case 'speak':
+      return action.route === 'any' ? `falar “${action.text}”` : `falar “${action.text}” no fone ou no carro`;
     case 'sound_mode':
       return {
         normal: 'mudar o som para normal',

@@ -18,6 +18,12 @@ export const MAX_ACTIONS = 5;
 /** Max steps per routine; they run in order, before the actions. */
 export const MAX_STEPS = 5;
 
+/** Max senders a notification trigger listens to (ADR 0021). */
+export const MAX_SENDERS = 10;
+
+/** Max characters a `speak` action says; longer text is clipped on the device. */
+export const MAX_SPEAK_LENGTH = 300;
+
 /** Max examples kept with a routine. */
 export const MAX_EXAMPLES = 10;
 
@@ -35,8 +41,10 @@ export type Trigger =
   /**
    * A notification posted by one app. Never "every app". Filtering by text is
    * a `match` step. Its text stays on the device unless an action sends it.
+   * `senders` (ADR 0021): fire only for these people, whole words, case and
+   * accents ignored ("Ana" finds "Ana Clara", not "Mariana"). Absent = everyone.
    */
-  | { kind: 'notification'; packageName: string; appLabel: string }
+  | { kind: 'notification'; packageName: string; appLabel: string; senders?: string[] }
   /** `minutesBefore` each timed event of the phone's calendar (ADR 0019). All-day events never fire. */
   | { kind: 'calendar'; minutesBefore: number };
 
@@ -48,7 +56,15 @@ export const TRIGGER_OUTPUTS: Record<TriggerKind, string[]> = {
   wifi: ['ssid'],
   place: ['place_name'],
   time: ['time'],
-  notification: ['app_name', 'notification_title', 'notification_message', 'notification_id', 'posted_at'],
+  notification: [
+    'app_name',
+    'notification_title',
+    'notification_message',
+    'notification_sender',
+    'notification_conversation',
+    'notification_id',
+    'posted_at',
+  ],
   calendar: ['event_title', 'event_start', 'event_location'],
 };
 
@@ -119,6 +135,9 @@ export type Step =
 
 export type StepKind = Step['kind'];
 
+/** Where a `speak` action may talk: `headset` only through a headset or the car; `any` also on the speaker, never on silent. */
+export type SpeakRoute = 'headset' | 'any';
+
 export type SoundMode = 'normal' | 'vibrate' | 'silent' | 'dnd';
 
 export type Action =
@@ -127,6 +146,8 @@ export type Action =
   | { kind: 'notify'; text: string }
   /** `https:` or an app deep link; never `intent:`, `file:` and the like. */
   | { kind: 'open_url'; url: string }
+  /** Says `text` (with `{ref}` placeholders) with the phone's voice, on the device, never in a call (ADR 0021). */
+  | { kind: 'speak'; text: string; route: SpeakRoute }
   | { kind: 'sound_mode'; mode: SoundMode }
   /**
    * Sends [prompt] (with `{ref}` placeholders filled) to the agent with nobody

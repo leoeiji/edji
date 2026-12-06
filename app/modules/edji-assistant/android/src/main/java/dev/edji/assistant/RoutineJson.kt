@@ -16,6 +16,8 @@ object RoutineJson {
     private const val MAX_ACTIONS = 5
     private const val MAX_EXAMPLES = 10
     private const val MAX_TOOL_INPUTS = 10
+    const val MAX_SENDERS = 10
+    const val MAX_SPEAK_LENGTH = 300
     const val MAX_MINUTES_BEFORE = 120
     private val BLOCKED_SCHEMES = setOf("http", "intent", "file", "content", "javascript", "data", "about", "android-app", "blob")
     private val MAC = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
@@ -39,7 +41,7 @@ object RoutineJson {
         val cleanActions = JSONArray()
         for (i in 0 until actions.length()) cleanActions.put(action(actions.optJSONObject(i) ?: fail("Não conheço esse tipo de ação."), refs))
         val examples = examples(draft.optJSONArray("examples"), trigger.getString("kind"), refs)
-        if (runExamples) checkExamples(steps, examples)
+        if (runExamples) checkExamples(steps, examples, trigger)
         return JSONObject().put("name", name).put("trigger", trigger).put("steps", steps).put("actions", cleanActions).put("examples", examples)
     }
 
@@ -72,8 +74,12 @@ object RoutineJson {
                 JSONObject().put("kind", "time").put("at", at).put("days", JSONArray(days.toList()))
             }
             // Filtering by text is a `match` step since schema 2.
-            "notification" -> JSONObject().put("kind", "notification").put("packageName", packageName(t))
-                .put("appLabel", text(t, "appLabel", 60, "Falta o app."))
+            "notification" -> {
+                val out = JSONObject().put("kind", "notification").put("packageName", packageName(t))
+                    .put("appLabel", text(t, "appLabel", 60, "Falta o app."))
+                senders(t.optJSONArray("senders"))?.let { out.put("senders", it) }
+                out
+            }
             // Before each event of the phone's calendar (ADR 0019); all-day events never fire.
             "calendar" -> {
                 val before = t.optDouble("minutesBefore", Double.NaN)
@@ -82,6 +88,19 @@ object RoutineJson {
             }
             else -> fail("Não conheço esse tipo de gatilho.")
         }
+
+    /** Who a notification trigger listens to (ADR 0021); null or empty means everyone. Repeated names collapse. */
+    private fun senders(raw: JSONArray?): JSONArray? {
+        if (raw == null || raw.length() == 0) return null
+        if (raw.length() > MAX_SENDERS) fail("Escolha no máximo $MAX_SENDERS remetentes.")
+        val names = LinkedHashSet<String>()
+        for (i in 0 until raw.length()) {
+            val name = (raw.opt(i) as? String)?.trim().orEmpty()
+            if (name.isEmpty() || name.length > 60) fail("Não entendi o remetente ${i + 1}.")
+            names.add(name)
+        }
+        return JSONArray(names.toList())
+    }
 
     private fun action(a: JSONObject, refs: Map<String, RoutinePipeline.Type>): JSONObject =
         when (a.optString("kind")) {
@@ -97,6 +116,10 @@ object RoutineJson {
                 }
                 JSONObject().put("kind", "open_url").put("url", url)
             }
+            // Spoken on the device (ADR 0021); `headset` only through a headset or the car, never the speaker.
+            "speak" -> JSONObject().put("kind", "speak")
+                .put("text", RoutinePipeline.template(text(a, "text", MAX_SPEAK_LENGTH, "Falta o que falar."), refs, "a fala"))
+                .put("route", if (a.has("route")) oneOf(a, "route", setOf("headset", "any")) else "headset")
             "sound_mode" -> JSONObject().put("kind", "sound_mode").put("mode", oneOf(a, "mode", setOf("normal", "vibrate", "silent", "dnd")))
             "ask_agent" -> JSONObject().put("kind", "ask_agent")
                 .put("prompt", RoutinePipeline.template(text(a, "prompt", 500, "Falta o pedido para o agente."), refs, "o pedido ao agente"))
@@ -150,18 +173,22 @@ object RoutineJson {
     }
 
     /** Runs every example; throws the first broken one as a Portuguese reason. */
-    fun checkExamples(steps: JSONArray, examples: JSONArray) {
+    fun checkExamples(steps: JSONArray, examples: JSONArray, trigger: JSONObject? = null) {
         for (i in 0 until examples.length()) {
-            val problem = exampleProblem(steps, examples.getJSONObject(i))
+            val problem = exampleProblem(steps, examples.getJSONObject(i), trigger)
             if (problem != null) fail("O exemplo ${i + 1} $problem")
         }
     }
 
     /** Why [example] doesn't hold for [steps], or null when it does. */
-    fun exampleProblem(steps: JSONArray, example: JSONObject): String? {
-        val result = RoutinePipeline.run(steps, stringMap(example.getJSONObject("input")))
+    fun exampleProblem(steps: JSONArray, example: JSONObject, trigger: JSONObject? = null): String? {
+        val input = stringMap(example.getJSONObject("input"))
         val skip = example.optBoolean("skip", false)
-        return when (result) {
+        // A sender the trigger doesn't listen to never fires it (ADR 0021).
+        if (trigger != null && !EngineRules.senderMatches(trigger, input)) {
+            return if (skip) null else "é de um remetente que o gatilho não escuta, mas devia passar."
+        }
+        return when (val result = RoutinePipeline.run(steps, input)) {
             is PipelineResult.Skipped -> if (skip) null else "foi ignorado na etapa ${result.stepId}, mas devia passar."
             is PipelineResult.Failed -> if (skip) "devia ser ignorado, mas falhou: ${result.reason}" else "falhou: ${result.reason}"
             is PipelineResult.Completed -> {
@@ -191,7 +218,11 @@ object RoutineJson {
     fun test(routine: JSONObject, cases: List<Pair<String, Map<String, String>>>): List<Map<String, Any?>> {
         val steps = routine.getJSONArray("steps")
         val actions = routine.getJSONArray("actions")
+        val trigger = routine.optJSONObject("trigger")
         return cases.map { (label, input) ->
+            if (trigger != null && !EngineRules.senderMatches(trigger, input)) {
+                return@map mapOf("label" to label, "outcome" to "skip", "step" to SENDER_STEP)
+            }
             when (val r = RoutinePipeline.run(steps, input)) {
                 is PipelineResult.Skipped -> mapOf("label" to label, "outcome" to "skip", "step" to r.stepId)
                 is PipelineResult.Failed -> mapOf("label" to label, "outcome" to "fail", "step" to r.stepId, "reason" to r.reason)
@@ -206,10 +237,14 @@ object RoutineJson {
         }
     }
 
+    /** Where a dry run says a case stopped when the trigger's `senders` left it out. */
+    const val SENDER_STEP = "remetente"
+
     /** An action as it would run with [values]: templates filled, `run_tool` inputs resolved. */
     fun resolvedAction(action: JSONObject, values: Map<String, Any>): Map<String, Any?> =
         when (action.getString("kind")) {
             "notify" -> mapOf("kind" to "notify", "text" to RoutinePipeline.fill(action.getString("text"), values))
+            "speak" -> mapOf("kind" to "speak", "text" to RoutinePipeline.fill(action.getString("text"), values))
             "ask_agent" -> mapOf("kind" to "ask_agent", "prompt" to RoutinePipeline.fill(action.getString("prompt"), values))
             "run_tool" -> mapOf("kind" to "run_tool", "tool" to action.getString("tool"), "input" to toValue(toolArgs(action, values)))
             else -> mapOf("kind" to action.getString("kind"))

@@ -6,6 +6,8 @@ import {
   MAX_MINUTES_BEFORE,
   MAX_ACTIONS,
   MAX_EXAMPLES,
+  MAX_SENDERS,
+  MAX_SPEAK_LENGTH,
   MAX_STEPS,
   TRIGGER_OUTPUTS,
   type Action,
@@ -69,6 +71,10 @@ export const DRAFT_ERRORS = {
   longPrompt: 'O pedido para o agente é longo demais.',
   badReply: 'Não entendi o que fazer com a resposta do agente.',
   notRoutineTool: 'Esse tool não pode ser usado por uma rotina.',
+  noSpeech: 'Falta o que falar.',
+  longSpeech: 'O texto da fala é longo demais.',
+  badRoute: 'Não entendi por onde falar.',
+  badSenders: `Escolha até ${MAX_SENDERS} remetentes, cada um com um nome.`,
   tooManyExamples: `Uma rotina pode ter no máximo ${MAX_EXAMPLES} exemplos.`,
 } as const;
 
@@ -141,12 +147,15 @@ function parseTrigger(input: unknown, ctx: DraftContext): Trigger {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) throw new DraftError(DRAFT_ERRORS.badTime);
       return { kind: 'time', at, days: parseDays(input.days) };
     }
-    case 'notification':
+    case 'notification': {
+      const senders = parseSenders(input.senders);
       return {
         kind: 'notification',
         packageName: packageNameOf(input.packageName),
         appLabel: text(input.appLabel, MAX_NAME_LENGTH, DRAFT_ERRORS.noApp, DRAFT_ERRORS.noApp),
+        ...(senders.length ? { senders } : {}),
       };
+    }
     case 'calendar': {
       const before = input.minutesBefore;
       if (typeof before !== 'number' || !Number.isInteger(before) || before < 1 || before > MAX_MINUTES_BEFORE) {
@@ -157,6 +166,18 @@ function parseTrigger(input: unknown, ctx: DraftContext): Trigger {
     default:
       throw new DraftError(DRAFT_ERRORS.unknownTrigger);
   }
+}
+
+/** Who a notification trigger listens to (ADR 0021): trimmed, without repeats; none means everyone. */
+function parseSenders(input: unknown): string[] {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input) || input.length > MAX_SENDERS) throw new DraftError(DRAFT_ERRORS.badSenders);
+  const names = input.map((n) => {
+    const name = typeof n === 'string' ? n.trim() : '';
+    if (!name || name.length > MAX_NAME_LENGTH) throw new DraftError(DRAFT_ERRORS.badSenders);
+    return name;
+  });
+  return [...new Set(names)];
 }
 
 /** Validates the steps in order, adding each one's outputs to [refs]. */
@@ -320,6 +341,11 @@ function parseAction(input: unknown, refs: Refs, ctx: DraftContext): Action {
     }
     case 'open_url':
       return { kind: 'open_url', url: urlOf(input.url) };
+    case 'speak': {
+      const t = text(input.text, MAX_SPEAK_LENGTH, DRAFT_ERRORS.noSpeech, DRAFT_ERRORS.longSpeech);
+      const route = input.route === undefined ? 'headset' : oneOf(input.route, ['headset', 'any'] as const, DRAFT_ERRORS.badRoute);
+      return { kind: 'speak', text: template(t, refs, 'a fala'), route };
+    }
     case 'sound_mode':
       return { kind: 'sound_mode', mode: oneOf(input.mode, SOUND_MODES, DRAFT_ERRORS.badSoundMode) };
     case 'ask_agent': {
