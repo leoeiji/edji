@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
@@ -184,5 +186,22 @@ class EngineRulesTest {
         val clean = RoutineJson.validate(draft, emptySet())
         assertEquals(15, clean.getJSONObject("trigger").getInt("minutesBefore"))
         assertEquals("conversation", clean.getJSONArray("actions").getJSONObject(0).getString("reply"))
+    }
+
+    @Test
+    fun `keys a notification firing by routine, notification_id and posted_at (issue 28)`() {
+        val id = EngineRules.notificationDedupeKey("0|com.bank|7|null|10123", 1_765_000_000_000)
+        assertEquals("0|com.bank|7|null|10123|1765000000000", id)
+        val purchase = EngineSignal("notification.posted", "com.bank", "Banco", 1_765_000_000_000, dedupeKey = id, cooldown = false)
+        // The same notification delivered twice gives the same key, so the engine runs the routine once.
+        assertEquals(EngineRules.firingKey("r1", purchase), EngineRules.firingKey("r1", purchase.copy()))
+        // Each routine listening to it fires once, independently.
+        assertNotEquals(EngineRules.firingKey("r1", purchase), EngineRules.firingKey("r2", purchase))
+        // An update to the notification has a new posted_at and counts as new.
+        val update = purchase.copy(dedupeKey = EngineRules.notificationDedupeKey("0|com.bank|7|null|10123", 1_765_000_001_000))
+        assertNotEquals(EngineRules.firingKey("r1", purchase), EngineRules.firingKey("r1", update))
+        // Signals that repeat on purpose are never deduplicated.
+        assertNull(EngineRules.firingKey("r1", EngineSignal("wifi.connected", "Casa", "Casa", 0)))
+        assertNull(EngineRules.firingKey("r1", purchase.copy(dedupeKey = "")))
     }
 }

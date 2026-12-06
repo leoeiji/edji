@@ -80,6 +80,28 @@ data class GateRequest(
  */
 object EngineRules {
 
+    /** Why "Ao vivo" shows a firing as skipped when its signal had already run the routine. */
+    const val REPEATED = "Notificação repetida"
+
+    /**
+     * The dedupe key of a posted notification: its `notification_id` and when it
+     * was posted (`StatusBarNotification.key` and `postTime`). Android may hand
+     * the listener the same notification more than once; an update to it gets a
+     * new `postTime` and counts as new. Also the `input.notification_id` a tool
+     * gets as `dedupKey`.
+     */
+    fun notificationDedupeKey(key: String, postedAt: Long): String = "$key|$postedAt"
+
+    /**
+     * Key of one firing of [routineId] for [signal], or null when the signal can
+     * repeat on purpose (no dedupe key: Wi-Fi, places, timers). The engine
+     * stores it before running the actions and skips the routine if it is
+     * already there (issue #28).
+     */
+    fun firingKey(routineId: String, signal: EngineSignal): String? =
+        signal.dedupeKey?.takeIf { it.isNotEmpty() }?.let { "$routineId|${signal.kind}|$it" }
+
+
     /** The Edji speaks on its own at most this many times a day. */
     const val DAILY_LIMIT = 5
     /** Quiet hours for moments that a signal (not a chosen time) starts. */
