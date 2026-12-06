@@ -20,7 +20,7 @@ beforeEach(async () => {
   await applyMigrations(db, 'memory', MEMORY_MIGRATIONS);
   ctx = { db, notifyChanged: jest.fn(), enabledTools: async () => [] };
   const deps: MemoryDeps = {
-    loadSettings: async () => ({ apiKey: null, model: null, lightModel: null }),
+    loadSettings: async () => ({ connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null }, model: null, lightModel: null }),
     embedder: async () => null,
     createModel: () => {
       throw new Error('no model');

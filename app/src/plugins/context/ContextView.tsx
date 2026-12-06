@@ -47,7 +47,7 @@ export function ContextView({ ctx }: { ctx: PluginContext }) {
       <Card>
         <SwitchItem
           title="Mandar contexto ao agente"
-          detail="Vai junto de cada pedido no chat e na voz, para o modelo do OpenRouter."
+          detail="Vai junto de cada pedido no chat e na voz, para o provedor do modelo."
           value={data.sharing}
           onChange={c.setSharing}
         />

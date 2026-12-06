@@ -1,13 +1,14 @@
-import { generateText, type LanguageModel } from 'ai';
+import { generateText } from 'ai';
 import { stepCallbacks, withNow, withStepHook, type AgentStatus } from './agent';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin } from './hooks';
 import type { StepMetrics } from './metrics';
+import { readiness, type CreateModel } from './providers';
 import type { ModelSettings } from './settings';
 
 export type LightDeps = {
-  settings: Pick<ModelSettings, 'apiKey' | 'lightModel'>;
+  settings: Pick<ModelSettings, 'connections' | 'lightModel'>;
   /** Builds the model; injected in tests. */
-  createModel(apiKey: string, model: string): LanguageModel;
+  createModel: CreateModel;
   signal?: AbortSignal;
   /** Metrics of the call, as [runAgent]'s `onStep` (ADR 0008). */
   onStep?(metrics: StepMetrics): void;
@@ -21,12 +22,12 @@ export type LightDeps = {
 
 /**
  * One quick task on the light model: a short prompt in, a short text out.
- * Never throws and never touches the network without a key and a light
- * model; any failure is `null`, so callers keep their offline fallback.
+ * Never throws and never touches the network without a light model whose
+ * provider is connected; any failure is `null`, so callers keep their offline fallback.
  */
 export async function runLight(deps: LightDeps, instructions: string, prompt: string): Promise<string | null> {
-  const { apiKey, lightModel } = deps.settings;
-  if (!apiKey || !lightModel) return null;
+  const { connections, lightModel } = deps.settings;
+  if (!lightModel || readiness(connections, lightModel) !== 'ok') return null;
   const { hooks = NO_HOOKS, origin = { source: 'title' } } = deps;
   const startedAt = Date.now();
   const { signal } = deps;
@@ -42,7 +43,7 @@ export async function runLight(deps: LightDeps, instructions: string, prompt: st
   }
   try {
     const { text } = await generateText({
-      model: deps.createModel(apiKey, lightModel),
+      model: deps.createModel(connections, lightModel),
       instructions: [withNow(system.instructions, (deps.now ?? Date.now)()), ...system.context].join('\n'),
       prompt,
       maxRetries: 1,

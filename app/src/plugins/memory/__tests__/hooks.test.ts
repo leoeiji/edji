@@ -17,7 +17,7 @@ let db: SQLiteDatabase;
 let ctx: PluginContext;
 
 const deps: MemoryDeps = {
-  loadSettings: async () => ({ apiKey: null, model: null, lightModel: null }),
+  loadSettings: async () => ({ connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null }, model: null, lightModel: null }),
   embedder: async () => null,
   createModel: () => {
     throw new Error('no model in these tests');

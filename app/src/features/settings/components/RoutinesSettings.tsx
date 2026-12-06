@@ -29,12 +29,12 @@ export function RoutinesSettings() {
     <Section title="Rotinas">
       <SwitchItem title="Rotinas podem enviar texto ao agente" value={allowed} onChange={toggle} />
       <Text variant="caption" color="muted">
-        Desligado, nada sai do aparelho. Ligado, rotinas com “Perguntar ao agente” mandam ao OpenRouter só o texto que a rotina indicar (ex.:
+        Desligado, nada sai do aparelho. Ligado, rotinas com “Perguntar ao agente” mandam ao provedor do modelo só o texto que a rotina indicar (ex.:
         uma notificação do banco), mesmo com você longe do celular.
       </Text>
       <SwitchItem title="O Edji pode falar sozinho" value={proactive} onChange={toggleProactive} />
       <Text variant="caption" color="muted">
-        Ligado, o Edji manda o bom dia às 7h nos dias úteis e os lembretes que você pedir, na conversa Edji. Para isso, manda ao OpenRouter
+        Ligado, o Edji manda o bom dia às 7h nos dias úteis e os lembretes que você pedir, na conversa Edji. Para isso, manda ao provedor do modelo
         a agenda do dia, o que a memória sabe e o contexto, com você longe do celular. No máximo 5 vezes por dia, e nunca entre 22h e 8h, a
         não ser num horário que você escolheu.
       </Text>

@@ -36,7 +36,7 @@ export function Composer({ busy, attachments, onSend, onStop, onOpenSettings }: 
       {items.length > 0 && <AttachmentStrip items={items} onRemove={attachments.remove} />}
       {items.length > 0 && !blockedModel && (
         <Text variant="caption" color="muted">
-          Os anexos vão ao OpenRouter junto com a mensagem. Ficam guardados só neste aparelho.
+          Os anexos vão ao provedor do modelo junto com a mensagem. Ficam guardados só neste aparelho.
         </Text>
       )}
       {blockedModel && (

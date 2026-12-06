@@ -1,9 +1,9 @@
-import type { LanguageModel } from 'ai';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { INTERRUPTED_TOOL, runAgent, type AgentResult, type AgentTool, type AssistantPart, type ChatMessage, type ToolEvent } from '@/agent/agent';
 import { loadForModel, type Attachment, type AttachmentReader, type ModelAttachment } from '@/agent/attachments';
 import type { HookDispatcher } from '@/agent/hooks';
 import { generateTitle } from '@/agent/light';
+import type { CreateModel } from '@/agent/providers';
 import type { ModelSettings } from '@/agent/settings';
 import type { ActionPart } from './a2ui/types';
 import {
@@ -38,7 +38,7 @@ export type TurnInput = {
   /** Reads the stored files for the model. */
   reader?: AttachmentReader;
   settings: ModelSettings;
-  createModel(apiKey: string, model: string): LanguageModel;
+  createModel: CreateModel;
   instructions?: string;
   tools?: AgentTool[];
   /** Plugin hooks (ADR 0011); the tools must be wrapped by the same dispatcher. */
@@ -238,7 +238,7 @@ export async function titleConversation(
   conversation: Pick<Conversation, 'id' | 'titleStatus'>,
   userText: string,
   result: AgentResult,
-  deps: { settings: ModelSettings; createModel(apiKey: string, model: string): LanguageModel; hooks?: HookDispatcher },
+  deps: { settings: ModelSettings; createModel: CreateModel; hooks?: HookDispatcher },
 ): Promise<void> {
   if (conversation.titleStatus !== 'pending' || result.status !== 'done') return;
   const origin = { source: 'title' as const, conversationId: conversation.id };

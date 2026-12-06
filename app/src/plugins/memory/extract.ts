@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { TurnEndEvent } from '@/agent/hooks';
 import { runLight } from '@/agent/light';
+import { readiness } from '@/agent/providers';
 import { loadMessages, messageText } from '@/core/chatStore';
 import { usageRecorder } from '@/core/usage';
 import type { MemoryDeps } from './deps';
@@ -127,7 +128,7 @@ export function canLearnFrom(event: Pick<TurnEndEvent, 'origin' | 'status' | 'ke
 export async function extractFromTurn(db: SQLiteDatabase, event: TurnEndEvent, deps: MemoryDeps): Promise<Memory[]> {
   if (!canLearnFrom(event) || !(await isLearning(db))) return [];
   const settings = await deps.loadSettings();
-  if (!settings.apiKey || !settings.lightModel) return [];
+  if (!settings.lightModel || readiness(settings.connections, settings.lightModel) !== 'ok') return [];
   const conversationId = event.origin.conversationId!;
   const messageId = event.origin.messageId!;
   const messages = await loadMessages(db, conversationId);

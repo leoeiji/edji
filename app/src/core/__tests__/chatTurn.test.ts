@@ -24,7 +24,7 @@ function scripted(steps: Part[][]) {
   return new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: steps[i++] }) as never }) });
 }
 
-const settings = { apiKey: 'sk-or-test', model: 'autor/modelo', lightModel: null };
+const settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo', lightModel: null };
 const addTool = {
   name: 'finance.add',
   description: 'Registra um gasto.',
@@ -143,16 +143,16 @@ describe('runPersistedTurn', () => {
       db,
       conversationId: c.id,
       userText: 'oi',
-      settings: { ...settings, apiKey: null },
+      settings: { ...settings, connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null } },
       createModel: () => scripted([]),
     });
-    expect(result).toMatchObject({ status: 'setup', reply: MESSAGES.noKey });
+    expect(result).toMatchObject({ status: 'setup', reply: MESSAGES.noProvider });
     const [, reply] = await loadMessages(db, c.id);
-    expect(reply).toMatchObject({ status: 'setup', parts: [{ type: 'text', text: MESSAGES.noKey }] });
+    expect(reply).toMatchObject({ status: 'setup', parts: [{ type: 'text', text: MESSAGES.noProvider }] });
 
     const next = scripted([step(text('t', ['Oi.']))]);
     await runPersistedTurn({ db, conversationId: c.id, userText: 'e agora?', settings, createModel: () => next });
-    expect(JSON.stringify(next.doStreamCalls[0].prompt)).not.toContain(MESSAGES.noKey);
+    expect(JSON.stringify(next.doStreamCalls[0].prompt)).not.toContain(MESSAGES.noProvider);
   });
 
   it('keeps what arrived when the turn is cancelled', async () => {
