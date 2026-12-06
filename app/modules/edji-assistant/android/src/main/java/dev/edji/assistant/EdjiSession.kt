@@ -14,7 +14,9 @@ import android.os.SystemClock
 import android.service.voice.VoiceInteractionSession
 import android.view.Gravity
 import android.view.View
+import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.WindowInsetsController
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -75,7 +77,13 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     override fun onCreateContentView(): View {
         val ctx = context
-        val root = LinearLayout(ctx).apply {
+        // Any touch counts as reading: the screen stays on a while longer (keepAwake).
+        val root = object : LinearLayout(ctx) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && state == State.IDLE) keepAwake(State.IDLE)
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(EdjiColors.MINT)
             isClickable = true // nothing behind gets the touches
@@ -226,6 +234,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         waitingId = null
         sessionId = null
         main.removeCallbacksAndMessages(null)
+        letSleep.run()
         balloon?.stop()
         resetConversation()
     }
@@ -462,6 +471,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     private fun setState(next: State, label: String, idle: Mood = Mood.IDLE) {
         state = next
+        keepAwake(next)
         status?.text = label
         status?.typeface = (if (next == State.IDLE) EdjiFont.REGULAR else EdjiFont.BOLD).get(context)
         balloon?.mood = when (next) {
@@ -475,6 +485,22 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     }
 
     private fun setIdle(label: String, mood: Mood = Mood.IDLE) = setState(State.IDLE, label, mood)
+
+    /**
+     * Keeps the screen on while the session is busy, and for [IDLE_AWAKE_MS] after it
+     * goes idle (or after the last touch), so the reply can be read. Over the lock
+     * screen the phone sleeps after a few seconds without a touch, and speaking is
+     * not a touch. Only the screen: the phone stays locked.
+     */
+    private fun keepAwake(next: State) {
+        main.removeCallbacks(letSleep)
+        window?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (next == State.IDLE) main.postDelayed(letSleep, IDLE_AWAKE_MS)
+    }
+
+    private val letSleep = Runnable {
+        window?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
 
     /** The question of the current turn, large; it fills in as the person speaks. */
     private fun addQuestion(): TextView {
@@ -591,6 +617,9 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
         /** Gives up if the reply stops for this long mid-stream. */
         const val STALL_TIMEOUT_MS = 15_000L
+
+        /** How long the screen stays on after the session goes idle or after the last touch. */
+        const val IDLE_AWAKE_MS = 60_000L
 
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
