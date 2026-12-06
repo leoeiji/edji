@@ -1,130 +1,69 @@
 import { useState } from 'react';
 import type { PluginContext } from '@/core/plugin';
-import { ListItem, MonthSpeech, Screen, Section, Text } from '@/ui';
+import { Icon, ListItem, Row, Screen, Section, Text, ValueRow } from '@/ui';
+import { BiggestList } from './components/BiggestList';
+import { CategoryBreakdown } from './components/CategoryBreakdown';
+import { CategoryDetailView } from './components/CategoryDetailView';
 import { CategoryEditor } from './components/CategoryEditor';
+import { CategoryList } from './components/CategoryList';
 import { CategoryPicker } from './components/CategoryPicker';
-import { ChangesCard } from './components/ChangesCard';
-import { MonthCalendar } from './components/MonthCalendar';
-import { SmallThingsCard } from './components/SmallThingsCard';
-import { SplitCard } from './components/SplitCard';
-import { TransactionRow } from './components/TransactionRow';
-import { MIN_COVERAGE } from './insights';
-import { formatBRL, monthName, monthOnly } from './money';
+import { DaySheet } from './components/DaySheet';
+import { EntriesList } from './components/EntriesList';
+import { MonthPulse } from './components/MonthPulse';
+import { WhenCard } from './components/WhenCard';
+import { categoryDetail, dayDetail } from './insights';
+import { formatBRL } from './money';
 import type { CategoryWithCount, Transaction } from './transaction';
 import { useFinance } from './useFinance';
 
+/** What the screen shows: the month, one category of it, all its entries or the categories. */
+type Page = { kind: 'month' } | { kind: 'category'; key: string } | { kind: 'entries' } | { kind: 'categories' };
+
+const MONTH: Page = { kind: 'month' };
+
 /**
- * A month of spending told as facts computed on the device (no model): what
- * changed against the same days of last month, whether it was buying more
- * often or paying more, each day, and small things that add up. Then the
- * entries, where tapping one picks its category, and the categories.
+ * The month on its own (issue #21, Figma 5f): the pulse of each day, where the
+ * money went and on which days, the fixed charges, when it goes out and the
+ * biggest purchases, computed on the device with no model and never compared
+ * with other months. A bar opens the day; a category opens its own page. The
+ * entries and the categories have their own pages.
  */
 export function FinanceView({ ctx }: { ctx: PluginContext }) {
   const f = useFinance(ctx);
+  const [page, setPage] = useState<Page>(MONTH);
+  const [day, setDay] = useState<number | null>(null);
   const [picking, setPicking] = useState<Transaction | null>(null);
   const [editing, setEditing] = useState<CategoryWithCount | null>(null);
-  const [day, setDay] = useState<number | null>(null);
 
-  const { data, story } = f;
-  if (!data || !story) return null;
-  const prevName = monthOnly(data.month === 1 ? 12 : data.month - 1);
-  const dayEntries = day === null ? [] : data.transactions.filter((tx) => new Date(tx.occurredAt).getDate() === day);
-  const hasSpending = story.spentCents > 0;
+  const { data, dashboard: d } = f;
+  if (!data || !d) return null;
 
   const changeMonth = (go: () => void) => {
     setDay(null);
+    setPage(MONTH);
     go();
   };
+  const pick = (tx: Transaction) => {
+    setDay(null);
+    setPicking(tx);
+  };
+  const order = d.categories.map((c) => c.key);
 
-  return (
-    <Screen onRefresh={f.reload}>
-      <MonthSpeech
-        month={monthName(data.year, data.month)}
-        headline={story.headline}
-        sub={story.sub}
-        stats={[
-          { label: 'Gastos', value: formatBRL(story.spentCents) },
-          { label: 'Entradas', value: formatBRL(data.inCents), strong: true },
-        ]}
-        canGoNext={!f.isCurrent}
-        onPrevious={() => changeMonth(f.previousMonth)}
-        onNext={() => changeMonth(f.nextMonth)}
-      />
-
-      {hasSpending && story.coverage < 1 && (
-        <Text variant="caption" color="muted">
-          {Math.floor(story.coverage * 100)}% dos gastos têm categoria.
-          {!story.showCategories && ` As análises por categoria aparecem a partir de ${Math.round(MIN_COVERAGE * 100)}%.`} Toque num registro ou
-          diga “Edji, categoriza meus gastos”.
-        </Text>
+  const sheets = (
+    <>
+      {day !== null && (
+        <DaySheet
+          detail={dayDetail(d, data.transactions, day)}
+          year={data.year}
+          month={data.month}
+          order={order}
+          canGoBack={day > 1}
+          canGoNext={day < d.daysPassed}
+          onMove={(by) => setDay(day + by)}
+          onPick={pick}
+          onClose={() => setDay(null)}
+        />
       )}
-
-      {story.changes && story.showCategories && (
-        <Section title="O que mudou" headline={story.changes.headline} lead={`Contra os mesmos dias de ${prevName}.`}>
-          <ChangesCard rows={story.changes.rows} />
-        </Section>
-      )}
-
-      {story.split && (
-        <Section
-          title="Mais vezes ou mais caro?"
-          headline={story.split.headline}
-          lead="Um gasto sobe porque você comprou mais vezes ou porque cada compra ficou mais cara. Saber qual mostra onde cortar."
-        >
-          <SplitCard rows={story.split.rows} />
-        </Section>
-      )}
-
-      {hasSpending && (
-        <Section title="Dia a dia" headline={story.calendar.headline}>
-          <MonthCalendar days={story.calendar.days} firstWeekday={story.calendar.firstWeekday} selected={day} onSelect={setDay} />
-          {day === null || dayEntries.length === 0 ? (
-            <Text variant="caption" color="muted">
-              {day === null ? 'Toque num dia para ver o que saiu.' : `Nada registrado no dia ${day}.`}
-            </Text>
-          ) : (
-            dayEntries.map((tx) => <TransactionRow key={tx.id} tx={tx} onPress={() => setPicking(tx)} />)
-          )}
-        </Section>
-      )}
-
-      {(story.small.length > 0 || story.recurring.items.length > 0) && (
-        <Section title="Pequenos que somam" headline="Separados parecem pouco. Somados no ano, não.">
-          <SmallThingsCard small={story.small} recurring={story.recurring} />
-        </Section>
-      )}
-
-      <Section title="Registros">
-        {data.transactions.length === 0 ? (
-          <Text>
-            Nada registrado neste mês. Fale com o Edji, ex.: “gastei 30 reais no almoço”, ou peça uma rotina que registre as notificações do seu
-            banco.
-          </Text>
-        ) : (
-          data.transactions.map((tx) => <TransactionRow key={tx.id} tx={tx} onPress={() => setPicking(tx)} />)
-        )}
-      </Section>
-
-      <Section
-        title="Categorias"
-        lead={data.categories.length ? 'Toque numa categoria para renomear, juntar com outra ou apagar.' : 'Nenhuma ainda. Crie tocando num registro.'}
-      >
-        {data.categories.length > 0 &&
-          data.categories.map((c) => (
-            <ListItem
-              key={c.id}
-              title={c.name}
-              titleLines={1}
-              onPress={() => setEditing(c)}
-              trailing={
-                <Text variant="caption" color="muted">
-                  {c.count === 1 ? '1 registro' : `${c.count} registros`}
-                </Text>
-              }
-            />
-          ))}
-      </Section>
-
       {picking && (
         <CategoryPicker
           tx={picking}
@@ -154,6 +93,102 @@ export function FinanceView({ ctx }: { ctx: PluginContext }) {
           }}
         />
       )}
+    </>
+  );
+
+  if (page.kind !== 'month') {
+    return (
+      <Screen onRefresh={f.reload}>
+        {page.kind === 'category' ? (
+          <CategoryDetailView
+            detail={categoryDetail(d, data.transactions, page.key, f.fixedIds)}
+            month={data.month}
+            isCurrent={d.isCurrent}
+            daysPassed={d.daysPassed}
+            onBack={() => setPage(MONTH)}
+            onPick={pick}
+          />
+        ) : page.kind === 'entries' ? (
+          <EntriesList transactions={data.transactions} onBack={() => setPage(MONTH)} onPick={pick} />
+        ) : (
+          <CategoryList categories={data.categories} onBack={() => setPage(MONTH)} onEdit={setEditing} />
+        )}
+        {sheets}
+      </Screen>
+    );
+  }
+
+  const hasSpending = d.spentCents > 0;
+  const link = (title: string, count: number, to: Page) => (
+    <ListItem
+      title={title}
+      onPress={() => setPage(to)}
+      trailing={
+        <Row gap="sm">
+          <Text variant="caption" color="muted">
+            {count}
+          </Text>
+          <Icon name="right" />
+        </Row>
+      }
+    />
+  );
+
+  return (
+    <Screen onRefresh={f.reload}>
+      <MonthPulse
+        dashboard={d}
+        month={data.month}
+        selected={day}
+        canGoNext={!f.isCurrent}
+        onPrevious={() => changeMonth(f.previousMonth)}
+        onNext={() => changeMonth(f.nextMonth)}
+        onSelectDay={setDay}
+      />
+      {hasSpending ? (
+        <Text variant="caption" color="muted">
+          Toque numa barra para abrir o dia.
+        </Text>
+      ) : (
+        <Text>
+          Nada registrado neste mês. Fale com o Edji, ex.: “gastei 30 reais no almoço”, ou peça uma rotina que registre as notificações do seu banco.
+        </Text>
+      )}
+
+      {d.categories.length > 0 && (
+        <Section title="Para onde foi" headline={d.categoriesHeadline}>
+          <CategoryBreakdown
+            categories={d.categories}
+            daysPassed={d.daysPassed}
+            onOpen={(c) => setPage({ kind: 'category', key: c.key })}
+            onCategorize={() => setPage({ kind: 'category', key: '' })}
+          />
+        </Section>
+      )}
+
+      {d.fixed.length > 0 && (
+        <Section title="Fixos do mês" footnote="Se repetem todo mês com o mesmo valor. Ficam fora das barras e das categorias para não achatar o resto.">
+          {d.fixed.map((x) => (
+            <ValueRow key={`${x.description}-${x.day}`} label={`${x.description} · dia ${x.day}`} value={formatBRL(x.cents)} />
+          ))}
+        </Section>
+      )}
+
+      {d.dailyCents > 0 && (
+        <Section title="Quando você gasta" headline={d.weekdaysHeadline}>
+          <WhenCard weekdays={d.weekdays} dayparts={d.dayparts} untimed={d.untimed} />
+        </Section>
+      )}
+
+      {d.biggest.length > 0 && (
+        <Section title="Maiores compras" card={false}>
+          <BiggestList items={d.biggest} onPick={pick} />
+        </Section>
+      )}
+
+      {link('Todos os registros', data.transactions.length, { kind: 'entries' })}
+      {link('Categorias', data.categories.length, { kind: 'categories' })}
+      {sheets}
     </Screen>
   );
 }

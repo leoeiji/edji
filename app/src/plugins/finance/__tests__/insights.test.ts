@@ -1,16 +1,26 @@
-import { buildMonthStory } from '../insights';
+import { buildMonthDashboard, categoryDetail, dayDetail, daypartOf, fixedIdsOf, hasTime } from '../insights';
 import type { Transaction } from '../transaction';
 
 let nextId = 1;
-/** An invented entry; [month] is 1-12, amounts in reais. */
-function tx(month: number, day: number, reais: number, description: string, category: [number, string] | null, direction: 'out' | 'in' = 'out', year = 2026): Transaction {
+/** An invented entry; [month] is 1-12, amounts in reais, [time] "HH:MM" (noon is a bare date). */
+function tx(
+  month: number,
+  day: number,
+  reais: number,
+  description: string,
+  category: [number, string] | null,
+  time = '12:00',
+  direction: 'out' | 'in' = 'out',
+  year = 2026,
+): Transaction {
+  const [h, m] = time.split(':').map(Number);
   return {
     id: nextId++,
     amountCents: Math.round(reais * 100),
     direction,
     description,
     account: null,
-    occurredAt: new Date(year, month - 1, day, 12, 0).getTime(),
+    occurredAt: new Date(year, month - 1, day, h, m).getTime(),
     source: 'routine',
     categoryId: category?.[0] ?? null,
     category: category?.[1] ?? null,
@@ -21,137 +31,167 @@ const CASA: [number, string] = [1, 'Casa'];
 const DELIVERY: [number, string] = [2, 'Delivery'];
 const MERCADO: [number, string] = [3, 'Mercado'];
 const CAFE: [number, string] = [4, 'Café'];
+/** Thursday, 26 Nov 2026, 18:00. November 2026 starts on a Sunday. */
 const NOW = new Date(2026, 10, 26, 18, 0).getTime();
 
-const OCTOBER = [
-  tx(10, 5, 2400, 'ALUGUEL APTO', CASA),
-  tx(10, 4, 50, 'PIZZARIA FORNO', DELIVERY),
-  tx(10, 11, 50, 'PIZZARIA FORNO', DELIVERY),
-  tx(10, 2, 300, 'MERCADO BOM PRECO', MERCADO),
-  tx(10, 9, 300, 'MERCADO BOM PRECO', MERCADO),
-  tx(10, 28, 50, 'PIZZARIA FORNO', DELIVERY), // after the 26th: outside the comparison
-];
 const SEPTEMBER = [tx(9, 5, 2400, 'ALUGUEL APTO', CASA), tx(9, 3, 300, 'MERCADO BOM PRECO', MERCADO)];
+const OCTOBER = [tx(10, 5, 2400, 'ALUGUEL APTO', CASA), tx(10, 4, 50, 'PIZZARIA FORNO', DELIVERY)];
 const NOVEMBER = [
   tx(11, 5, 2400, 'ALUGUEL APTO', CASA),
-  ...[3, 6, 10, 12, 20].map((d) => tx(11, d, 50, 'PIZZARIA FORNO', DELIVERY)),
-  tx(11, 8, 300, 'MERCADO BOM PRECO', MERCADO),
-  ...[2, 3, 4, 5].map((d) => tx(11, d, 10, 'CAFE DA ESQUINA', CAFE)),
-  tx(11, 5, 7800, 'Salário', null, 'in'),
+  ...[3, 6, 10, 12, 20].map((d) => tx(11, d, 50, 'PIZZARIA FORNO', DELIVERY, '20:30')),
+  tx(11, 8, 300, 'MERCADO BOM PRECO', MERCADO, '10:00'),
+  ...[2, 3, 4, 5].map((d) => tx(11, d, 10, 'CAFE DA ESQUINA', CAFE, '08:15')),
+  tx(11, 5, 7800, 'Salário', null, '09:00', 'in'),
+  tx(11, 28, 99, 'PIZZARIA FORNO', DELIVERY, '20:00'), // after today: not counted yet
 ];
 
-describe('buildMonthStory', () => {
-  it('compares with the same days of last month, ignoring income', () => {
-    const s = buildMonthStory(NOVEMBER, OCTOBER, 2026, 11, NOW);
-    expect(s.headline).toBe('Novembro está R$ 110 mais barato que outubro.');
-    expect(s.sub).toBe('R$ 2.990,00 até hoje, contra R$ 3.100,00 até o dia 26 de outubro.');
-    expect(s.coverage).toBe(1);
+const dashboard = () => buildMonthDashboard(NOVEMBER, 2026, 11, NOW, OCTOBER, SEPTEMBER);
+
+describe('buildMonthDashboard', () => {
+  it('sums the month so far, keeping recurring charges apart, and projects the end at this pace', () => {
+    const d = dashboard();
+    expect(d).toMatchObject({ isCurrent: true, daysPassed: 26, totalDays: 30, firstWeekday: 0 });
+    expect(d.spentCents).toBe(299000);
+    expect(d.fixedCents).toBe(240000);
+    expect(d.dailyCents).toBe(59000);
+    expect(d.perDayCents).toBe(Math.round(59000 / 26));
+    expect(d.projectionCents).toBe(Math.round((59000 / 26) * 30) + 240000);
+    expect(d.fixed).toEqual([{ description: 'ALUGUEL APTO', cents: 240000, day: 5 }]);
   });
 
-  it('says which category rose and which fell most', () => {
-    const s = buildMonthStory(NOVEMBER, OCTOBER, 2026, 11, NOW);
-    expect(s.changes?.headline).toBe('Delivery subiu R$ 150. Mercado caiu R$ 300.');
-    expect(s.changes?.rows.map((r) => [r.name, r.diffCents])).toEqual([
-      ['Delivery', 15000],
-      ['Café', 4000],
-      ['Casa', 0],
-      ['Mercado', -30000],
+  it('draws one bar per day, with the fixed charge marked and out of the scale', () => {
+    const d = dashboard();
+    expect(d.days).toHaveLength(30);
+    expect(d.days[7]).toMatchObject({ day: 8, weekday: 0, cents: 30000, height: 1, empty: false });
+    expect(d.days[4]).toMatchObject({ day: 5, cents: 1000, hasFixed: true, height: 1000 / 30000 });
+    expect(d.days[0]).toMatchObject({ day: 1, empty: true, cents: 0 });
+    expect(d.days[27]).toMatchObject({ day: 28, future: true, cents: 0, empty: false });
+    expect(d.freeDays).toBe(17);
+  });
+
+  it('splits the day-to-day money by category, biggest first and without a category last', () => {
+    const loose = [...NOVEMBER, tx(11, 9, 400, 'LOJA X', null, '15:00')];
+    const d = buildMonthDashboard(loose, 2026, 11, NOW, OCTOBER, SEPTEMBER);
+    expect(d.categories.map((c) => [c.name, c.cents, c.count, c.uncategorized])).toEqual([
+      ['Mercado', 30000, 1, false],
+      ['Delivery', 25000, 5, false],
+      ['Café', 4000, 4, false],
+      ['Sem categoria', 40000, 1, true],
+    ]);
+    expect(d.categoriesHeadline).toBe('Mercado levou 30% do dia a dia.');
+    expect(dashboard().categoriesHeadline).toBe('Mercado levou 51% do dia a dia.');
+  });
+
+  it('marks the days each category showed up, darker on its heaviest', () => {
+    const r: [number, string] = [5, 'Restaurante'];
+    const month = [tx(11, 2, 20, 'A', r), tx(11, 3, 20, 'B', r), tx(11, 9, 90, 'C', r), tx(11, 10, 20, 'D', r), tx(11, 10, 15, 'E', r)];
+    const [slice] = buildMonthDashboard(month, 2026, 11, NOW).categories;
+    expect(slice.days.slice(0, 10)).toEqual([0, 1, 1, 0, 0, 0, 0, 0, 2, 1]);
+    expect(dashboard().categories.find((c) => c.name === 'Mercado')!.days[7]).toBe(1);
+  });
+
+  it('adds up the weekdays and the parts of the day, leaving fixed charges and entries without time out', () => {
+    const d = dashboard();
+    expect(d.weekdays).toEqual([30000, 1000, 11000, 1000, 6000, 10000, 0]);
+    expect(d.weekdaysHeadline).toBe('Domingo leva 51% do dia a dia.');
+    expect(d.dayparts.map((p) => [p.key, p.cents])).toEqual([
+      ['dawn', 0],
+      ['morning', 34000],
+      ['afternoon', 0],
+      ['night', 25000],
+    ]);
+    expect(d.untimed).toBe(0);
+    const bare = buildMonthDashboard([tx(11, 9, 40, 'FEIRA', MERCADO)], 2026, 11, NOW);
+    expect(bare.untimed).toBe(1);
+    expect(bare.dayparts.every((p) => p.cents === 0)).toBe(true);
+  });
+
+  it('lists the biggest day-to-day purchases, the newest first on a tie', () => {
+    expect(dashboard().biggest.map((t) => [t.description, new Date(t.occurredAt).getDate()])).toEqual([
+      ['MERCADO BOM PRECO', 8],
+      ['PIZZARIA FORNO', 20],
+      ['PIZZARIA FORNO', 12],
     ]);
   });
 
-  it('splits an increase into buying more often and paying more, with a new category counted as frequency', () => {
-    const s = buildMonthStory(NOVEMBER, OCTOBER, 2026, 11, NOW);
-    expect(s.split?.headline).toBe('100% do aumento veio de comprar mais vezes.');
-    expect(s.split?.rows.map((r) => [r.name, r.frequencyCents, r.priceCents, r.caption])).toEqual([
-      ['Delivery', 15000, 0, '2 → 5 compras · mesmo valor médio'],
-      ['Café', 4000, 0, '0 → 4 compras · nova neste mês'],
-    ]);
+  it('reads a past month whole, with no projection', () => {
+    const d = buildMonthDashboard(OCTOBER, 2026, 10, NOW);
+    expect(d).toMatchObject({ isCurrent: false, daysPassed: 31, projectionCents: null, fixedCents: 0, spentCents: 245000 });
+    expect(d.days.some((x) => x.future)).toBe(false);
   });
 
-  it('blames price when each purchase got more expensive', () => {
-    const before = [tx(10, 3, 100, 'CANTINA ROSA', [5, 'Restaurante']), tx(10, 10, 100, 'CANTINA ROSA', [5, 'Restaurante'])];
-    const now = [tx(11, 3, 200, 'CANTINA ROSA', [5, 'Restaurante']), tx(11, 10, 200, 'CANTINA ROSA', [5, 'Restaurante'])];
-    const s = buildMonthStory(now, before, 2026, 11, NOW);
-    expect(s.split?.headline).toBe('100% do aumento veio de compras mais caras.');
-    expect(s.split?.rows[0].caption).toBe('2 → 2 compras · cada compra R$ 100,00 mais cara (R$ 100,00 → R$ 200,00)');
-  });
-
-  it('keeps the frequency share within 100% when one part is negative', () => {
-    const r: [number, string] = [6, 'Restaurante'];
-    const before = [1, 2, 3, 4].map((d) => tx(10, d, 50, 'CANTINA ROSA', r));
-    const now = [1, 2].map((d) => tx(11, d, 150, 'CANTINA ROSA', r));
-    const s = buildMonthStory(now, before, 2026, 11, NOW);
-    expect(s.split?.rows[0]).toMatchObject({ frequencyCents: -10000, priceCents: 20000, diffCents: 10000 });
-    expect(s.split?.headline).toBe('100% do aumento veio de compras mais caras.');
-  });
-
-  it('tells the month without comparisons when there is no last month', () => {
-    const s = buildMonthStory(NOVEMBER, [], 2026, 11, NOW);
-    expect(s.headline).toBe('Você gastou R$ 2.990 em novembro até agora.');
-    expect(s.sub).toBeNull();
-    expect(s.changes).toBeNull();
-    expect(s.split).toBeNull();
-  });
-
-  it('hides per-category analysis when too little spending has a category', () => {
-    const loose = NOVEMBER.map((t) => (t.description === 'ALUGUEL APTO' ? { ...t, categoryId: null, category: null } : t));
-    const s = buildMonthStory(loose, OCTOBER, 2026, 11, NOW);
-    expect(s.coverage).toBeCloseTo(590 / 2990);
-    expect(s.showCategories).toBe(false);
-    expect(s.split).toBeNull();
-    expect(s.changes?.rows[0]).toMatchObject({ name: 'Sem categoria', uncategorized: true, diffCents: 240000 });
-  });
-
-  it('marks recurring charges, seen once in each of three months, and keeps them out of the calendar scale', () => {
-    const s = buildMonthStory(NOVEMBER, OCTOBER, 2026, 11, NOW, SEPTEMBER);
-    expect(s.recurring).toEqual({ items: [{ description: 'ALUGUEL APTO', cents: 240000 }], monthlyCents: 240000 });
-    const day5 = s.calendar.days[4];
-    expect(day5).toMatchObject({ day: 5, cents: 1000, hasRecurring: true });
-    expect(s.calendar.firstWeekday).toBe(0);
-    expect(s.calendar.days[26]).toMatchObject({ day: 27, future: true, level: 0 });
-    expect(s.calendar.headline).toBe('17 dias sem gastar nada. O dia mais caro foi domingo, 8/11: R$ 300.');
-    expect(s.calendar.days[7].level).toBe(4);
-  });
-
-  it('finds small frequent purchases and their yearly cost', () => {
-    const s = buildMonthStory(NOVEMBER, OCTOBER, 2026, 11, NOW);
-    expect(s.small).toEqual([
-      { description: 'PIZZARIA FORNO', count: 5, totalCents: 25000, avgCents: 5000, yearlyCents: Math.round((25000 / 26) * 365) },
-      { description: 'CAFE DA ESQUINA', count: 4, totalCents: 4000, avgCents: 1000, yearlyCents: Math.round((4000 / 26) * 365) },
-    ]);
-  });
-
-  it('compares the end of a long month with the whole of a shorter one', () => {
-    const feb = [tx(2, 28, 100, 'FARMACIA', [7, 'Saúde'])];
-    const mar = [tx(3, 31, 100, 'FARMACIA', [7, 'Saúde'])];
-    const s = buildMonthStory(mar, feb, 2026, 3, new Date(2026, 2, 31, 20).getTime());
-    expect(s.headline).toBe('Março está igual a fevereiro.');
-    expect(s.sub).toBe('R$ 100,00 até hoje, contra R$ 100,00 até o dia 28 de fevereiro.');
-  });
-
-  it('compares a past month with the whole of the month before it', () => {
-    const jan = [tx(1, 10, 100, 'FARMACIA', [7, 'Saúde'], 'out', 2026), tx(1, 30, 100, 'FARMACIA', [7, 'Saúde'], 'out', 2026)];
-    const feb = [tx(2, 10, 200, 'FARMACIA', [7, 'Saúde'], 'out', 2026)];
-    const s = buildMonthStory(feb, jan, 2026, 2, NOW);
-    expect(s.headline).toBe('Fevereiro está igual a janeiro.');
-    expect(s.sub).toBe('R$ 200,00 no mês, contra R$ 200,00 em janeiro.');
+  it('says nothing about an empty month', () => {
+    const d = buildMonthDashboard([], 2026, 11, NOW);
+    expect(d).toMatchObject({ spentCents: 0, categories: [], categoriesHeadline: null, weekdaysHeadline: null, biggest: [], freeDays: 26 });
   });
 
   it('needs three months to call something recurring', () => {
     const pharmacy = (m: number, reais: number) => tx(m, 14, reais, 'FARMACIA CENTRAL', [7, 'Saúde']);
-    const twoMonths = buildMonthStory([pharmacy(11, 92.1)], [pharmacy(10, 86.4)], 2026, 11, NOW);
-    expect(twoMonths.recurring.items).toEqual([]);
-    expect(twoMonths.calendar.days[13]).toMatchObject({ cents: 9210, hasRecurring: false });
-
+    const now = [pharmacy(11, 92.1)];
+    expect(buildMonthDashboard(now, 2026, 11, NOW, [pharmacy(10, 86.4)]).fixed).toEqual([]);
     const visitedTwice = [pharmacy(9, 40), tx(9, 20, 40, 'FARMACIA CENTRAL', [7, 'Saúde'])];
-    expect(buildMonthStory([pharmacy(11, 92.1)], [pharmacy(10, 86.4)], 2026, 11, NOW, visitedTwice).recurring.items).toEqual([]);
-
-    const amountJumped = [pharmacy(9, 30)];
-    expect(buildMonthStory([pharmacy(11, 92.1)], [pharmacy(10, 86.4)], 2026, 11, NOW, amountJumped).recurring.items).toEqual([]);
-
-    const steady = [pharmacy(9, 90)];
-    expect(buildMonthStory([pharmacy(11, 92.1)], [pharmacy(10, 86.4)], 2026, 11, NOW, steady).recurring.items).toEqual([
-      { description: 'FARMACIA CENTRAL', cents: 9210 },
+    expect(buildMonthDashboard(now, 2026, 11, NOW, [pharmacy(10, 86.4)], visitedTwice).fixed).toEqual([]);
+    expect(buildMonthDashboard(now, 2026, 11, NOW, [pharmacy(10, 86.4)], [pharmacy(9, 30)]).fixed).toEqual([]);
+    expect(buildMonthDashboard(now, 2026, 11, NOW, [pharmacy(10, 86.4)], [pharmacy(9, 90)]).fixed).toEqual([
+      { description: 'FARMACIA CENTRAL', cents: 9210, day: 14 },
     ]);
+  });
+});
+
+describe('dayDetail', () => {
+  it('opens a day with its entries by time and its split by category', () => {
+    const d = dayDetail(dashboard(), NOVEMBER, 5);
+    expect(d.entries.map((t) => t.description)).toEqual(['CAFE DA ESQUINA', 'Salário', 'ALUGUEL APTO']);
+    expect(d.outCents).toBe(241000);
+    expect(d.categories.map((c) => [c.name, c.cents])).toEqual([
+      ['Casa', 240000],
+      ['Café', 1000],
+    ]);
+    expect(d.weekday).toBe(4);
+    expect(d.note).toBeNull();
+  });
+
+  it('notes the heaviest day and a day with nothing out', () => {
+    expect(dayDetail(dashboard(), NOVEMBER, 8).note).toBe('O dia mais pesado do mês até agora. A média é R$ 23 por dia.');
+    expect(dayDetail(dashboard(), NOVEMBER, 1).note).toBe('Nada saiu neste dia.');
+  });
+});
+
+describe('categoryDetail', () => {
+  it('shows a category: total, average, days, places and entries, without fixed charges', () => {
+    const fixed = fixedIdsOf(NOVEMBER, OCTOBER, SEPTEMBER);
+    const c = categoryDetail(dashboard(), NOVEMBER, '2', fixed);
+    expect(c).toMatchObject({ name: 'Delivery', cents: 25000, count: 5, avgCents: 5000, uncategorized: false });
+    expect(c.share).toBeCloseTo(250 / 590);
+    expect(c.days[2]).toMatchObject({ cents: 5000, future: false });
+    expect(c.days[27]).toMatchObject({ cents: 0, future: true, level: 0 });
+    expect(c.merchants).toEqual([{ description: 'PIZZARIA FORNO', count: 5, cents: 25000, lastAt: new Date(2026, 10, 20, 20, 30).getTime() }]);
+    expect(c.entries).toHaveLength(5);
+    expect(categoryDetail(dashboard(), NOVEMBER, '1', fixed).count).toBe(0);
+  });
+
+  it('says on which weekday a category shows up most, only when one stands out', () => {
+    const r: [number, string] = [5, 'Restaurante'];
+    const month = [7, 14, 21, 9].map((d) => tx(11, d, 40, 'CANTINA', r, '13:00'));
+    const d = buildMonthDashboard(month, 2026, 11, NOW);
+    expect(categoryDetail(d, month, '5', new Set()).whenHeadline).toBe('Mais no sábado: 3 de 4 compras.');
+    expect(categoryDetail(dashboard(), NOVEMBER, '2', new Set()).whenHeadline).toBeNull();
+  });
+
+  it('shows the entries without a category under "Sem categoria"', () => {
+    const month = [tx(11, 9, 40, 'LOJA X', null, '15:00')];
+    const c = categoryDetail(buildMonthDashboard(month, 2026, 11, NOW), month, '', new Set());
+    expect(c).toMatchObject({ name: 'Sem categoria', uncategorized: true, count: 1 });
+  });
+});
+
+describe('time of an entry', () => {
+  it('treats noon on the dot as a bare date', () => {
+    expect(hasTime(tx(11, 1, 1, 'X', null, '12:00'))).toBe(false);
+    expect(hasTime(tx(11, 1, 1, 'X', null, '12:01'))).toBe(true);
+  });
+
+  it('places hours in parts of the day', () => {
+    expect([0, 5, 6, 11, 12, 17, 18, 23].map(daypartOf)).toEqual(['dawn', 'dawn', 'morning', 'morning', 'afternoon', 'afternoon', 'night', 'night']);
   });
 });
