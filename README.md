@@ -2,13 +2,13 @@
 
 O Edji é um assistente pessoal para Android. Você segura o botão lateral do celular, fala, e a resposta aparece por cima da tela que estava aberta, sem desbloquear nem abrir o app. Seus dados ficam no aparelho. O que vai para a nuvem é só o texto que o modelo precisa ler, e só depois de você colocar sua própria chave.
 
-> **Estado:** em desenvolvimento, com versões de teste (`0.4.0-rc.N`). O app roda num Galaxy S26 Ultra, mas boa parte dele ainda não foi verificada formalmente no aparelho. Cada decisão registra o que já foi validado e o que ainda não foi ([`docs/decisions/`](docs/decisions/)). O roteiro e as questões em aberto estão no [AGENTS.md](AGENTS.md).
+> **Estado:** em desenvolvimento; versão atual `0.4.0`, com versões de teste (`X.Y.Z-rc.N`) para quem ligar "Versões de teste". O app roda num Galaxy S26 Ultra, mas boa parte dele ainda não foi verificada formalmente no aparelho. Cada decisão registra o que já foi validado e o que ainda não foi ([`docs/decisions/`](docs/decisions/)). O roteiro e as questões em aberto estão no [AGENTS.md](AGENTS.md).
 
 ## O que ele faz
 
 - **Voz pelo botão lateral.** Segurar o botão abre a sessão de voz em cerca de 160 ms, também com a tela bloqueada. A fala vira texto no próprio aparelho, sem mandar áudio para fora. A resposta aparece em partes dentro do corpo do Edji, um balão de fala com dois olhos, com um chip para cada ação que o agente executou. Tocar nele abre o microfone de novo para continuar a conversa.
 - **Chat de texto.** É a tela inicial do app. Aceita fotos, PDFs e arquivos. Quando a resposta é uma tabela ou uma escolha, o Edji desenha uma tela no próprio chat, com botões que você toca para responder. Guarda o histórico de conversas na aba lateral. As conversas de voz também ficam guardadas, a menos que você desligue isso.
-- **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário, notificação e alguns minutos antes de um evento da agenda. Dá para pôr condições ("só em dia útil", "se eu estiver em casa") e sequências ("se eu saí do trabalho há menos de 15 min"). As rotinas rodam em Kotlin, mesmo com o app fechado. A aba "Ao vivo" mostra o motor trabalhando: cada sinal do dia num relógio, o caminho que ele fez, o que o Porteiro decidiu e os próximos despertadores.
+- **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário, notificação e alguns minutos antes de um evento da agenda. Dá para pôr condições ("só em dia útil", "se eu estiver em casa") e sequências ("se eu saí do trabalho há menos de 15 min"). Notificações podem ser filtradas por remetente e lidas em voz alta, com a voz do celular e sem rede: "no carro, me fala as mensagens da Ana" (por padrão, só no fone ou no carro, nunca numa ligação; ADR 0021). As rotinas rodam em Kotlin, mesmo com o app fechado. A aba "Ao vivo" mostra o motor trabalhando: cada sinal do dia num relógio, o caminho que ele fez, o que o Porteiro decidiu e os próximos despertadores.
 - **O Edji falando sozinho.** Desligado por padrão. Ligado em Configurações, o Edji manda o bom dia às 7h nos dias úteis, com a agenda, o que a memória sabe e os gastos do mês, e os lembretes que você pedir ("me lembra amanhã às 9h de ver a entrega"). A mensagem chega na conversa "Edji", no topo da aba lateral, com uma notificação. No máximo 5 vezes por dia e nunca entre 22h e 8h, a não ser num horário que você escolheu (ADR 0019).
 - **Agenda.** O agente lê, procura e marca eventos na agenda do celular, no próprio aparelho, com a sua permissão. Mudanças entram direto e podem ser desfeitas por 24 h; mudar ou cancelar um evento seu com convidados pede a sua aprovação antes, porque eles recebem e-mail.
 - **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: o que mudou, por categoria e quais contas se repetem.
@@ -123,6 +123,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0017](docs/decisions/0017-tom-de-voz.md) | Tom de voz ajustável |
 | [0018](docs/decisions/0018-sinais-e-contexto.md) | Sinais do aparelho, contexto e sugestões |
 | [0019](docs/decisions/0019-motor-de-eventos.md) | Motor de eventos, Momentos e o Edji falando sozinho |
+| [0021](docs/decisions/0021-remetente-e-fala-nas-rotinas.md) | Filtro por remetente e aviso por voz nas rotinas |
 
 ### Lançar uma versão
 

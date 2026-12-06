@@ -69,6 +69,14 @@ const TRIGGER_SCHEMA: ValueSchema = {
         kind: s('notification', { enum: ['notification'] }),
         packageName: s('Pacote do app, de routines.find_app'),
         appLabel: s('Nome do app'),
+        senders: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 10,
+          description:
+            'Opcional: só dispara para esses remetentes (nome do contato ou parte dele, palavra inteira, sem diferenciar acento). ' +
+            'Copie o nome de notification_sender de routines.sample_notifications',
+        },
       },
       ['kind', 'packageName', 'appLabel'],
     ),
@@ -167,6 +175,16 @@ const ACTION_SCHEMA: ValueSchema = {
     ]),
     obj({ kind: s('', { enum: ['notify'] }), text: s('Texto do aviso') }, ['kind', 'text']),
     obj({ kind: s('', { enum: ['open_url'] }), url: s('https:// ou deep link de app') }, ['kind', 'url']),
+    obj(
+      {
+        kind: s('', { enum: ['speak'] }),
+        text: s('O que falar em voz alta (até 300 caracteres); pode usar referências, como {input.notification_sender}'),
+        route: s('headset (padrão): só no fone ou no carro; any: também no alto-falante, nunca no silencioso', {
+          enum: ['headset', 'any'],
+        }),
+      },
+      ['kind', 'text'],
+    ),
     obj({ kind: s('', { enum: ['sound_mode'] }), mode: s('', { enum: ['normal', 'vibrate', 'silent', 'dnd'] }) }, ['kind', 'mode']),
     obj(
       {
@@ -203,7 +221,7 @@ const ROUTINE_SCHEMA = obj(
 /** How routines with steps work, told once to the model in `routines.create`. */
 const STEPS_GUIDE =
   'Etapas transformam o que o gatilho entrega antes das ações. Saídas do gatilho: input.<nome> ' +
-  '(notificação: app_name, notification_title, notification_message, notification_id, posted_at). ' +
+  '(notificação: app_name, notification_title, notification_message, notification_sender, notification_conversation, notification_id, posted_at). ' +
   'Cada etapa tem id e saídas <id>.output.<nome>; use {"ref": ...} para passar um valor e {"template": "..."} para montar texto. ' +
   'Condições ("só em dia útil", "se eu estiver em casa") são uma etapa when; "depois de sair do trabalho" é uma etapa after. ' +
   'Nunca invente o formato de uma notificação; teste com routines.test antes de salvar. O passo a passo está na skill routines.create_routine.';
@@ -457,6 +475,7 @@ export function describeTestCase(r: TestCaseResult): string {
   const actions = r.actions.map((a) => {
     if (a.kind === 'run_tool') return `${a.tool}(${JSON.stringify(a.input)})`;
     if (a.kind === 'notify') return `avisar ${JSON.stringify(a.text)}`;
+    if (a.kind === 'speak') return `falar ${JSON.stringify(a.text)}`;
     if (a.kind === 'ask_agent') return `perguntar ${JSON.stringify(a.prompt)}`;
     return a.kind;
   });

@@ -1,4 +1,4 @@
-# 0021: ChatGPT pela assinatura (Sign in with ChatGPT), spike antes da troca de provedores
+# 0022: ChatGPT pela assinatura (Sign in with ChatGPT), spike antes da troca de provedores
 
 - **Status:** proposta; spike implementado, **nada verificado em aparelho**
 - **Data:** 2026-12-06

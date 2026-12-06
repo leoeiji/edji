@@ -23,6 +23,9 @@ export function actionPermissions(action: Action): PermissionId[] {
       return ['background_launch'];
     case 'notify':
       return ['notifications'];
+    case 'speak':
+      // The system voice needs no permission.
+      return [];
     case 'sound_mode':
       // Normal and vibrate need nothing; leaving silent or DND touches the DND policy.
       return action.mode === 'silent' || action.mode === 'dnd' ? ['dnd_access'] : [];
