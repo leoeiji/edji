@@ -69,11 +69,29 @@ type EdjiAssistantNative = {
   addListener(event: 'onUpdate', listener: (e: UpdateEvent) => void): EventSubscription;
   /** A signal's trace, new or extended (ADR 0019). Sent only while some screen listens. */
   addListener(event: 'onTrace', listener: (e: EngineTrace) => void): EventSubscription;
+  /** Another app shared something while the Edji was open (ADR 0025); read it with `takeShared`. */
+  addListener(event: 'onShare', listener: () => void): EventSubscription;
+  /** What another app shared, once, or null (ADR 0025). Files are copies in the cache; `uri` null means not copied. */
+  takeShared(): Promise<SharedContent | null>;
+  /** Mirrors the `screen` plugin's switch for the voice session (ADR 0025). */
+  setScreenReading(on: boolean): void;
+  isScreenReading(): boolean;
+  /** What was on screen under voice session [sessionId], held in memory while it is open; null otherwise. */
+  screenSnapshot(sessionId: string): ScreenSnapshot | null;
 } & RoutinesNative &
   SignalsNative &
   EngineNative &
   CalendarNative &
   UpdateNative;
+
+/** A file another app shared: a cache copy, or `uri` null when it was too big or could not be read (ADR 0025). */
+export type SharedFile = { uri: string | null; name: string; mime: string | null; size: number };
+
+/** What the share sheet sent: a link or text, its subject, and up to four files. */
+export type SharedContent = { text: string | null; subject: string | null; items: SharedFile[] };
+
+/** The screen under a voice session (ADR 0025): the app, the page's address when a browser says it, and the visible text. */
+export type ScreenSnapshot = { app: string | null; packageName: string | null; url: string | null; text: string; at: number };
 
 /** A node of the engine a signal passes through, as "Ao vivo" draws it (ADR 0019). */
 export type EngineNode =

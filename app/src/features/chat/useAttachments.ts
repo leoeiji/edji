@@ -2,11 +2,13 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Image } from 'react-native';
 import { fetchOpenRouterModels } from '@/agent/openrouter';
 import { parseModelRef } from '@/agent/providers';
 import { IMAGE_MAX_SIDE, MAX_ATTACHMENTS, classify, modelInputs, rejection, resolveMime, type Attachment } from '@/agent/attachments';
 import { loadModelSettings } from '@/agent/settings';
-import { fileSize, removeAttachments, storeFile } from '@/core/attachmentFiles';
+import { fileSize, removeAttachments, removeFiles, storeFile } from '@/core/attachmentFiles';
+import type { SharedAttachment } from '@/core/share';
 
 /** What the composer needs to add, show and drop attachments of the message being written. */
 export type AttachmentsState = {
@@ -19,6 +21,8 @@ export type AttachmentsState = {
   pickImages(): Promise<void>;
   pickFiles(): Promise<void>;
   remove(item: Attachment): void;
+  /** Adds what another app shared (ADR 0025): images shrunk like a picked photo, files copied; [error] is shown as is. */
+  addShared(files: SharedAttachment[], error: string | null): Promise<void>;
   /** Hands the items over for sending and empties the list without deleting their files. */
   take(): Attachment[];
 };
@@ -108,6 +112,29 @@ export function useAttachments(): AttachmentsState {
     removeAttachments([item]).catch(() => {});
   }, []);
 
+  const addShared = useCallback(
+    async (files: SharedAttachment[], shareError: string | null) => {
+      setError(shareError);
+      const stored: Attachment[] = [];
+      for (const f of files) {
+        try {
+          if (f.kind === 'image') {
+            const { width, height } = await Image.getSize(f.uri);
+            stored.push(await storeImage(f.uri, f.name.replace(/\.[^.]+$/, ''), width, height));
+          } else {
+            stored.push({ ...f, uri: await storeFile(f.uri, f.name) });
+          }
+        } catch {
+          setError(`Não consegui abrir "${f.name}".`);
+        }
+      }
+      // The native cache copies are not needed once stored.
+      removeFiles(files.map((f) => f.uri)).catch(() => {});
+      await add(stored);
+    },
+    [add],
+  );
+
   const take = useCallback(() => {
     const taken = current.current;
     current.current = [];
@@ -116,7 +143,7 @@ export function useAttachments(): AttachmentsState {
     return taken;
   }, []);
 
-  return { items, error, blockedModel, takePhoto, pickImages, pickFiles, remove, take };
+  return { items, error, blockedModel, takePhoto, pickImages, pickFiles, remove, addShared, take };
 }
 
 /** Shrinks each picked image (longest side [IMAGE_MAX_SIDE], JPEG) and stores the copy. */
@@ -131,14 +158,20 @@ async function importImages(assets: ImagePicker.ImagePickerAsset[], already: num
       break;
     }
     try {
-      const long = Math.max(asset.width, asset.height);
-      const actions = long > IMAGE_MAX_SIDE ? [{ resize: asset.width >= asset.height ? { width: IMAGE_MAX_SIDE } : { height: IMAGE_MAX_SIDE } }] : [];
-      const shrunk = await ImageManipulator.manipulateAsync(asset.uri, actions, { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG });
-      const uri = await storeFile(shrunk.uri, name);
-      out.push({ kind: 'image', uri, name, mime: 'image/jpeg', size: await fileSize(uri) });
+      out.push(await storeImage(asset.uri, base, asset.width, asset.height));
     } catch {
       onError(`Não consegui abrir "${name}".`);
     }
   }
   return out;
+}
+
+/** Shrinks an image to [IMAGE_MAX_SIDE] on its longest side, as JPEG, and stores the copy as `<base>.jpg`. */
+async function storeImage(source: string, base: string, width: number, height: number): Promise<Attachment> {
+  const name = `${base || 'foto'}.jpg`;
+  const long = Math.max(width, height);
+  const actions = long > IMAGE_MAX_SIDE ? [{ resize: width >= height ? { width: IMAGE_MAX_SIDE } : { height: IMAGE_MAX_SIDE } }] : [];
+  const shrunk = await ImageManipulator.manipulateAsync(source, actions, { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG });
+  const uri = await storeFile(shrunk.uri, name);
+  return { kind: 'image', uri, name, mime: 'image/jpeg', size: await fileSize(uri) };
 }

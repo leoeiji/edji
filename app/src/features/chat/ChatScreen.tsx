@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
+import type { SharedContent } from '../../../modules/edji-assistant';
 import { chatRows, type ChatRow } from '@/core/chatView';
+import { shareDraft } from '@/core/share';
 import { byMessage, summarize } from '@/core/usage';
 import type { AppUpdate } from '@/hooks/useAppUpdate';
 import { space } from '@/theme';
@@ -23,6 +25,9 @@ type Props = {
   update: AppUpdate;
   /** Each new value scrolls to the newest message: the bar's Conversa tapped on the chat (ADR 0023). */
   scrollToEnd?: number;
+  /** What another app shared (ADR 0025): it fills the composer once, then [onIncomingTaken] clears it. */
+  incoming?: { id: number; shared: SharedContent } | null;
+  onIncomingTaken?(): void;
 };
 
 /**
@@ -30,11 +35,20 @@ type Props = {
  * a notice when an update is out. Each finished reply shows its tokens; the
  * conversation's total sits on top (ADR 0008).
  */
-export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd }: Props) {
+export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd, incoming, onIncomingTaken }: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
   const [detail, setDetail] = useState<number | null>(null);
+  const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
+  useEffect(() => {
+    if (!incoming) return;
+    onIncomingTaken?.();
+    const next = shareDraft(incoming.shared, attachments.items.length);
+    setDraft({ id: incoming.id, text: next.text });
+    attachments.addShared(next.files, next.error).catch(() => {});
+    // Once per share: the id changes with each one.
+  }, [incoming?.id]);
   const list = useRef<FlatList<ChatRow>>(null);
   useEffect(() => {
     // Inverted: the newest message is at offset 0.
@@ -118,7 +132,7 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
           keyboardShouldPersistTaps="handled"
         />
       )}
-      <Composer busy={busy} attachments={attachments} onSend={send} onStop={stop} onOpenSettings={onOpenSettings} />
+      <Composer busy={busy} attachments={attachments} draft={draft} onSend={send} onStop={stop} onOpenSettings={onOpenSettings} />
       {detail !== null && stepsByMessage.get(detail) && (
         <UsageSheet steps={stepsByMessage.get(detail)!} toolNames={toolNames} onClose={() => setDetail(null)} />
       )}
