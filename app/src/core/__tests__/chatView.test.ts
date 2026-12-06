@@ -1,3 +1,4 @@
+import type { AssistantPart, ToolPart } from '@/agent/agent';
 import type { Conversation, StoredMessage } from '../chatStore';
 import { chatRows, formatDuration, groupConversations } from '../chatView';
 
@@ -20,7 +21,7 @@ describe('chatRows with attachments', () => {
 });
 
 describe('chatRows', () => {
-  it('splits a reply into bubbles and tool cards, in order', () => {
+  it('splits a reply into bubbles and trail lines, in order', () => {
     const rows = chatRows(
       [
         user(1, 'registra 38 de padaria'),
@@ -37,7 +38,49 @@ describe('chatRows', () => {
       ],
       null,
     );
-    expect(rows.map((r) => r.kind)).toEqual(['user', 'tool', 'text']);
+    expect(rows.map((r) => r.kind)).toEqual(['user', 'trail', 'text']);
+  });
+
+  const call = (id: string, extra: Partial<ToolPart> = {}): ToolPart => ({ type: 'tool', id, name: 'finance.summary', input: {}, state: 'done', ...extra });
+  const reply = (parts: AssistantPart[], status: StoredMessage['status'] = 'done'): StoredMessage => ({ id: 2, role: 'assistant', status, createdAt: 0, parts });
+
+  it('folds calls in a row into one trail line, keyed by the first', () => {
+    const rows = chatRows([reply([call('a'), call('b'), call('c'), { type: 'text', text: 'Pronto.' }])], null);
+    expect(rows.map((r) => r.kind)).toEqual(['trail', 'text']);
+    expect(rows[0]).toMatchObject({ key: 'm2-0-trail', steps: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
+  });
+
+  it('starts a new trail after text in between', () => {
+    const rows = chatRows([reply([call('a'), { type: 'text', text: 'Vou ver.' }, call('b'), { type: 'text', text: 'Pronto.' }])], null);
+    expect(rows.map((r) => r.kind)).toEqual(['trail', 'text', 'trail', 'text']);
+  });
+
+  it('keeps a call that waits for approval on its own', () => {
+    const rows = chatRows([reply([call('a'), call('b', { state: 'approval', approval: { id: 'x' } })], 'approval')], null);
+    expect(rows.map((r) => r.kind)).toEqual(['trail', 'tool']);
+    expect(rows[1]).toMatchObject({ approve: { messageId: 2 } });
+  });
+
+  it('puts a receipt below the reply for a call that changed something', () => {
+    const undo = { tool: 'calendar.undo', input: { change: 1 }, label: 'Dentista, quinta, 15:00' };
+    const rows = chatRows([reply([call('a', { name: 'calendar.add', undo }), { type: 'text', text: 'Marcado.' }])], null);
+    expect(rows.map((r) => r.kind)).toEqual(['trail', 'text', 'receipt']);
+    expect(rows[2]).toMatchObject({ tool: { id: 'a' }, undo: { messageId: 2 } });
+  });
+
+  it('shows a screen in place and leaves ui.show out of the trail', () => {
+    const surface = { surfaceId: 's', catalogId: 'c', root: 'r', components: [] } as unknown as ToolPart['surface'];
+    const rows = chatRows([reply([call('a', { surface }), call('b', { name: 'ui.show', surface })])], null);
+    expect(rows.map((r) => r.kind)).toEqual(['trail', 'surface', 'surface']);
+    expect(rows[0]).toMatchObject({ steps: [{ id: 'a' }] });
+  });
+
+  it('keeps the running calls in the thinking balloon, not in the chat', () => {
+    const rows = chatRows([], { userText: 'oi', parts: [call('a'), call('b', { state: 'running' })] });
+    expect(rows.map((r) => r.kind)).toEqual(['user', 'thinking']);
+    expect(rows[1]).toMatchObject({ steps: [{ id: 'a' }, { id: 'b' }] });
+    const writing = chatRows([], { userText: 'oi', parts: [call('a'), { type: 'text', text: 'Pro' }] });
+    expect(writing.map((r) => r.kind)).toEqual(['user', 'trail', 'text']);
   });
 
   it('shows our errors as errors, with the settings button only for setup', () => {
@@ -119,7 +162,7 @@ describe('chatRows with screens (ADR 0016)', () => {
   });
 
   it('draws the screen under its call, or alone when the model drew it', () => {
-    expect(chatRows([user(1, 'oi'), reply(2, 'nutrition.preview_food')], null).map((r) => r.kind)).toEqual(['user', 'tool', 'surface']);
+    expect(chatRows([user(1, 'oi'), reply(2, 'nutrition.preview_food')], null).map((r) => r.kind)).toEqual(['user', 'trail', 'surface']);
     expect(chatRows([user(1, 'oi'), reply(2, 'ui.show')], null).map((r) => r.kind)).toEqual(['user', 'surface']);
   });
 

@@ -5,22 +5,29 @@ import { messageAttachments, type ChatPart, type Conversation, type MessageStatu
 import type { UsageSummary } from './usage';
 
 /**
- * One row of the chat list. A reply is split into rows: each text part is a
- * bubble and each tool call a card, in stream order. `error` is our own
+ * One row of the chat list. A reply is split into rows in stream order: each
+ * text part is a bubble, and each run of tool calls is one trail line; while
+ * the reply streams, the newest run lives in the thinking balloon instead.
+ * Calls that changed something also get a receipt below the reply. `error` is our own
  * message (no key, offline); `setup` ones get a button to the settings.
  */
 export type ChatRow =
   | { kind: 'user'; key: string; text: string; attachments: Attachment[] }
   | { kind: 'text'; key: string; text: string; streaming: boolean }
   /**
-   * [approve]: the call waits for the person in this stored message (ADR 0013); the card shows Permitir and Recusar.
-   * [undo]: its change can be taken back (ADR 0020); the card shows Desfazer.
+   * A call that waits for the person, or that they just answered (ADR 0013): it stays on its own, as the Edji asking.
+   * [approve]: it waits in this stored message; the card shows Permitir and Recusar.
    */
-  | { kind: 'tool'; key: string; tool: ToolPart; approve?: { messageId: number }; undo?: { messageId: number } }
+  | { kind: 'tool'; key: string; tool: ToolPart; approve?: { messageId: number } }
+  /** The calls of a reply in a row, as one line (the trail): a tap opens one step per call. */
+  | { kind: 'trail'; key: string; steps: ToolPart[] }
+  /** A call that changed something (ADR 0020), below the reply. [undo]: it can still be taken back. */
+  | { kind: 'receipt'; key: string; tool: ToolPart; undo?: { messageId: number } }
   /** A screen a tool drew (ADR 0016). [active]: its buttons answer; only the newest finished reply's do, so an old card can't fire twice. */
   | { kind: 'surface'; key: string; surface: Surface; active: boolean }
   | { kind: 'error'; key: string; text: string; setup: boolean }
-  | { kind: 'thinking'; key: string }
+  /** The Edji at work. [steps]: the calls of this stretch so far; the newest running one is what it says it is doing. */
+  | { kind: 'thinking'; key: string; steps: ToolPart[] }
   | { kind: 'stopped'; key: string }
   | { kind: 'usage'; key: string; messageId: number; usage: UsageSummary };
 
@@ -72,19 +79,34 @@ export function chatRows(
 function replyRows(key: string, parts: AssistantPart[], status: MessageStatus, messageId?: number, active = false, now = Date.now()): ChatRow[] {
   if (status === 'failed' || status === 'setup') {
     // The error text is the last part; what streamed before it (if anything) still shows.
-    const before = parts.slice(0, -1);
+    const before = partRows(key, parts.slice(0, -1), false, undefined, false, messageId, now);
     const last = parts.at(-1);
     return [
-      ...partRows(key, before, false, undefined, false, messageId, now),
+      ...before.rows,
+      ...trailRow(key, before.run),
+      ...before.receipts,
       { kind: 'error', key: `${key}-error`, text: last?.type === 'text' ? last.text : '', setup: status === 'setup' },
     ];
   }
-  const rows = partRows(key, parts, status === 'streaming', status === 'approval' ? messageId : undefined, active, messageId, now);
-  if (status === 'streaming' && (parts.length === 0 || parts.at(-1)?.type === 'tool')) rows.push({ kind: 'thinking', key: `${key}-thinking` });
+  const streaming = status === 'streaming';
+  const { rows, run, receipts } = partRows(key, parts, streaming, status === 'approval' ? messageId : undefined, active, messageId, now);
+  const thinking = streaming && (parts.length === 0 || parts.at(-1)?.type === 'tool');
+  // While the Edji works, the newest run of calls is in its balloon, not in the chat.
+  if (!thinking) rows.push(...trailRow(key, run));
+  rows.push(...receipts);
+  if (thinking) rows.push({ kind: 'thinking', key: `${key}-thinking`, steps: run.steps });
   if (status === 'cancelled') rows.push({ kind: 'stopped', key: `${key}-stopped` });
   return rows;
 }
 
+/** Calls in a row with nothing shown between them, keyed by the first one so the line keeps its key as it grows. */
+type Run = { first: number; steps: ToolPart[] };
+
+function trailRow(key: string, run: Run): ChatRow[] {
+  return run.steps.length ? [{ kind: 'trail', key: `${key}-${run.first}-trail`, steps: run.steps }] : [];
+}
+
+/** Rows of [parts], with the run of calls still open at the end apart, and the receipts of what changed. */
 function partRows(
   key: string,
   parts: AssistantPart[],
@@ -93,26 +115,43 @@ function partRows(
   active: boolean,
   messageId?: number,
   now = Date.now(),
-): ChatRow[] {
-  return parts.flatMap((p, i): ChatRow[] => {
-    if (p.type === 'tool') {
-      const waits = pausedMessageId !== undefined && p.state === 'approval' && !p.approval?.decision;
-      const undoable = messageId !== undefined && p.state === 'done' && p.undo && !p.undo.done && (p.undo.until === undefined || p.undo.until > now);
-      const card: ChatRow = {
-        kind: 'tool',
-        key: `${key}-${i}`,
-        tool: p,
-        ...(waits ? { approve: { messageId: pausedMessageId } } : {}),
-        ...(undoable ? { undo: { messageId } } : {}),
-      };
-      if (!p.surface) return [card];
-      const surface: ChatRow = { kind: 'surface', key: `${key}-${i}-surface`, surface: p.surface, active };
-      // The model's own screen is the answer itself: no card line above it.
-      return p.name === 'ui.show' ? [surface] : [card, surface];
+): { rows: ChatRow[]; run: Run; receipts: ChatRow[] } {
+  const rows: ChatRow[] = [];
+  const receipts: ChatRow[] = [];
+  let run: Run = { first: 0, steps: [] };
+  const flush = () => {
+    rows.push(...trailRow(key, run));
+    run = { first: 0, steps: [] };
+  };
+  parts.forEach((p, i) => {
+    if (p.type === 'text') {
+      const text = p.text.trim();
+      if (!text) return;
+      flush();
+      rows.push({ kind: 'text', key: `${key}-${i}`, text, streaming: streaming && i === parts.length - 1 });
+      return;
     }
-    const text = p.text.trim();
-    return text ? [{ kind: 'text', key: `${key}-${i}`, text, streaming: streaming && i === parts.length - 1 }] : [];
+    if (p.state === 'approval') {
+      flush();
+      const waits = pausedMessageId !== undefined && !p.approval?.decision;
+      rows.push({ kind: 'tool', key: `${key}-${i}`, tool: p, ...(waits ? { approve: { messageId: pausedMessageId } } : {}) });
+      return;
+    }
+    // The model's own screen is the answer itself: no step for it.
+    if (p.name !== 'ui.show') {
+      if (run.steps.length === 0) run.first = i;
+      run.steps.push(p);
+    }
+    if (p.surface) {
+      flush();
+      rows.push({ kind: 'surface', key: `${key}-${i}-surface`, surface: p.surface, active });
+    }
+    if (p.state === 'done' && p.undo) {
+      const undoable = messageId !== undefined && !p.undo.done && (p.undo.until === undefined || p.undo.until > now);
+      receipts.push({ kind: 'receipt', key: `${key}-${i}-receipt`, tool: p, ...(undoable ? { undo: { messageId } } : {}) });
+    }
   });
+  return { rows, run, receipts };
 }
 
 function isAssistantPart(p: ChatPart): p is AssistantPart {

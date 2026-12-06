@@ -23,6 +23,7 @@ export function memoryLine(m: Memory): string {
 export function memoryTools(deps: MemoryDeps = DEFAULT_DEPS): Tool<any>[] {
   const remember: Tool<Record<string, unknown>> = {
     name: 'memory.remember',
+    doing: 'Guardando na memória',
     label: 'Anotar',
     description:
       'Anota algo para lembrar em conversas futuras, quando a pessoa pede ("anota que", "lembra que"). kind "fact": algo duradouro sobre a pessoa; "event": algo que aconteceu num dia (date AAAA-MM-DD; sem date, hoje). Frase curta, em terceira pessoa. Nunca substitui nada: o mais novo vale. Nunca para comida, refeições, dieta ou plano alimentar: isso fica só no app de nutrição.',
@@ -74,6 +75,7 @@ export function memoryTools(deps: MemoryDeps = DEFAULT_DEPS): Tool<any>[] {
 
   const search: Tool<{ query?: unknown; kind?: unknown }> = {
     name: 'memory.search',
+    doing: 'Lembrando',
     readOnly: true,
     label: 'Buscar',
     description:
@@ -101,6 +103,7 @@ export function memoryTools(deps: MemoryDeps = DEFAULT_DEPS): Tool<any>[] {
 
   const events: Tool<{ from?: unknown; to?: unknown; person?: unknown }> = {
     name: 'memory.events',
+    doing: 'Lembrando o que aconteceu',
     readOnly: true,
     label: 'Ver acontecimentos',
     description:

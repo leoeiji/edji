@@ -1,7 +1,10 @@
 import { StyleSheet, View } from 'react-native';
+import type { ToolPart } from '@/agent/agent';
 import type { Attachment } from '@/agent/attachments';
+import { toolDoing } from '@/core/registry';
+import { PLUGINS } from '@/plugins';
 import { radius, space, speakerCorners, useTheme } from '@/theme';
-import { Actions, Button, Card, Mark, Row, Speech, Text } from '@/ui';
+import { Actions, Button, Card, Dot, Mark, Row, Speech, Text } from '@/ui';
 import { AttachmentList } from './AttachmentList';
 
 /** What the person said, on their side. */
@@ -27,13 +30,30 @@ export function ReplyMessage({ text }: { text: string }) {
   );
 }
 
-/** The Edji at work, before the first words. */
-export function ThinkingMessage() {
+/**
+ * The Edji at work. With [steps] (the calls of this stretch), it says what it
+ * is doing now ("Somando os gastos...") and leaves a dot per step done: the
+ * calls never pile up as lines in the chat while it works.
+ */
+export function ThinkingMessage({ steps = [] }: { steps?: ToolPart[] }) {
+  const t = useTheme();
+  const running = steps.findLast((s) => s.state === 'running');
+  const doing = running ? `${toolDoing(PLUGINS, running.name)}...` : 'Pensando...';
   return (
     <Speech mood="thinking">
       <Text variant="speech" color="onSpeech" accessibilityLiveRegion="polite">
-        Pensando...
+        {doing}
       </Text>
+      {steps.length > 0 && (
+        <Row gap="xs" accessible accessibilityLabel={`${steps.length} ${steps.length === 1 ? 'passo' : 'passos'}`}>
+          {steps.map((s) => (
+            <Dot key={s.id} size={8} hollow={s.state === 'running'} color={s.state === 'failed' ? t.danger : t.onSpeechStrong} />
+          ))}
+          <Text variant="caption" color="onSpeech" style={styles.count}>
+            {steps.length === 1 ? '1º passo' : `${steps.length}º passo`}
+          </Text>
+        </Row>
+      )}
     </Speech>
   );
 }
@@ -76,5 +96,6 @@ export function NoteMessage({ text }: { text: string }) {
 }
 
 const styles = StyleSheet.create({
+  count: { marginLeft: space.xs },
   user: { alignSelf: 'flex-end', maxWidth: '86%', paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.md },
 });
