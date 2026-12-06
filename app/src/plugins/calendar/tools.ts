@@ -214,6 +214,7 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
   return [
     {
       name: 'calendar.events',
+      doing: 'Olhando a agenda',
       label: 'Ver agenda',
       readOnly: true,
       description:
@@ -242,6 +243,7 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
     },
     {
       name: 'calendar.search',
+      doing: 'Procurando na agenda',
       label: 'Procurar na agenda',
       readOnly: true,
       description:
@@ -293,6 +295,7 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
     },
     {
       name: 'calendar.free',
+      doing: 'Achando horários livres',
       label: 'Horários livres',
       readOnly: true,
       description:
@@ -334,6 +337,7 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
     },
     {
       name: 'calendar.add',
+      doing: 'Marcando na agenda',
       label: 'Marcar evento',
       description:
         'Marca um evento na agenda do aparelho, direto, sem confirmar antes: a pessoa pode desfazer depois. ' +
@@ -402,6 +406,7 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
     },
     {
       name: 'calendar.move',
+      doing: 'Mudando o evento',
       label: 'Mudar evento',
       description:
         'Muda o horário de um evento da agenda pelo id (de calendar__events ou calendar__search), direto: a pessoa pode desfazer depois. ' +
@@ -449,6 +454,7 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
     },
     {
       name: 'calendar.cancel',
+      doing: 'Cancelando o evento',
       label: 'Cancelar evento',
       description:
         'Cancela um evento da agenda pelo id, direto: a pessoa pode desfazer depois. Num evento que se repete, scope "this" (padrão) ' +

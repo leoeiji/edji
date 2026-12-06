@@ -64,6 +64,8 @@ export type Tool<P = Record<string, unknown>> = {
   name: string;
   /** Short Portuguese name of the action ("Registrar gasto"), shown on the chat's tool card next to the plugin name. */
   label: string;
+  /** What the Edji says while it runs, in the thinking balloon ("Lendo a agenda"); without it, "Plugin · Ação". */
+  doing?: string;
   description: string;
   parameters: ParameterSchema;
   /** [call] says who called (ADR 0011): chat, voice, routine; absent when the app calls a tool itself. */

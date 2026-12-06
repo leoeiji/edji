@@ -28,3 +28,4 @@ export { useKeyboardInset } from './useKeyboardInset';
 export { DragList } from './DragList';
 export { TAB_BAR_HEIGHT, TabBar, type TabItem } from './TabBar';
 export { Checkbox } from './Checkbox';
+export { Dot } from './Dot';

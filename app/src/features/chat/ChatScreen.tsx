@@ -11,7 +11,9 @@ import { Composer } from './components/Composer';
 import { ErrorMessage, NoteMessage, ReplyMessage, ThinkingMessage, UserMessage } from './components/Message';
 import { SessionUsage } from './components/SessionUsage';
 import { Surface } from './components/Surface';
+import { Receipt } from './components/Receipt';
 import { ToolCall } from './components/ToolCall';
+import { Trail } from './components/Trail';
 import { UpdateBanner } from './components/UpdateBanner';
 import { UsageLine } from './components/UsageLine';
 import { UsageSheet } from './components/UsageSheet';
@@ -73,12 +75,12 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
         return <ReplyMessage text={item.text} />;
       case 'tool':
         return (
-          <ToolCall
-            tool={item.tool}
-            onDecide={item.approve && !busy ? (approved) => decide(item.approve!.messageId, item.tool.id, approved) : undefined}
-            onUndo={item.undo && !busy ? () => undo(item.undo!.messageId, item.tool.id) : undefined}
-          />
+          <ToolCall tool={item.tool} onDecide={item.approve && !busy ? (approved) => decide(item.approve!.messageId, item.tool.id, approved) : undefined} />
         );
+      case 'trail':
+        return <Trail steps={item.steps} />;
+      case 'receipt':
+        return <Receipt tool={item.tool} onUndo={item.undo && !busy ? () => undo(item.undo!.messageId, item.tool.id) : undefined} />;
       case 'surface':
         return (
           <Surface
@@ -99,7 +101,7 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
       case 'error':
         return <ErrorMessage text={item.text} latest={index === 0} onSettings={item.setup ? onOpenSettings : undefined} />;
       case 'thinking':
-        return <ThinkingMessage />;
+        return <ThinkingMessage steps={item.steps} />;
       case 'stopped':
         return <NoteMessage text="Interrompida." />;
       case 'usage':

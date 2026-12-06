@@ -90,12 +90,12 @@ describe('undo on a tool card (ADR 0020)', () => {
   it('offers Desfazer on the stored card, once, and shows it as done after', async () => {
     const { c, result } = await turn('sozinho');
     let rows = chatRows(await loadMessages(db, c.id), null);
-    expect(rows.find((r) => r.kind === 'tool')).toMatchObject({ undo: { messageId: result.messageId } });
+    expect(rows.find((r) => r.kind === 'receipt')).toMatchObject({ undo: { messageId: result.messageId } });
 
     expect(await markUndone(db, result.messageId, 'c1')).toEqual(UNDO);
     expect(await markUndone(db, result.messageId, 'c1')).toBeNull();
     rows = chatRows(await loadMessages(db, c.id), null);
-    const tool = rows.find((r) => r.kind === 'tool');
+    const tool = rows.find((r) => r.kind === 'receipt');
     expect(tool).not.toHaveProperty('undo');
     expect((tool as { tool: ToolPart }).tool.undo).toEqual({ ...UNDO, done: true });
   });
@@ -105,8 +105,8 @@ describe('undo on a tool card (ADR 0020)', () => {
     const messages = await loadMessages(db, c.id);
     const part = messages[1].parts[0] as ToolPart;
     part.undo = { ...UNDO, until: 1_000 };
-    expect(chatRows(messages, null, new Map(), 999).find((r) => r.kind === 'tool')).toHaveProperty('undo');
-    expect(chatRows(messages, null, new Map(), 1_000).find((r) => r.kind === 'tool')).not.toHaveProperty('undo');
+    expect(chatRows(messages, null, new Map(), 999).find((r) => r.kind === 'receipt')).toHaveProperty('undo');
+    expect(chatRows(messages, null, new Map(), 1_000).find((r) => r.kind === 'receipt')).not.toHaveProperty('undo');
   });
 
   it('has nothing to undo on a call that left no undo', async () => {

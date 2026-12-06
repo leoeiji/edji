@@ -3,7 +3,7 @@ import { space, type Space } from '@/theme';
 
 type Props = ViewProps & { gap?: Space; grow?: boolean };
 
-type RowProps = Props & { align?: 'center' | 'flex-start' | 'flex-end' | 'baseline'; justify?: 'flex-start' | 'flex-end' | 'space-between' | 'center'; wrap?: boolean };
+type RowProps = Props & { align?: 'center' | 'flex-start' | 'flex-end' | 'baseline' | 'stretch'; justify?: 'flex-start' | 'flex-end' | 'space-between' | 'center'; wrap?: boolean };
 
 /** Children side by side. */
 export function Row({ gap = 'sm', grow, align = 'center', justify, wrap, style, ...rest }: RowProps) {
