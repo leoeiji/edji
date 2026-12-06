@@ -100,3 +100,11 @@ O agente também não sabia que dia nem que horas eram. Só a memória dizia o d
   - **Leitura do PDF:** com o modelo escolhido.
   - **Desempenho:** a busca e as telas.
   - **Hermes:** os nomes de dia sem `Intl`.
+
+## Emenda: tela "Diário" (Figma 06, seção 5i, direção A)
+
+- **Por quê:** a tela tinha quatro abas (Hoje, Semana, Plano, Alimentos) e sete folhas ou subtelas. Também mostrava detalhes internos ("Fora do plano" fixo, saldo com a fórmula, "dias fechados", meta a 80% da barra) e repetia o mesmo bloco de cinco barras em três lugares. A direção aceita segue o Painel das Rotinas (ADR 0029): uma tela, menos informação por tela, cor só como acento.
+- **Hoje (A1):** a faixa de 7 dias com um ponto nos dias com registro (as setas andam uma semana) substitui a aba Semana. As kcal ficam contra a meta com uma barra fina, e os macros aparecem numa linha. A lista densa de refeições mostra as do plano: a anotada traz os itens e as kcal; a vazia aparece só com o nome, e a primeira vazia depois da última anotada, no dia de hoje, é "Próxima, pelo plano". "Fora do plano" só aparece quando tem algo dentro (`diaryRows`). Embaixo ficam presas a linha do plano (`PlanRow`) e a barra de comando (`AskBar` em `ui/`), que manda o texto por `askEdji` ou, vazia, abre o chat.
+- **Refeição (A2):** a folha de propriedades com os macros numa linha, os itens (tocar corrige) e os botões Mover (a refeição inteira) e Apagar (confirma no lugar).
+- **Plano (A3):** chega-se pela linha fixa da tela Hoje. A folha tem as metas, as refeições com os horários, os recados e "Mais": Meus alimentos, Relatório para a nutri, Trocar plano (abre o chat para anexar o PDF) e as metas à mão. O rascunho do PDF também é conferido e salvo aqui. Sem plano, a linha vira "Mandar o plano da nutri" (A1b). A citação da TACO fica no rodapé do Plano.
+- **Saem:** as abas Semana e Alimentos, o saldo da semana e o bloco de barras na tela do plugin. As barras (`Summary`, `MealList` e `MealCard`) continuam só nos cartões do chat (ADR 0016).

@@ -1,87 +1,101 @@
 import { useState } from 'react';
-import { emitChanged, OPEN_CHAT } from '@/core/events';
 import type { PluginContext } from '@/core/plugin';
-import { Button, Screen, Segmented } from '@/ui';
-import { DayTab } from './components/DayTab';
+import { askEdji, emitChanged, OPEN_CHAT } from '@/core/events';
+import { AskBar, Screen, Stack } from '@/ui';
+import { DayNumbers } from './components/DayNumbers';
+import { DiaryMeals } from './components/DiaryMeals';
 import { EditFoodSheet } from './components/EditFoodSheet';
 import { EditItemSheet } from './components/EditItemSheet';
-import { FoodsTab } from './components/FoodsTab';
-import { MealDetail } from './components/MealDetail';
-import { PlanTab } from './components/PlanTab';
+import { FoodsPage } from './components/FoodsPage';
+import { MealPage } from './components/MealPage';
+import { PlanPage } from './components/PlanPage';
+import { PlanRow } from './components/PlanRow';
 import { RepeatSheet } from './components/RepeatSheet';
 import { ReportSheet } from './components/ReportSheet';
-import { WeekTab } from './components/WeekTab';
+import { WeekStrip } from './components/WeekStrip';
+import { diaryRows } from './stats';
 import type { Entry, Food } from './types';
 import { useNutrition } from './useNutrition';
 
-type Tab = 'day' | 'week' | 'plan' | 'foods';
-const TABS = [
-  { key: 'day', label: 'Hoje' },
-  { key: 'week', label: 'Semana' },
-  { key: 'plan', label: 'Plano' },
-  { key: 'foods', label: 'Alimentos' },
-] as const;
+type Page = { kind: 'day' } | { kind: 'meal'; meal: string } | { kind: 'plan' } | { kind: 'foods' };
 
 /**
- * Nutrição: Hoje, Semana, Plano and Alimentos. The dashboards never change shape (the
- * same blocks in the same place, whatever the state); only the numbers do.
- * Logging happens by talking to the Edji; the screen reads, repeats, deletes
- * and is the only place a plan is saved.
+ * Nutrição as a diary (Figma 06, 5i · direção A): one screen with the week
+ * strip, the day's numbers in two lines and its meals, and, pinned at the
+ * bottom, the plan row and the ask bar. A meal, the plan and Meus alimentos
+ * open as property sheets in place. Logging happens by talking to the Edji;
+ * the screen reads, corrects, repeats, deletes and is the only place a plan
+ * is saved.
  */
 export function NutritionView({ ctx }: { ctx: PluginContext }) {
   const n = useNutrition(ctx);
-  const [tab, setTab] = useState<Tab>('day');
-  const [openMeal, setOpenMeal] = useState<string | null>(null);
+  const [page, setPage] = useState<Page>({ kind: 'day' });
   const [repeating, setRepeating] = useState<string | null>(null);
   const [editing, setEditing] = useState<Entry | null>(null);
   const [reporting, setReporting] = useState(false);
   const [food, setFood] = useState<Food | null>(null);
   const { data } = n;
   if (!data) return null;
-  const row = openMeal ? data.day.rows.find((r) => r.meal === openMeal) : null;
-  const detail = row && row.entries.length > 0;
-  // Hoje's and Alimentos' one main button stays pinned while the list scrolls under it; both talk to the Edji.
-  const chat = { onPress: () => emitChanged(OPEN_CHAT), accessibilityHint: 'Abre uma conversa nova com o Edji' };
-  const tell = detail ? undefined : tab === 'day' ? <Button full label="Contar o que comi" {...chat} /> : tab === 'foods' ? <Button full label="Cadastrar alimento" {...chat} /> : undefined;
+  const meals = data.day.rows.map((r) => r.meal);
+  const mealRow = page.kind === 'meal' ? data.day.rows.find((r) => r.meal === page.meal && r.entries.length > 0) : undefined;
+  const home = () => setPage({ kind: 'day' });
+  const onHome = page.kind === 'day' || (page.kind === 'meal' && !mealRow);
 
   return (
-    <Screen onRefresh={n.reload} footer={tell}>
-      {detail ? (
-        <MealDetail day={data.day.day} row={row} onBack={() => setOpenMeal(null)} onEdit={setEditing} />
+    <Screen
+      onRefresh={n.reload}
+      footer={
+        onHome ? (
+          <Stack gap="sm">
+            <PlanRow plan={data.plan} draft={data.draft} onPress={() => setPage({ kind: 'plan' })} />
+            <AskBar
+              placeholder="Comi…, ou descreva"
+              label="Contar ao Edji o que comeu"
+              onSend={(text) => (text ? askEdji(text) : emitChanged(OPEN_CHAT))}
+            />
+          </Stack>
+        ) : undefined
+      }
+    >
+      {page.kind === 'meal' && mealRow ? (
+        <MealPage
+          day={data.day.day}
+          row={mealRow}
+          meals={meals}
+          onBack={home}
+          onEdit={setEditing}
+          onMove={async (meal) => {
+            await n.moveEntries(mealRow.entries, meal);
+            home();
+          }}
+          onDelete={async () => {
+            await n.deleteEntries(mealRow.entries);
+            home();
+          }}
+        />
+      ) : page.kind === 'plan' ? (
+        <PlanPage
+          plan={data.plan}
+          draft={data.draft}
+          foods={data.foods.length}
+          onBack={home}
+          onFoods={() => setPage({ kind: 'foods' })}
+          onReport={() => setReporting(true)}
+          onSaveDraft={n.saveDraft}
+          onDiscardDraft={n.discardDraft}
+          onSaveGoals={n.saveGoals}
+          onDeletePlan={n.deletePlan}
+        />
+      ) : page.kind === 'foods' ? (
+        <FoodsPage foods={data.foods} onBack={() => setPage({ kind: 'plan' })} onOpen={setFood} />
       ) : (
         <>
-          <Segmented options={TABS} value={tab} onChange={setTab} />
-          {tab === 'day' && (
-            <DayTab
-              view={data.day}
-              isToday={data.day.day === n.today}
-              onShift={n.shiftDay}
-              onOpen={(r) => (r.entries.length ? setOpenMeal(r.meal) : setRepeating(r.meal))}
-            />
-          )}
-          {tab === 'week' && (
-            <WeekTab
-              week={data.week}
-              isCurrent={n.weekEnd === n.today}
-              onShift={n.shiftWeek}
-              onReport={() => setReporting(true)}
-              onOpenDay={(d) => {
-                n.showDay(d);
-                setTab('day');
-              }}
-            />
-          )}
-          {tab === 'foods' && <FoodsTab foods={data.foods} onOpen={setFood} />}
-          {tab === 'plan' && (
-            <PlanTab
-              plan={data.plan}
-              draft={data.draft}
-              onSaveDraft={n.saveDraft}
-              onDiscardDraft={n.discardDraft}
-              onSaveGoals={n.saveGoals}
-              onDeletePlan={n.deletePlan}
-            />
-          )}
+          <WeekStrip days={data.week.days} selected={data.day.day} isCurrent={n.weekEnd === n.today} onPick={n.showDay} onShift={n.shiftWeek} />
+          <DayNumbers total={data.day.total} goals={data.day.goals} />
+          <DiaryMeals
+            rows={diaryRows(data.day, data.day.day === n.today)}
+            onOpen={(r) => (r.entries.length ? setPage({ kind: 'meal', meal: r.meal }) : setRepeating(r.meal))}
+          />
         </>
       )}
       {reporting && <ReportSheet db={ctx.db} onClose={() => setReporting(false)} />}
@@ -103,7 +117,7 @@ export function NutritionView({ ctx }: { ctx: PluginContext }) {
       {editing && (
         <EditItemSheet
           entry={editing}
-          meals={data.day.rows.map((r) => r.meal)}
+          meals={meals}
           onClose={() => setEditing(null)}
           onDelete={async () => {
             await n.deleteEntry(editing.id);

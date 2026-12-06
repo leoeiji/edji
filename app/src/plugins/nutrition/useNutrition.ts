@@ -81,12 +81,26 @@ export function useNutrition(ctx: PluginContext) {
     today,
     day,
     weekEnd,
-    /** Moves the day shown on Hoje; never past today. */
+    /** Picks the day shown on Hoje; never past today. */
     showDay: (d: string) => setDay(d > today ? today : d),
-    shiftDay: (by: number) => setDay((d) => (addDays(d, by) > today ? d : addDays(d, by))),
-    shiftWeek: (by: number) => setWeekEnd((d) => (addDays(d, by * 7) > today ? today : addDays(d, by * 7))),
+    /** Walks the week strip a week back or forth; the day shown moves with it, never past today. */
+    shiftWeek: (by: number) => {
+      const end = (d: string) => (addDays(d, by * 7) > today ? today : addDays(d, by * 7));
+      setWeekEnd(end);
+      setDay(end);
+    },
     deleteEntry: async (id: number) => {
       await deleteEntry(ctx.db, id);
+      changed();
+    },
+    /** Deletes a whole meal (its page's "Apagar"). */
+    deleteEntries: async (entries: Entry[]) => {
+      for (const e of entries) await deleteEntry(ctx.db, e.id);
+      changed();
+    },
+    /** Moves a whole meal to another one of the day (its page's "Mover"). */
+    moveEntries: async (entries: Entry[], meal: string) => {
+      for (const e of entries) await updateEntry(ctx.db, { ...e, meal });
       changed();
     },
     recentMeals: (meal: string) => recentMeals(ctx.db, meal, day),
