@@ -78,7 +78,9 @@ object RoutinePipeline {
         "wifi" to listOf("ssid"),
         "place" to listOf("place_name"),
         "time" to listOf("time"),
-        "notification" to listOf("app_name", "notification_title", "notification_message", "notification_id", "posted_at"),
+        "notification" to listOf(
+            "app_name", "notification_title", "notification_message", "notification_sender", "notification_conversation", "notification_id", "posted_at",
+        ),
         "calendar" to listOf("event_title", "event_start", "event_location"),
     )
 

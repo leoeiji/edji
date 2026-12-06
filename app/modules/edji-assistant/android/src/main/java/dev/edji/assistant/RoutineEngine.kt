@@ -294,7 +294,7 @@ object RoutineEngine {
         dispatch(context, EngineSignal("place.$event", placeId, name, System.currentTimeMillis(), mapOf("place_name" to name)))
     }
 
-    fun onNotification(context: Context, packageName: String, title: String, text: String, postedAt: Long, key: String) {
+    fun onNotification(context: Context, packageName: String, content: EdjiNotificationListener.NotificationContent, postedAt: Long, key: String) {
         val dedupe = "$key|$postedAt"
         synchronized(seenKeys) {
             if (!seenKeys.add(dedupe)) return
@@ -303,12 +303,14 @@ object RoutineEngine {
         val label = SignalLog.appLabel(context, packageName)
         val input = mapOf(
             "app_name" to label,
-            "notification_title" to title,
-            "notification_message" to text,
+            "notification_title" to content.title,
+            "notification_message" to content.text,
+            "notification_sender" to content.sender,
+            "notification_conversation" to content.conversation,
             "notification_id" to dedupe,
             "posted_at" to java.time.Instant.ofEpochMilli(postedAt).toString(),
         )
-        // The label is only the app: notification text never reaches the log or the traces (ADR 0018, 0019).
+        // The label is only the app: notification text and sender never reach the log or the traces (ADR 0018, 0019).
         dispatch(context, EngineSignal("notification.posted", packageName, label, postedAt, input, dedupeKey = dedupe, cooldown = false))
     }
 

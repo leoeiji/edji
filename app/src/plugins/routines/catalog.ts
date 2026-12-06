@@ -36,6 +36,10 @@ const ACTION_SAMPLES: Record<ActionKind, Action[]> = {
   open_app: [{ kind: 'open_app', packageName: 'x', label: 'x' }],
   notify: [{ kind: 'notify', text: 'x' }],
   open_url: [{ kind: 'open_url', url: 'https://x.y' }],
+  speak: [
+    { kind: 'speak', text: 'x', route: 'headset' },
+    { kind: 'speak', text: 'x', route: 'any' },
+  ],
   sound_mode: (['normal', 'vibrate', 'silent', 'dnd'] as const).map((mode) => ({ kind: 'sound_mode', mode })),
   ask_agent: [
     { kind: 'ask_agent', prompt: 'x', reply: 'silent' },
@@ -81,7 +85,7 @@ export const TRIGGER_CATALOG: TriggerEntry[] = [
   trigger({
     kind: 'notification',
     title: 'Notificação',
-    summary: 'Quando um app específico posta uma notificação, com filtro opcional de texto.',
+    summary: 'Quando um app específico posta uma notificação, com filtro opcional de remetente e de texto.',
     note: 'O texto fica no aparelho. Só sai pela ação “Perguntar ao agente” ou quando você pede ao Edji para ver ou consertar uma rotina.',
   }),
   trigger({
@@ -135,6 +139,12 @@ export const ACTION_CATALOG: ActionEntry[] = [
   action({ kind: 'open_app', title: 'Abrir app', summary: 'Abre um app instalado.' }),
   action({ kind: 'open_url', title: 'Abrir link', summary: 'Abre um link https ou o link de um app.' }),
   action({ kind: 'notify', title: 'Notificação', summary: 'Mostra um aviso com o texto que você escolher.' }),
+  action({
+    kind: 'speak',
+    title: 'Falar em voz alta',
+    summary: 'Fala um aviso com a voz do celular, como “Ana disse: chego às 8”.',
+    note: 'Roda no aparelho, sem rede. Por padrão só fala no fone ou no carro; nunca numa ligação nem no silencioso.',
+  }),
   action({
     kind: 'sound_mode',
     title: 'Modo de som',

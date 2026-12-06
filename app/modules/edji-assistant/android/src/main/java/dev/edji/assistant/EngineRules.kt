@@ -107,11 +107,23 @@ object EngineRules {
                 trigger.optJSONObject("device")?.optString("address").equals(signal.subject, ignoreCase = true)
             "wifi" -> signal.kind == "wifi.${trigger.optString("event")}" && trigger.optString("ssid") == signal.subject
             "place" -> signal.kind == "place.${trigger.optString("event")}" && trigger.optString("placeId") == signal.subject
-            "notification" -> signal.kind == "notification.posted" && trigger.optString("packageName") == signal.subject
+            "notification" -> signal.kind == "notification.posted" && trigger.optString("packageName") == signal.subject &&
+                senderMatches(trigger, signal.input)
             "time" -> signal.kind == "time.due" && signal.subject == "routine:$routineId"
             "calendar" -> signal.kind == "calendar.upcoming" && signal.subject == "routine:$routineId"
             else -> false
         }
+
+    /**
+     * The optional `senders` of a notification trigger (ADR 0021): the
+     * notification fires only if its sender is one of them. Also used by
+     * examples and dry runs, which hand the same input.
+     */
+    fun senderMatches(trigger: JSONObject, input: Map<String, String>): Boolean {
+        val raw = trigger.optJSONArray("senders") ?: return true
+        val names = (0 until raw.length()).map { raw.optString(it) }
+        return NotificationText.senderMatches(names, input["notification_sender"].orEmpty())
+    }
 
     // State
 

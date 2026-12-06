@@ -51,6 +51,7 @@ object ActionRunner {
                 "open_app" -> openApp(context, routine, action.getString("packageName"), action.getString("label"))
                 "open_url" -> openUrl(context, routine, action.getString("url"))
                 "notify" -> notifyText(context, routine.name, RoutinePipeline.fill(action.getString("text"), values))
+                "speak" -> Speaker.speak(context, RoutinePipeline.fill(action.getString("text"), values), action.optString("route", "headset"))
                 "sound_mode" -> soundMode(context, action.getString("mode"))
                 "ask_agent" -> askAgent(context, routine, action, index, values, input, dedupeKey, trace)
                 "run_tool" -> runTool(context, routine, action, index, values, input, dedupeKey, trace)
