@@ -27,3 +27,20 @@ export function monthOnly(month: number): string {
 export function monthName(year: number, month: number): string {
   return `${MONTHS[month - 1]} de ${year}`;
 }
+
+const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+
+/** The initials of the week, Sunday first, for chart axes. */
+export const WEEK_INITIALS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'] as const;
+
+/** "Sábado, 14 de novembro". [month] is 1-12. */
+export function dayTitle(year: number, month: number, day: number): string {
+  const weekday = WEEKDAYS[new Date(year, month - 1, day).getDay()];
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${day} de ${MONTHS[month - 1]}`;
+}
+
+/** "sáb, 14": a day of the shown month in a list. */
+export function shortWeekday(at: number): string {
+  const d = new Date(at);
+  return `${WEEKDAYS[d.getDay()].slice(0, 3)}, ${d.getDate()}`;
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onChanged } from '@/core/events';
 import type { PluginContext } from '@/core/plugin';
-import { buildMonthStory, type MonthStory } from './insights';
+import { buildMonthDashboard, fixedIdsOf, type MonthDashboard } from './insights';
 import { deleteCategory, listCategoriesWithCounts, transactionsBetween } from './store';
 import { assignCategory, renameCategoryByName, type AssignResult, type CategoryTarget } from './tools';
 import { monthRange, type CategoryWithCount, type Transaction } from './transaction';
@@ -10,8 +10,8 @@ export type MonthRef = { year: number; month: number };
 
 export type FinanceData = MonthRef & {
   transactions: Transaction[];
+  /** The two months before, only to find recurring charges. */
   previous: Transaction[];
-  /** Two months back, only to find recurring charges. */
   older: Transaction[];
   categories: CategoryWithCount[];
   inCents: number;
@@ -25,8 +25,8 @@ const shift = ({ year, month }: MonthRef, by: number): MonthRef => {
 };
 
 /**
- * A month's entries (and last month's, to compare), the user's categories and
- * the month's story. Reloads when `finance` data changes (a tool, a routine or
+ * A month's entries (and the two before, to find recurring charges), the
+ * user's categories and the month's dashboard. Reloads when `finance` data changes (a tool, a routine or
  * this screen wrote).
  */
 export function useFinance(ctx: PluginContext) {
@@ -54,10 +54,12 @@ export function useFinance(ctx: PluginContext) {
     return onChanged('finance', reload);
   }, [reload]);
 
-  const story: MonthStory | null = useMemo(
-    () => (data ? buildMonthStory(data.transactions, data.previous, data.year, data.month, Date.now(), data.older) : null),
+  const dashboard: MonthDashboard | null = useMemo(
+    () => (data ? buildMonthDashboard(data.transactions, data.year, data.month, Date.now(), data.previous, data.older) : null),
     [data],
   );
+  /** The month's recurring charges, kept out of the day-to-day numbers. */
+  const fixedIds = useMemo(() => (data ? fixedIdsOf(data.transactions, data.previous, data.older) : new Set<number>()), [data]);
 
   const now = thisMonth();
   const isCurrent = shown.year === now.year && shown.month === now.month;
@@ -72,7 +74,8 @@ export function useFinance(ctx: PluginContext) {
 
   return {
     data,
-    story,
+    dashboard,
+    fixedIds,
     reload,
     isCurrent,
     previousMonth: () => setShown((m) => shift(m, -1)),
