@@ -169,6 +169,24 @@ describe('steps, references and run_tool', () => {
     expect(r.draft.actions[0]).toEqual(add);
   });
 
+  it('fills dedupKey with input.notification_id when a notification routine leaves it out (issue #28)', () => {
+    const { dedupKey: _left, ...noKey } = add.input;
+    const r = parseRoutineDraft(routine({ actions: [{ ...add, input: noKey }] }), ctx);
+    expect(r.ok && r.draft.actions[0]).toEqual(add);
+  });
+
+  it('keeps a dedupKey the draft chose', () => {
+    const own = { ...add, input: { ...add.input, dedupKey: ref('input.posted_at') } };
+    const r = parseRoutineDraft(routine({ actions: [own] }), ctx);
+    expect(r.ok && r.draft.actions[0]).toEqual(own);
+  });
+
+  it('adds no dedupKey outside notification routines', () => {
+    const literal = { kind: 'run_tool', tool: 'finance.add', input: { amount: 10, direction: 'out', description: 'Estacionamento' } };
+    const r = parseRoutineDraft({ name: 'Estacionamento', trigger: car, actions: [literal] }, ctx);
+    expect(r.ok && r.draft.actions[0]).toEqual(literal);
+  });
+
   it('defaults match to skip, so ads and other notifications stop quietly', () => {
     const match = { id: 'only_purchases', kind: 'match', input: { text: ref('input.notification_message') }, contains: ' compra ' };
     const r = parseRoutineDraft(routine({ steps: [match, extract, amount] }), ctx);

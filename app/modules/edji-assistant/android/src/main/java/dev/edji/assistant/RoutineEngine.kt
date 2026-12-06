@@ -295,7 +295,7 @@ object RoutineEngine {
     }
 
     fun onNotification(context: Context, packageName: String, content: EdjiNotificationListener.NotificationContent, postedAt: Long, key: String) {
-        val dedupe = "$key|$postedAt"
+        val dedupe = EngineRules.notificationDedupeKey(key, postedAt)
         synchronized(seenKeys) {
             if (!seenKeys.add(dedupe)) return
             if (seenKeys.size > MAX_SEEN_KEYS) seenKeys.remove(seenKeys.first())
@@ -394,6 +394,14 @@ object RoutineEngine {
             // From the stored last run: the receiver's process may have died since.
             if (signal.cooldown && System.currentTimeMillis() - (r.lastRunAt ?: 0L) < COOLDOWN_MS) continue
             val trace = open(r.name, if (r.createdBy == RoutineJson.EDJI) "momentos" else "rotinas")
+            // The same notification (notification_id + posted_at) delivered again never runs the actions again (issue #28).
+            // Stored, so it holds after the process died; the in-memory set in onNotification is only the fast path.
+            val firing = EngineRules.firingKey(r.id, signal)
+            if (firing != null && !store.claimFiring(firing)) {
+                AssistantLog.log("rotinas: ${r.name} ignorada: sinal repetido")
+                trace.end("skipped", EngineRules.REPEATED)
+                continue
+            }
             runRoutine(context, r, signal.input, signal.dedupeKey, trace)
         }
         if (signal.kind == "agent.wake") wake(context, signal, open("Lembrete", "momentos"))

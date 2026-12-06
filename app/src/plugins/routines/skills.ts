@@ -27,7 +27,7 @@ export const ROUTINE_SKILLS: PluginSkill[] = [
       '- Para a resposta do agente ficar guardada, use reply conversation: vai para a conversa Edji, com uma notificação.',
       '4. Etapas só quando a ação usa algo do gatilho: match para filtrar, extract para tirar um valor com regex, number para converter. Passe valores com {"ref": "<etapa>.output.<nome>"}.',
       '- Condições ("só em dia útil", "depois das 18h", "se eu estiver em casa", "conectado no carro") são uma etapa when com todas as condições. "Depois de sair do trabalho" é uma etapa after, que precisa do plugin Contexto ligado. O teste não avalia condições: elas aparecem como não avaliadas.',
-      '- Em notificação, passe input.notification_id como chave de duplicata (dedupKey) e input.posted_at como data quando o tool aceitar.',
+      '- Em notificação, toda ação run_tool cujo tool aceita dedupKey leva dedupKey {"ref": "input.notification_id"} (é o padrão; se você não passar, routines__create põe), para a mesma notificação nunca registrar duas vezes. Passe também input.posted_at como data quando o tool aceitar (em finance.add, occurredAt).',
       '5. Com etapas, guarde 2 ou 3 exemplos em examples, incluindo um que deve ser ignorado (skip). Rode routines__test até todos passarem; não salve antes.',
       '6. Crie com routines__create. Se a resposta citar permissão ou opt-in faltando, repita isso para a pessoa: resolve-se na aba Permissões.',
       '7. Confirme em uma frase: "Quando <gatilho>, <ações>."',
