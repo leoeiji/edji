@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { chatRows, type ChatRow } from '@/core/chatView';
 import { byMessage, summarize } from '@/core/usage';
@@ -21,6 +21,8 @@ type Props = {
   onCreated(id: number): void;
   onOpenSettings(): void;
   update: AppUpdate;
+  /** Each new value scrolls to the newest message: the bar's Conversa tapped on the chat (ADR 0023). */
+  scrollToEnd?: number;
 };
 
 /**
@@ -28,11 +30,16 @@ type Props = {
  * a notice when an update is out. Each finished reply shows its tokens; the
  * conversation's total sits on top (ADR 0008).
  */
-export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }: Props) {
+export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd }: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
   const [detail, setDetail] = useState<number | null>(null);
+  const list = useRef<FlatList<ChatRow>>(null);
+  useEffect(() => {
+    // Inverted: the newest message is at offset 0.
+    if (scrollToEnd) list.current?.scrollToOffset({ offset: 0, animated: true });
+  }, [scrollToEnd]);
   const stepsByMessage = useMemo(() => byMessage(steps), [steps]);
   const usage = useMemo(() => new Map([...stepsByMessage].map(([id, list]) => [id, summarize(list)])), [stepsByMessage]);
   const session = useMemo(() => (steps.length ? summarize(steps) : null), [steps]);
@@ -102,6 +109,7 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }
         </View>
       ) : (
         <FlatList
+          ref={list}
           inverted
           data={rows}
           keyExtractor={(r) => r.key}
