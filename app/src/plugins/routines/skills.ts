@@ -26,6 +26,7 @@ export const ROUTINE_SKILLS: PluginSkill[] = [
       '- Para registrar dados, prefira run_tool com um tool disponível (ex.: finance.add) a ask_agent.',
       '- ask_agent só quando a ação precisa de julgamento; ele depende de um opt-in desligado por padrão.',
       '- Para a resposta do agente ficar guardada, use reply conversation: vai para a conversa Edji, com uma notificação.',
+      '- Resumos e monitores ("todo dia às 9h me diz como está PETR4", "artigos novos de agentes no Medium"): ask_agent com reply feed; o pedido diz o assunto e as fontes (feed__quote, feed__news, feed__rss, feed__weather), e o agente publica um post no Feed. Precisa do plugin Feed ligado.',
       '4. Etapas só quando a ação usa algo do gatilho: match para filtrar, extract para tirar um valor com regex, number para converter. Passe valores com {"ref": "<etapa>.output.<nome>"}.',
       '- Condições ("só em dia útil", "depois das 18h", "se eu estiver em casa", "conectado no carro") são uma etapa when com todas as condições. "Depois de sair do trabalho" é uma etapa after, que precisa do plugin Contexto ligado. O teste não avalia condições: elas aparecem como não avaliadas.',
       '- Em notificação, toda ação run_tool cujo tool aceita dedupKey leva dedupKey {"ref": "input.notification_id"} (é o padrão; se você não passar, routines__create põe), para a mesma notificação nunca registrar duas vezes. Passe também input.posted_at como data quando o tool aceitar (em finance.add, occurredAt).',

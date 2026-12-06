@@ -27,6 +27,9 @@ export const MAX_SPEAK_LENGTH = 300;
 /** Max examples kept with a routine. */
 export const MAX_EXAMPLES = 10;
 
+/** Where an `ask_agent` answer goes (ADR 0019, 0030). */
+export type AgentReply = 'silent' | 'notify' | 'conversation' | 'feed';
+
 /** ISO weekday: 1 = Monday ... 7 = Sunday. */
 export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
@@ -153,8 +156,11 @@ export type Action =
    * Sends [prompt] (with `{ref}` placeholders filled) to the agent with nobody
    * present. Uses the network; blocked unless the user turned on the routines opt-in.
    */
-  /** `conversation`: the answer goes to the Edji's conversation, with a notification that opens it (ADR 0019). */
-  | { kind: 'ask_agent'; prompt: string; reply: 'silent' | 'notify' | 'conversation' }
+  /**
+   * `conversation`: the answer goes to the Edji's conversation, with a notification that opens it (ADR 0019).
+   * `feed`: the agent publishes a post in the Feed (ADR 0030); the notification opens the post.
+   */
+  | { kind: 'ask_agent'; prompt: string; reply: AgentReply }
   /** Calls a plugin tool marked `routineAction`, with no model and no network. */
   | { kind: 'run_tool'; tool: string; input: Record<string, Value> };
 

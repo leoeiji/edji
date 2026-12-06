@@ -1,5 +1,6 @@
-import { EdjiAssistant } from '../../../modules/edji-assistant';
+import { EdjiAssistant, assistantLog } from '../../../modules/edji-assistant';
 import type { Plugin } from '@/core/plugin';
+import { ensureSystemRoutines } from './moments';
 import { RoutinesView } from './RoutinesView';
 import { ROUTINE_SKILLS } from './skills';
 import { routineTools, wakeTool } from './tools';
@@ -17,5 +18,11 @@ export const routinesPlugin: Plugin = {
   skills: ROUTINE_SKILLS,
   view: { title: 'Rotinas', Component: RoutinesView },
   // Off means off: the native engine stops firing, not just the tab and tools.
-  onEnabledChange: (enabled) => EdjiAssistant?.setRoutinesPaused(!enabled),
+  onEnabledChange: async (enabled) => {
+    await EdjiAssistant?.setRoutinesPaused(!enabled);
+    // System routines (ADR 0030) exist only once the Edji may speak on its own; a new version adds the ones it ships.
+    if (enabled && EdjiAssistant?.isProactiveAllowed()) {
+      await ensureSystemRoutines(EdjiAssistant).catch((e) => assistantLog(`rotinas do sistema: ${String(e)}`));
+    }
+  },
 };

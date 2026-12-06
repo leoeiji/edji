@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteConversation, findVoiceConversation, renameConversation } from '@/core/chatStore';
 import { getDb } from '@/core/db';
+import { openTarget } from '@/core/events';
 import { ensureReady } from '@/core/runtime';
 import { ChatScreen } from '@/features/chat/ChatScreen';
 import { McpScreen } from '@/features/mcp/McpScreen';
@@ -85,6 +86,10 @@ export function Shell({ onReady }: Props) {
           return go('skills');
         }
         if (link.kind === 'conversation') return openConversation(link.id);
+        if (link.kind === 'post') {
+          openTarget('feed', String(link.id));
+          return go('feed');
+        }
         await ensureReady();
         const found = await findVoiceConversation(await getDb(), link.sessionId);
         openConversation(found?.id ?? null);

@@ -45,6 +45,7 @@ const ACTION_SAMPLES: Record<ActionKind, Action[]> = {
     { kind: 'ask_agent', prompt: 'x', reply: 'silent' },
     { kind: 'ask_agent', prompt: 'x', reply: 'notify' },
     { kind: 'ask_agent', prompt: 'x', reply: 'conversation' },
+    { kind: 'ask_agent', prompt: 'x', reply: 'feed' },
   ],
   run_tool: [{ kind: 'run_tool', tool: 'x.y', input: {} }],
 };

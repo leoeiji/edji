@@ -22,6 +22,7 @@ export const TOOL_REPLIES = {
   failureNotFound: 'Não achei essa falha. Liste as falhas para ver os ids.',
   noSamples: 'Nenhuma notificação desse app na tela agora. Peça para deixar a notificação na tela e tente de novo.',
   nothingToTest: 'Nada para testar. Passe amostras, ids de falhas ou exemplos na rotina.',
+  system: 'Essa é uma rotina do sistema: dá só para ligar ou desligar (routines.set_enabled).',
 } as const;
 
 const s = (description: string, extra: Partial<{ enum: string[] }> = {}): ValueSchema => ({
@@ -190,8 +191,8 @@ const ACTION_SCHEMA: ValueSchema = {
       {
         kind: s('', { enum: ['ask_agent'] }),
         prompt: s('Pedido ao agente; pode usar referências, como {input.notification_message}. Usa a rede'),
-        reply: s('silent: só registra; notify: mostra a resposta numa notificação; conversation: manda na conversa Edji e avisa', {
-          enum: ['silent', 'notify', 'conversation'],
+        reply: s('silent: só registra; notify: mostra a resposta numa notificação; conversation: manda na conversa Edji e avisa; feed: o agente publica um post no Feed e avisa', {
+          enum: ['silent', 'notify', 'conversation', 'feed'],
         }),
       },
       ['kind', 'prompt', 'reply'],
@@ -248,6 +249,11 @@ export type RoutinesBackend = Pick<
   | 'discardFailure'
 >;
 
+/** A routine the app ships (ADR 0030): it can be turned on or off, never changed or deleted. */
+async function isSystemRoutine(b: Pick<RoutinesBackend, 'listRoutines'>, id: string): Promise<boolean> {
+  return (await b.listRoutines()).some((r) => r.id === id && r.createdBy === 'edji');
+}
+
 /** The routines tools (ADR 0005). Only the agent creates and changes routines. */
 export function routineTools(backend: () => RoutinesBackend | null = () => EdjiAssistant): Tool<any>[] {
   const withBackend =
@@ -289,6 +295,7 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
         'Mande a rotina completa, não só o que mudou. Use para consertar uma rotina que falhou; depois reprocesse com routines.retry_failure.',
       parameters: obj({ id: s('Id da rotina'), routine: ROUTINE_SCHEMA }, ['id', 'routine']),
       run: withBackend<{ id: string; routine?: unknown }>(async (b, params, ctx) => {
+        if (await isSystemRoutine(b, String(params.id))) return { ok: false, reply: TOOL_REPLIES.system };
         const { parsed, places } = await parse(b, ctx, params.routine);
         if (!parsed.ok) return { ok: false, reply: parsed.reason };
         const saved = await b.updateRoutine(String(params.id), parsed.draft);
@@ -403,6 +410,7 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
       description: 'Apaga uma rotina pelo id. Só quando o usuário pedir para apagar.',
       parameters: obj({ id: s('Id da rotina') }, ['id']),
       run: withBackend<{ id: string }>(async (b, { id }) => {
+        if (await isSystemRoutine(b, String(id))) return { ok: false, reply: TOOL_REPLIES.system };
         if (!(await b.deleteRoutine(String(id)))) return { ok: false, reply: TOOL_REPLIES.notFound };
         return { ok: true, reply: 'Rotina apagada.' };
       }),

@@ -1,40 +1,71 @@
 import type { EdjiAssistant } from '../../../modules/edji-assistant';
 import type { Routine, RoutineDraft } from './types';
 
-/** What creating the Edji's moments needs from the device; the native module in the app, a fake in tests. */
-export type MomentsBackend = Pick<NonNullable<typeof EdjiAssistant>, 'listRoutines' | 'saveEdjiRoutine'>;
+/** What creating the system routines needs from the device; the native module in the app, a fake in tests. */
+export type MomentsBackend = Pick<NonNullable<typeof EdjiAssistant>, 'listRoutines' | 'saveEdjiRoutine' | 'deleteRoutine'>;
 
+/** The first moment (ADR 0019), replaced by "Resumo da manhã" (ADR 0030); removed where it was created. */
 export const MORNING_BRIEF_NAME = 'Bom dia';
 
-/**
- * The morning brief (ADR 0019): the first of the Edji's moments, a routine of
- * the Edji's own. At 7h on weekdays, a proactive turn with reading tools only
- * writes it to the Edji's conversation, with a notification. A chosen time,
- * so the quiet hours don't hold it back; the daily limit does.
- */
-export const MORNING_BRIEF: RoutineDraft = {
-  name: MORNING_BRIEF_NAME,
-  trigger: { kind: 'time', at: '07:00', days: [1, 2, 3, 4, 5] },
-  steps: [],
-  actions: [
-    {
-      kind: 'ask_agent',
-      prompt:
-        'Prepare o bom dia de hoje: os compromissos da agenda, o que a memória diz que importa hoje e, se fizer sentido, ' +
-        'como estão os gastos do mês. No máximo cinco linhas, começando pelo primeiro compromisso.',
-      reply: 'conversation',
-    },
-  ],
-  examples: [],
-};
+const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7] as const;
 
 /**
- * Creates the morning brief unless a moment with its name exists. Called when
- * the person turns on "O Edji pode falar sozinho", never before (ADR 0019).
- * Returns the routine, or null when it was already there.
+ * Routines the app ships (ADR 0030): created by the Edji (`createdBy: 'edji'`),
+ * proactive turns with reading tools, the public sources of the Feed and
+ * `feed.publish`. The person can only turn one on or off; the agent can't
+ * change or delete them. Chosen times, so the quiet hours don't hold them
+ * back; the daily limit does. Without the Feed plugin, the answer goes to the
+ * Edji's conversation instead.
  */
-export async function ensureMorningBrief(backend: MomentsBackend): Promise<Routine | null> {
-  const existing = await backend.listRoutines();
-  if (existing.some((r) => r.createdBy === 'edji' && r.name === MORNING_BRIEF_NAME)) return null;
-  return backend.saveEdjiRoutine(MORNING_BRIEF);
+export const SYSTEM_ROUTINES: RoutineDraft[] = [
+  {
+    name: 'Resumo da manhã',
+    trigger: { kind: 'time', at: '08:00', days: [...EVERY_DAY] },
+    steps: [],
+    actions: [
+      {
+        kind: 'ask_agent',
+        prompt:
+          'Escreva o resumo da manhã de hoje. Junte: o clima de hoje na cidade da pessoa (feed.weather; a cidade vem da memória ou do contexto, ' +
+          'sem cidade pule o clima), os compromissos da agenda de hoje, três notícias que importam para ela (feed.news, pelos interesses da memória) ' +
+          'e o que a memória diz que importa hoje. Título pelo que mais pesa no dia; o clima vai nos números do topo.',
+        reply: 'feed',
+      },
+    ],
+    examples: [],
+  },
+  {
+    name: 'Fim do dia',
+    trigger: { kind: 'time', at: '21:00', days: [...EVERY_DAY] },
+    steps: [],
+    actions: [
+      {
+        kind: 'ask_agent',
+        prompt:
+          'Feche o dia: o que aconteceu na agenda hoje, os gastos de hoje comparados com a média do mês (se houver), ' +
+          'o primeiro compromisso de amanhã e o clima de amanhã cedo (feed.weather). Curto; sem novidade relevante, diga isso em uma frase.',
+        reply: 'feed',
+      },
+    ],
+    examples: [],
+  },
+];
+
+export const SYSTEM_ROUTINE_NAMES = SYSTEM_ROUTINES.map((r) => r.name);
+
+/**
+ * Creates the system routines that are missing (by name) and removes the old
+ * "Bom dia". Called when the person turns on "O Edji pode falar sozinho" and
+ * when the Feed is turned on with it allowed, never before (ADR 0019).
+ * Returns the routines it created.
+ */
+export async function ensureSystemRoutines(backend: MomentsBackend): Promise<Routine[]> {
+  const existing = (await backend.listRoutines()).filter((r) => r.createdBy === 'edji');
+  for (const old of existing.filter((r) => r.name === MORNING_BRIEF_NAME)) await backend.deleteRoutine(old.id);
+  const created: Routine[] = [];
+  for (const draft of SYSTEM_ROUTINES) {
+    if (existing.some((r) => r.name === draft.name)) continue;
+    created.push(await backend.saveEdjiRoutine(draft));
+  }
+  return created;
 }

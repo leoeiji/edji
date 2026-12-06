@@ -324,7 +324,7 @@ export type AgentRoutineRun = {
   routineId: string;
   kind: 'ask_agent';
   prompt: string;
-  reply: 'silent' | 'notify' | 'conversation';
+  reply: 'silent' | 'notify' | 'conversation' | 'feed';
   firedAt: number;
   proactive: boolean;
   conversationId: number | null;

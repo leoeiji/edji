@@ -31,5 +31,7 @@ export { useBackHandler } from './useBackHandler';
 export { useKeyboardInset } from './useKeyboardInset';
 export { DragList } from './DragList';
 export { TAB_BAR_HEIGHT, TabBar, type TabItem } from './TabBar';
+export { Bars } from './Bars';
 export { Checkbox } from './Checkbox';
+export { Picture } from './Picture';
 export { Dot } from './Dot';

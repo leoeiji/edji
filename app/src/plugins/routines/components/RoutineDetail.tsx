@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { EdjiAssistant } from '../../../../modules/edji-assistant';
 import { askEdji } from '@/core/events';
 import { missingPermissions, permissionById } from '@/core/permissions';
 import { formatWhen } from '@/core/when';
@@ -19,9 +20,10 @@ const MAX_SHOWN = 10;
  * A routine (ADR 0029, Figma 5h · B2): the open failure on top with
  * "Consertar", then Quando / Se / Faça / Precisa / Criada, and the last runs.
  * Only the agent changes routines (ADR 0005), so every button sends a request
- * to the chat instead of changing anything here.
+ * to the chat instead of changing anything here. A system routine (ADR 0030)
+ * is the exception: it only turns on and off, right here, and has no Apagar.
  */
-export function RoutineDetail({ routine: r, data, onBack }: { routine: Routine; data: RoutinesData; onBack(): void }) {
+export function RoutineDetail({ routine: r, data, onBack, onChanged }: { routine: Routine; data: RoutinesData; onBack(): void; onChanged(): void }) {
   const t = useTheme();
   const ctx = { placeName: placeNameIn(data) };
   const required = requiredPermissions(r);
@@ -29,7 +31,8 @@ export function RoutineDetail({ routine: r, data, onBack }: { routine: Routine; 
   const runs = data.runs.filter((run) => run.routineId === r.id).slice(0, MAX_SHOWN);
   const failure = data.failures.find((f) => f.routineId === r.id);
   const failures = data.failures.filter((f) => f.routineId === r.id).length;
-  const who = r.createdBy === 'edji' ? 'Momento do Edji' : r.createdBy === 'agent' ? 'Pelo Edji' : 'Por você';
+  const system = r.createdBy === 'edji';
+  const who = system ? 'Rotina do sistema' : r.createdBy === 'agent' ? 'Pelo Edji' : 'Por você';
   return (
     <>
       <BackLink label="Rotinas" onPress={onBack} />
@@ -122,19 +125,21 @@ export function RoutineDetail({ routine: r, data, onBack }: { routine: Routine; 
           label={r.enabled ? 'Pausar' : 'Ativar'}
           role="secondary"
           size="sm"
-          onPress={() => askEdji(toggleMessage(r.name, r.enabled))}
-          accessibilityHint="Pede ao Edji no chat"
+          onPress={() => (system ? EdjiAssistant?.setRoutineEnabled(r.id, !r.enabled).then(onChanged, onChanged) : askEdji(toggleMessage(r.name, r.enabled)))}
+          accessibilityHint={system ? undefined : 'Pede ao Edji no chat'}
         />
       </Row>
-      <Confirm
-        label="Apagar"
-        size="sm"
-        question={`Pedir ao Edji para apagar “${r.name}”?`}
-        confirm="Pedir"
-        onConfirm={() => askEdji(deleteMessage(r.name))}
-      />
+      {!system && (
+        <Confirm
+          label="Apagar"
+          size="sm"
+          question={`Pedir ao Edji para apagar “${r.name}”?`}
+          confirm="Pedir"
+          onConfirm={() => askEdji(deleteMessage(r.name))}
+        />
+      )}
       <Text variant="caption" color="muted">
-        Os botões mandam o pedido ao Edji no chat. Só ele muda as rotinas.
+        {system ? 'Rotina do sistema: vem com o app e só liga e desliga.' : 'Os botões mandam o pedido ao Edji no chat. Só ele muda as rotinas.'}
       </Text>
     </>
   );

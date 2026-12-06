@@ -123,7 +123,7 @@ object RoutineJson {
             "sound_mode" -> JSONObject().put("kind", "sound_mode").put("mode", oneOf(a, "mode", setOf("normal", "vibrate", "silent", "dnd")))
             "ask_agent" -> JSONObject().put("kind", "ask_agent")
                 .put("prompt", RoutinePipeline.template(text(a, "prompt", 500, "Falta o pedido para o agente."), refs, "o pedido ao agente"))
-                .put("reply", oneOf(a, "reply", setOf("silent", "notify", "conversation")))
+                .put("reply", oneOf(a, "reply", setOf("silent", "notify", "conversation", "feed")))
             "run_tool" -> {
                 val tool = a.optString("tool").trim()
                 if (!TOOL.matches(tool) || tool.startsWith("routines.")) fail("Esse tool não pode ser usado por uma rotina.")
