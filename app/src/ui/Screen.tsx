@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { useBackHandler } from './useBackHandler';
 import { useKeyboardInset } from './useKeyboardInset';
 import { space, useTheme } from '@/theme';
 import { Icon } from './Icon';
@@ -44,8 +45,9 @@ export function Screen({ children, onRefresh, footer }: Props) {
   );
 }
 
-/** Goes back to the list a detail came from. */
+/** Goes back to the list a detail came from; Android's back does the same while it is shown. */
 export function BackLink({ label, onPress }: { label: string; onPress(): void }) {
+  useBackHandler(onPress);
   return (
     <Touchable onPress={onPress} hitSlop={12} accessibilityLabel={`Voltar para ${label}`} style={{ alignSelf: 'flex-start' }}>
       <Row gap="xs">

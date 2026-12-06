@@ -18,7 +18,7 @@ import type { DeepLink } from '@/navigation/deepLink';
 import { destinationsFor, HOME } from '@/navigation/destinations';
 import { GROUP_TITLES, groupScreens } from '@/navigation/shortcuts';
 import { useTheme } from '@/theme';
-import { TabBar, useKeyboardInset } from '@/ui';
+import { TabBar, useBackHandler, useKeyboardInset } from '@/ui';
 import { GroupSheet } from './GroupSheet';
 import { Header } from './Header';
 import { ShortcutsSheet } from './ShortcutsSheet';
@@ -66,6 +66,13 @@ export function Shell({ onReady }: Props) {
   );
 
   useEffect(() => onChanged(OPEN_CHAT, () => openConversation(null)), [openConversation]);
+
+  // Android's back (ADR 0023): the side panel closes, then the previous screen, down to Conversa, where it leaves the app.
+  // Mounted first, so a detail's `BackLink` and the panel's own listener run before this one.
+  useBackHandler(() => {
+    if (panelOpen) return setPanelOpen(false);
+    return bar.back();
+  });
 
   // "Compartilhar com o Edji" (ADR 0025): a new conversation with the share in the composer, never sent on its own.
   useShare(
