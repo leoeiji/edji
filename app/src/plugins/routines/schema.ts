@@ -337,7 +337,16 @@ function parseAction(input: unknown, refs: Refs, ctx: DraftContext): Action {
   }
 }
 
-/** A `run_tool` action: the tool must be a routine action of an enabled plugin, and its input must fit the tool's schema. */
+/** Parameter a routine-action tool takes to never record the same firing twice (ex.: `finance.add`). */
+export const DEDUP_PARAM = 'dedupKey';
+/** Unique per notification (`key|postTime`, so it already carries `posted_at`): the default dedup key of a notification routine. */
+const NOTIFICATION_ID = 'input.notification_id';
+
+/**
+ * A `run_tool` action: the tool must be a routine action of an enabled plugin,
+ * and its input must fit the tool's schema. On a notification trigger, a tool
+ * that takes `dedupKey` gets `input.notification_id` unless the draft set one.
+ */
 function parseRunTool(input: Record<string, unknown>, refs: Refs, ctx: DraftContext): Action {
   const name = typeof input.tool === 'string' ? input.tool.trim() : '';
   if (name.startsWith('routines.')) throw new DraftError(DRAFT_ERRORS.notRoutineTool);
@@ -355,6 +364,8 @@ function parseRunTool(input: Record<string, unknown>, refs: Refs, ctx: DraftCont
     checkType(value, properties[key], refs, `${key} de ${name}`);
     values[key] = value;
   }
+  // A notification may reach the engine twice; without a dedup key the tool would record it twice (issue #28).
+  if (DEDUP_PARAM in properties && !(DEDUP_PARAM in values) && refs.has(NOTIFICATION_ID)) values[DEDUP_PARAM] = { ref: NOTIFICATION_ID };
   for (const key of required) {
     if (!(key in values)) throw new DraftError(`Falta o parâmetro ${key} de ${name}.`);
   }

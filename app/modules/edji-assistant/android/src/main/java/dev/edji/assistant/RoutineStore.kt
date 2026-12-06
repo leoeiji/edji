@@ -139,12 +139,24 @@ class RoutineStore private constructor(context: Context) :
         )
         upgradeTo2(db, freshTables = true)
         upgradeTo3(db)
+        upgradeTo4(db)
     }
 
     /** Never drop data: each version only adds to the previous one. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) upgradeTo2(db, freshTables = false)
         if (oldVersion < 3) upgradeTo3(db)
+        if (oldVersion < 4) upgradeTo4(db)
+    }
+
+    /**
+     * Version 4 (issue #28): the firings the engine already ran, by routine and
+     * signal, so the same notification delivered twice never runs the actions
+     * twice, even after the process died. Only adds a table.
+     */
+    private fun upgradeTo4(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE routine_firings (firing_key TEXT PRIMARY KEY, fired_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX routine_firings_at ON routine_firings(fired_at)")
     }
 
     /** Version 3 (ADR 0019): the engine's timers, state and traces. Only adds tables. */
@@ -321,6 +333,28 @@ class RoutineStore private constructor(context: Context) :
         return Place(id, existing?.name ?: name, latitude, longitude, radiusM)
     }
 
+    // Firings already run (issue #28)
+
+    /**
+     * Records that [firingKey] (from [EngineRules.firingKey]) ran. Returns false
+     * when it had already run: the caller skips the routine. Keys older than
+     * [FIRING_TTL_MS] are forgotten.
+     */
+    fun claimFiring(firingKey: String, now: Long = System.currentTimeMillis()): Boolean {
+        val db = writableDatabase
+        db.delete("routine_firings", "fired_at < ?", arrayOf((now - FIRING_TTL_MS).toString()))
+        val id = db.insertWithOnConflict(
+            "routine_firings",
+            null,
+            ContentValues().apply {
+                put("firing_key", firingKey)
+                put("fired_at", now)
+            },
+            SQLiteDatabase.CONFLICT_IGNORE,
+        )
+        return id != -1L
+    }
+
     // Queue of firings for JS (ask_agent, run_tool)
 
     /**
@@ -359,8 +393,10 @@ class RoutineStore private constructor(context: Context) :
     }
 
     /**
-     * Firings due now, oldest first. The ones older than [QUEUE_TTL_MS] are
-     * dropped, logged and returned in [expired] so they reach the failure queue.
+     * Firings due now, oldest first, claimed for [CLAIM_MS]: until reported
+     * (or the claim runs out, if JS died) no other call returns them. The ones
+     * older than [QUEUE_TTL_MS] are dropped, logged and returned in [expired]
+     * so they reach the failure queue.
      */
     fun dueRuns(now: Long = System.currentTimeMillis(), expired: (QueuedRun) -> Unit = {}): List<QueuedRun> {
         val db = writableDatabase
@@ -374,10 +410,27 @@ class RoutineStore private constructor(context: Context) :
             expired(run)
         }
         db.delete("routine_queue", "status != 'pending' AND fired_at < ?", arrayOf((now - QUEUE_TTL_MS * 2).toString()))
-        return db.rawQuery(
-            "SELECT $QUEUE_COLUMNS FROM routine_queue WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id",
-            arrayOf(now.toString()),
-        ).use { c -> buildList { while (c.moveToNext()) add(queuedAt(c)) } }
+        // Claimed in one transaction: two callers at once (the Headless JS task and the open app)
+        // must never both get the same firing, or a run_tool runs twice (issue #28).
+        db.beginTransaction()
+        try {
+            val due = db.rawQuery(
+                "SELECT $QUEUE_COLUMNS FROM routine_queue WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id",
+                arrayOf(now.toString()),
+            ).use { c -> buildList { while (c.moveToNext()) add(queuedAt(c)) } }
+            for (run in due) {
+                db.update(
+                    "routine_queue",
+                    ContentValues().apply { put("next_attempt_at", now + CLAIM_MS) },
+                    "id = ?",
+                    arrayOf(run.id.toString()),
+                )
+            }
+            db.setTransactionSuccessful()
+            return due
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun queued(id: Long): QueuedRun? =
@@ -689,7 +742,7 @@ class RoutineStore private constructor(context: Context) :
     }
 
     companion object {
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         /** Version of the trigger, step, action and example JSON (`ROUTINE_SCHEMA_VERSION` in JS). */
         const val SCHEMA_VERSION = 2
         private const val QUEUE_COLUMNS = "id, routine_id, kind, action_index, prompt, reply, payload_json, input_json, fired_at"
@@ -702,6 +755,10 @@ class RoutineStore private constructor(context: Context) :
         const val DEFAULT_RADIUS_M = 150.0
         /** An `ask_agent` firing gives up after a day without reaching the agent. */
         const val QUEUE_TTL_MS = 24 * 60 * 60 * 1000L
+        /** How long a firing handed to JS stays out of [dueRuns] while it runs; then it is due again. */
+        const val CLAIM_MS = 15 * 60_000L
+        /** How long the engine remembers a firing it ran, to drop the same signal delivered again. */
+        const val FIRING_TTL_MS = 7 * 24 * 60 * 60 * 1000L
         private val RETRY_DELAYS_MS = longArrayOf(60_000L, 5 * 60_000L, 15 * 60_000L, 60 * 60_000L)
 
         @Volatile private var instance: RoutineStore? = null
