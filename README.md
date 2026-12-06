@@ -95,7 +95,7 @@ app/
     App.tsx             monta a casca (`features/shell`)
     theme/              tokens: cores, tipografia, espaços e raios
     ui/                 componentes do Edji
-    features/           chat, configurações, permissões, skills, MCP, registro
+    features/           chat, configurações, permissões, skills, MCP
     agent/              agente (AI SDK), provedores (ChatGPT, OpenRouter, local), modelo leve, hooks
     core/               plugins, banco e migrações, datas, conversas, uso, atualização, MCP
     plugins/            feed, routines, finance, usage, memory, tone, context, time, nutrition

@@ -2,7 +2,7 @@ import { TACO } from '../data/taco';
 import { ALIASES, searchFoods, tacoById } from '../foods';
 import { resolveMeal } from '../meals';
 import { implausiblePer100g, scale, sum } from '../nutrients';
-import { barShare, dayView, remaining, weekView } from '../stats';
+import { barShare, dayView, diaryRows, planLine, remaining, weekView } from '../stats';
 import { DEFAULT_MEALS, OUTSIDE_PLAN, type Entry, type Nutrients, type PlanMeal } from '../types';
 
 const n = (kcal: number | null, protein: number | null = 0, carbs: number | null = 0, fat: number | null = 0, fiber: number | null = 0): Nutrients => ({ kcal, protein, carbs, fat, fiber });
@@ -156,5 +156,31 @@ describe('bars and what is left', () => {
     expect(text).toContain('fibra mínima atingida');
     expect(remaining(n(2242, 0, 276, 0, 0), n(1860, null, 200, null, null))).toBe('energia passou 382 kcal; carboidrato passou 76 g.');
     expect(remaining(n(100), null)).toMatch(/Sem plano/);
+  });
+});
+
+describe('diary', () => {
+  it('lists the plan meals, hides an empty "Fora do plano" and marks the next meal only today', () => {
+    const v = dayView('2026-12-06', [entry('2026-12-06', 'Café da manhã', n(400)), entry('2026-12-06', 'Almoço', n(800))], PLAN, null);
+    const rows = diaryRows(v, true);
+    expect(rows.map((r) => r.meal)).not.toContain(OUTSIDE_PLAN);
+    expect(rows.map((r) => r.state)).toEqual(['logged', 'empty', 'logged', 'next', 'empty', 'empty']);
+    expect(diaryRows(v, false).some((r) => r.state === 'next')).toBe(false);
+  });
+
+  it('shows "Fora do plano" once something is in it', () => {
+    const v = dayView('2026-12-06', [entry('2026-12-06', OUTSIDE_PLAN, n(200))], PLAN, null);
+    const rows = diaryRows(v, true);
+    expect(rows[rows.length - 1]).toMatchObject({ meal: OUTSIDE_PLAN, state: 'logged' });
+    expect(rows[0].state).toBe('empty');
+  });
+
+  it('starts with the first meal when nothing was logged', () => {
+    expect(diaryRows(dayView('2026-12-06', [], PLAN, null), true)[0].state).toBe('next');
+  });
+
+  it('says the plan in one line', () => {
+    expect(planLine({ goals: n(1860), meals: PLAN.slice(0, 5), startsOn: '2026-11-10' })).toBe('1.860 kcal · 5 refeições · desde 10 nov');
+    expect(planLine({ goals: n(null), meals: [], startsOn: null })).toBe('sem meta de kcal');
   });
 });

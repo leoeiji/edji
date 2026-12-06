@@ -7,7 +7,6 @@ import { getDb } from '@/core/db';
 import { openTarget } from '@/core/events';
 import { ensureReady } from '@/core/runtime';
 import { ChatScreen } from '@/features/chat/ChatScreen';
-import { LogScreen } from '@/features/log/LogScreen';
 import { McpScreen } from '@/features/mcp/McpScreen';
 import { PermissionsScreen } from '@/features/permissions/PermissionsScreen';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
@@ -120,7 +119,6 @@ export function Shell({ onReady }: Props) {
     }
     if (active.key === 'settings') return <SettingsScreen plugins={plugins} states={states} onStatesChanged={reload} update={update} />;
     if (active.key === 'permissions') return <PermissionsScreen />;
-    if (active.key === 'log') return <LogScreen />;
     if (active.key === 'skills') return <SkillsScreen selectedId={skillId} onSelect={setSkillId} />;
     if (active.key === 'mcp') return <McpScreen />;
     const plugin = views.find((p) => p.id === active.key);

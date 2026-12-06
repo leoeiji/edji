@@ -119,3 +119,13 @@ export function StackBar({ parts }: { parts: { key: string; value: number; color
     </View>
   );
 }
+
+/** A thin line filled to [share] (0 to 1): one number against its goal, without a tick (Nutrição · Diário). */
+export function ThinBar({ share, label }: { share: number; label: string }) {
+  const t = useTheme();
+  return (
+    <View accessible accessibilityLabel={label} style={{ height: 4, borderRadius: 2, backgroundColor: t.surface, overflow: 'hidden' }}>
+      <View style={{ width: `${Math.max(1, Math.min(1, share) * 100)}%`, height: 4, borderRadius: 2, backgroundColor: t.accent }} />
+    </View>
+  );
+}
