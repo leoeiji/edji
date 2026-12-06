@@ -19,8 +19,6 @@ class EdjiAssistantModule : Module() {
     private val context
         get() = requireNotNull(appContext.reactContext) { "React context unavailable" }
 
-    private val logListener: (String) -> Unit = { line -> sendEvent("onLog", mapOf("line" to line)) }
-
     private val updateListener: (AppUpdater.Event) -> Unit = { e ->
         sendEvent(
             "onUpdate",
@@ -36,7 +34,7 @@ class EdjiAssistantModule : Module() {
     override fun definition() = ModuleDefinition {
         Name("EdjiAssistant")
 
-        Events("onLog", "onUpdate", "onTrace", "onShare")
+        Events("onUpdate", "onTrace", "onShare")
 
         // "Compartilhar com o Edji" (ADR 0025): a share while the app is open arrives here; JS then calls `takeShared`.
         OnNewIntent { intent ->
@@ -70,13 +68,11 @@ class EdjiAssistantModule : Module() {
         }
 
         OnStartObserving {
-            AssistantLog.addListener(logListener)
             AppUpdater.addListener(updateListener)
             // Traces reach JS only while a screen listens ("Ao vivo", ADR 0019).
             RoutineEngine.addTraceListener(traceListener)
         }
         OnStopObserving {
-            AssistantLog.removeListener(logListener)
             AppUpdater.removeListener(updateListener)
             RoutineEngine.removeTraceListener(traceListener)
         }
@@ -145,8 +141,6 @@ class EdjiAssistantModule : Module() {
         }
 
         Function("log") { message: String -> AssistantLog.log(message) }
-
-        Function("logLines") { AssistantLog.snapshot() }
 
         Function("isAssistant") {
             context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true

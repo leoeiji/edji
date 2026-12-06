@@ -26,10 +26,9 @@ export const HOME: Destination = { key: 'home', title: 'Conversa' };
 export const FIXED: Destination[] = [
   { key: 'settings', title: 'Configurações' },
   { key: 'permissions', title: 'Permissões' },
-  { key: 'log', title: 'Registro' },
 ];
 
-/** True for the fixed screens (settings, permissions, log), which the panel sets apart below the rest. */
+/** True for the fixed screens (settings, permissions), which the panel sets apart below the rest. */
 export function isFixed(d: Destination): boolean {
   return FIXED.some((f) => f.key === d.key);
 }

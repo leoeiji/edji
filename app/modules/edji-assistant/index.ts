@@ -63,10 +63,8 @@ type EdjiAssistantNative = {
   chatgptAwaitCallback(timeoutMs: number): Promise<Record<string, string>>;
   chatgptCancel(): void;
   log(message: string): void;
-  logLines(): string[];
   isAssistant(): boolean;
   openAssistantSettings(): void;
-  addListener(event: 'onLog', listener: (e: { line: string }) => void): EventSubscription;
   addListener(event: 'onUpdate', listener: (e: UpdateEvent) => void): EventSubscription;
   /** A signal's trace, new or extended (ADR 0019). Sent only while some screen listens. */
   addListener(event: 'onTrace', listener: (e: EngineTrace) => void): EventSubscription;
