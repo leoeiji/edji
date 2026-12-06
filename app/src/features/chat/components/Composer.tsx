@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Attachment } from '@/agent/attachments';
+import { mergeDraftText } from '@/core/share';
 import { space } from '@/theme';
 import { Actions, Button, IconButton, Row, Speech, Text, TextField } from '@/ui';
 import type { AttachmentsState } from '../useAttachments';
@@ -13,14 +14,19 @@ type Props = {
   onSend(text: string, attachments: Attachment[]): void;
   onStop(): void;
   onOpenSettings(): void;
+  /** Text to add to the box once per id: what another app shared (ADR 0025). */
+  draft?: { id: number; text: string } | null;
 };
 
 /**
  * Text box with attach and send; send turns into stop while a reply streams.
  * Files wait above the box until sent (ADR 0009). No microphone here.
  */
-export function Composer({ busy, attachments, onSend, onStop, onOpenSettings }: Props) {
+export function Composer({ busy, attachments, onSend, onStop, onOpenSettings, draft }: Props) {
   const [text, setText] = useState('');
+  useEffect(() => {
+    if (draft) setText((typed) => mergeDraftText(typed, draft.text));
+  }, [draft]);
   const [menu, setMenu] = useState(false);
   const { items, error, blockedModel } = attachments;
   const canSend = (text.trim().length > 0 || items.length > 0) && !busy && !blockedModel;

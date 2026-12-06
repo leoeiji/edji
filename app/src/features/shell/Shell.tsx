@@ -1,4 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
+import type { SharedContent } from '../../../modules/edji-assistant';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,6 +26,7 @@ import { SidePanel } from './SidePanel';
 import { useConversations } from './useConversations';
 import { useShortcutBar } from './useShortcutBar';
 import { useDeepLink } from './useDeepLink';
+import { useShare } from './useShare';
 import { usePlugins } from './usePlugins';
 
 type Props = { /** Called once the app has something to show. */ onReady(): void };
@@ -39,6 +41,7 @@ export function Shell({ onReady }: Props) {
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [skillId, setSkillId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [incoming, setIncoming] = useState<{ id: number; shared: SharedContent } | null>(null);
 
   const keyboard = useKeyboardInset();
   const destinations = useMemo(() => destinationsFor(views), [views]);
@@ -63,6 +66,17 @@ export function Shell({ onReady }: Props) {
   );
 
   useEffect(() => onChanged(OPEN_CHAT, () => openConversation(null)), [openConversation]);
+
+  // "Compartilhar com o Edji" (ADR 0025): a new conversation with the share in the composer, never sent on its own.
+  useShare(
+    useCallback(
+      (shared: SharedContent) => {
+        openConversation(null);
+        setIncoming({ id: Date.now(), shared });
+      },
+      [openConversation],
+    ),
+  );
 
   useDeepLink(
     useCallback(
@@ -92,6 +106,8 @@ export function Shell({ onReady }: Props) {
           onOpenSettings={() => go('settings')}
           update={update}
           scrollToEnd={bar.chatScroll}
+          incoming={incoming}
+          onIncomingTaken={() => setIncoming(null)}
         />
       );
     }

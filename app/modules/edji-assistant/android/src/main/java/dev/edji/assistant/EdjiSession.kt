@@ -63,6 +63,10 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     private var question: TextView? = null
     private var reply: SpeechCard? = null
     private var spacer: View? = null
+    /** What was on screen when the button was held (ADR 0025), only with the `screen` plugin on. */
+    private var screen: ScreenContext.Snapshot? = null
+    /** Bumped when a session ends, so a screen read late never lands in the next one. */
+    private var showing = 0
 
     private val density get() = context.resources.displayMetrics.density
     private fun px(dp: Int) = (dp * density).toInt()
@@ -165,7 +169,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         resetConversation()
         val leftovers = CommandInbox.get(context).cancelAllPending()
         if (leftovers > 0) AssistantLog.log("inbox: $leftovers comando(s) antigo(s) cancelado(s)")
-        sessionId = UUID.randomUUID().toString()
+        sessionId = UUID.randomUUID().toString().also { id -> screen?.let { ScreenContext.put(id, it) } }
         paintSystemBars()
         audioFocus.acquire() // before the mic, so the media is not picked up
         startListening()
@@ -180,6 +184,26 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         window?.window?.insetsController?.setSystemBarsAppearance(light, light)
     }
 
+    /**
+     * The screen under the session (ADR 0025). Android sends it only when its own
+     * "use text on screen" switch is on, and never for a secure window; the Edji
+     * keeps it only with the `screen` plugin on. Read off the main thread.
+     */
+    override fun onHandleAssist(state: VoiceInteractionSession.AssistState) {
+        super.onHandleAssist(state)
+        if (!ScreenContext.isReading(context)) return
+        val generation = showing
+        Thread {
+            val snap = runCatching { ScreenContext.read(context, state) }.getOrNull() ?: return@Thread
+            main.post {
+                if (generation != showing) return@post
+                screen = snap
+                sessionId?.let { ScreenContext.put(it, snap) }
+                AssistantLog.log("tela: ${snap.text.length} caracteres de ${snap.packageName ?: "app desconhecido"}")
+            }
+        }.start()
+    }
+
     override fun onHide() {
         endSession()
         super.onHide()
@@ -192,6 +216,9 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     /** Stops the mic, lets the media resume, cancels a pending reply and forgets the conversation. */
     private fun endSession() {
+        showing++
+        screen = null
+        ScreenContext.clear()
         capture?.destroy()
         capture = null
         audioFocus.release()

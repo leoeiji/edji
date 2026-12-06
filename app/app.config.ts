@@ -64,6 +64,12 @@ const PINE = '#073E2B';
 const MINT = '#78FF9B';
 const NIGHT = '#04251A';
 
+/** Types the share sheet offers the Edji for: the ones the chat's attachments read (ADR 0009), and links and text. */
+export const SHARE_TYPES = ['text/plain', 'text/csv', 'text/markdown', 'application/json', 'application/pdf', 'image/*'];
+
+/** One item (`SEND`: a link, a text, a file) and several files at once (`SEND_MULTIPLE`). */
+const SHARE_FILTERS = ['SEND', 'SEND_MULTIPLE'].map((action) => ({ action, category: ['DEFAULT'], data: SHARE_TYPES.map((mimeType) => ({ mimeType })) }));
+
 /** Expo config. The version comes from package.json, the single source: bump it with `npm version`. */
 const config: ExpoConfig = {
   name: 'Edji',
@@ -87,6 +93,8 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: false,
     permissions: ['android.permission.RECORD_AUDIO'],
+    // "Compartilhar com o Edji" (ADR 0025): the share sheet of any app lists the Edji for the types the chat reads (ADR 0009).
+    intentFilters: SHARE_FILTERS,
   },
   web: {
     favicon: './assets/favicon.png',

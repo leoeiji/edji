@@ -1,5 +1,5 @@
 import { version } from '../package.json';
-import config, { patchReleaseSigning, versionCode } from '../app.config';
+import config, { SHARE_TYPES, patchReleaseSigning, versionCode } from '../app.config';
 import { versionCode as appVersionCode } from '../src/core/version';
 
 describe('versionCode', () => {
@@ -40,6 +40,18 @@ describe('app config', () => {
   it('takes the version from package.json', () => {
     expect(config.version).toBe(version);
     expect(config.android?.versionCode).toBe(versionCode(version));
+  });
+});
+
+describe('share target (ADR 0025)', () => {
+  it('lists the Edji in the share sheet for one item and for several, with the types the chat reads', () => {
+    const filters = config.android?.intentFilters ?? [];
+    expect(filters.map((f) => f.action)).toEqual(['SEND', 'SEND_MULTIPLE']);
+    for (const f of filters) {
+      expect(f.category).toEqual(['DEFAULT']);
+      expect((f.data as { mimeType: string }[]).map((d) => d.mimeType)).toEqual(SHARE_TYPES);
+    }
+    expect(SHARE_TYPES).toEqual(expect.arrayContaining(['text/plain', 'application/pdf', 'image/*']));
   });
 });
 

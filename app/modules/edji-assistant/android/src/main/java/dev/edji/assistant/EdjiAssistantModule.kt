@@ -28,12 +28,38 @@ class EdjiAssistantModule : Module() {
         )
     }
 
+    /** A share received by the open activity, waiting for `takeShared` (the activity's own intent is the launch one). */
+    @Volatile private var pendingShare: Intent? = null
+
     private val traceListener: (StoredTrace) -> Unit = { t -> sendEvent("onTrace", traceToMap(t)) }
 
     override fun definition() = ModuleDefinition {
         Name("EdjiAssistant")
 
-        Events("onLog", "onUpdate", "onTrace")
+        Events("onLog", "onUpdate", "onTrace", "onShare")
+
+        // "Compartilhar com o Edji" (ADR 0025): a share while the app is open arrives here; JS then calls `takeShared`.
+        OnNewIntent { intent ->
+            if (SharedContent.isShare(intent)) {
+                pendingShare = intent
+                sendEvent("onShare", emptyMap<String, Any?>())
+            }
+        }
+
+        /** "O que tem na tela" (ADR 0025): the `screen` plugin's switch, mirrored for the voice session. */
+        Function("setScreenReading") { on: Boolean -> ScreenContext.setReading(context, on) }
+
+        Function("isScreenReading") { ScreenContext.isReading(context) }
+
+        /** The screen under voice session [sessionId], or null (plugin off, nothing sent by Android, or another session). */
+        Function("screenSnapshot") { sessionId: String -> ScreenContext.get(sessionId)?.toMap() }
+
+        /** What another app shared with the Edji, once: the share that opened the app or the newest one since. */
+        AsyncFunction("takeShared") {
+            val intent = pendingShare ?: appContext.currentActivity?.intent
+            pendingShare = null
+            SharedContent.take(context, intent)
+        }
 
         // Re-registers routine triggers on every app start, not only at boot, and drops the APK of a finished update.
         OnCreate {
