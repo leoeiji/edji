@@ -6,7 +6,7 @@ type Props = {
   onMenu(): void;
   /** Starts a new conversation; shown on an open one. */
   onNew?(): void;
-  /** On a screen of a group: the title gets ▾ and opens the group's screens (ADR 0022). */
+  /** On a screen of a group: the title gets ▾ and opens the group's screens (ADR 0023). */
   onTitlePress?(): void;
 };
 

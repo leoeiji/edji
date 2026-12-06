@@ -1,4 +1,4 @@
-# 0022: Barra de atalhos inferior
+# 0023: Barra de atalhos inferior
 
 - **Status:** aceita; implementada, nada verificado em aparelho
 - **Data:** 2026-12-06

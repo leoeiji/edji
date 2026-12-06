@@ -22,7 +22,7 @@ type Args = {
 };
 
 /**
- * The bottom bar's behaviour (ADR 0022): Conversa first, the picked items,
+ * The bottom bar's behaviour (ADR 0023): Conversa first, the picked items,
  * which one is lit, groups opening their last screen, and a tap on the lit
  * item going back to the screen's root (a remount) or, already there, opening
  * the group's screens. "Already at the root" means nothing was touched since

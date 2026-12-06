@@ -8,7 +8,7 @@ const SHORTCUTS_SETTING = 'shortcuts';
 const lastSetting = (group: GroupId) => `shortcuts.last.${group}`;
 
 /**
- * The bar's saved items and the last screen used in each group (ADR 0022), in
+ * The bar's saved items and the last screen used in each group (ADR 0023), in
  * `app_settings`. The default bar shows until the saved one is read.
  */
 export function useShortcuts() {

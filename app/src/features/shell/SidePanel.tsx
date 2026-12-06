@@ -21,7 +21,7 @@ type Props = {
   onDelete(id: number): void;
   onSelect(key: string): void;
   onClose(): void;
-  /** Screens and groups (`group:<id>`) on the bottom bar, tagged "na barra" (ADR 0022). */
+  /** Screens and groups (`group:<id>`) on the bottom bar, tagged "na barra" (ADR 0023). */
   onBar: string[];
   onEditShortcuts(): void;
 };

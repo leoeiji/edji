@@ -32,7 +32,7 @@ export const FLOW_ROWS: { key: LiveStop; label: string }[][] = [
     { key: 'agente', label: 'Agente ou tool' },
     { key: 'entrega', label: 'Entrega' },
   ],
-  [{ key: 'rede', label: 'OpenRouter' }],
+  [{ key: 'rede', label: 'Modelo' }],
 ];
 
 /** Index of the row across the network, captioned on the map. */

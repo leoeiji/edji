@@ -5,6 +5,7 @@ import type { ParameterSchema, ToolResult, ToolUndo } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
 import { failedStepMetrics, stepMetrics, type StepMetrics } from './metrics';
+import { readiness, type Connections, type CreateModel } from './providers';
 import type { ModelSettings } from './settings';
 
 /**
@@ -90,7 +91,7 @@ export const MAX_STEPS = 10;
 export type AgentInput = {
   /** Earlier turns of this session, oldest first, then the new user message last. */
   messages: ChatMessage[];
-  settings: Pick<ModelSettings, 'apiKey' | 'model'>;
+  settings: Pick<ModelSettings, 'connections' | 'model'>;
   /** Called with the whole reply so far each time new text arrives. */
   onText?(textSoFar: string): void;
   /** Called when the model shows life without visible text (e.g. reasoning). */
@@ -99,7 +100,7 @@ export type AgentInput = {
   onToolEvent?(event: ToolEvent): void;
   signal?: AbortSignal;
   /** Builds the model; injected in tests. */
-  createModel(apiKey: string, model: string): LanguageModel;
+  createModel: CreateModel;
   /** Tools of the enabled plugins. None means a plain chat. */
   tools?: AgentTool[];
   /** Replaces [INSTRUCTIONS]: [CHAT_INSTRUCTIONS] in the app, [ROUTINE_INSTRUCTIONS] for routines. */
@@ -167,13 +168,14 @@ export const PROACTIVE_INSTRUCTIONS = [
 ].join(' ');
 
 export const MESSAGES = {
-  noKey: 'Falta a chave do OpenRouter. Coloque a chave e o modelo nas configurações.',
-  noModel: 'Falta escolher o modelo. Coloque o ID do modelo nas configurações.',
-  badKey: 'A chave do OpenRouter não funcionou. Confira nas configurações.',
+  noProvider: 'Nenhum provedor conectado. Conecte um em Configurações › Provedores.',
+  noModel: 'Falta escolher o modelo. Escolha em Configurações › Modelos.',
+  providerOff: 'O provedor desse modelo não está conectado. Confira em Configurações › Provedores.',
+  badKey: 'O provedor recusou o acesso. Confira em Configurações › Provedores.',
   noCredits: 'Acabaram os créditos no OpenRouter.',
-  unknownModel: 'O OpenRouter não conhece esse modelo. Confira o ID nas configurações.',
+  unknownModel: 'O provedor não conhece esse modelo. Escolha outro em Configurações › Modelos.',
   offline: 'Sem internet. Tente de novo quando tiver conexão.',
-  rateLimited: 'O OpenRouter pediu uma pausa. Tente de novo em instantes.',
+  rateLimited: 'O provedor pediu uma pausa ou o limite do plano acabou. Tente de novo mais tarde.',
   empty: 'Não veio resposta. Pode repetir?',
   approval: 'Preciso da sua aprovação para continuar.',
   failed: 'Algo falhou ao falar com o modelo. Tente de novo.',
@@ -186,9 +188,9 @@ export const MESSAGES = {
  */
 export async function runAgent(input: AgentInput): Promise<AgentResult> {
   const { settings, messages, tools, signal, hooks = NO_HOOKS, origin = { source: 'chat' } } = input;
-  // Checked before anything leaves the device: no key, no network call, no hook event.
-  if (!settings.apiKey) return { status: 'setup', reply: MESSAGES.noKey };
-  if (!settings.model) return { status: 'setup', reply: MESSAGES.noModel };
+  // Checked before anything leaves the device: no provider or model, no network call, no hook event.
+  const ready = readiness(settings.connections, settings.model);
+  if (ready !== 'ok' || !settings.model) return { status: 'setup', reply: MESSAGES[ready === 'ok' ? 'noModel' : ready] };
 
   const startedAt = Date.now();
   const start = await unlessAborted(
@@ -214,7 +216,7 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
       ? { status: 'cancelled', reply: '' }
       : await streamTurn(
           { ...input, hooks, origin },
-          settings.apiKey,
+          settings.connections,
           settings.model,
           inHistory ? start.instructions : `${start.instructions}\n\n${turnLines}`,
           called,
@@ -255,10 +257,10 @@ export function stampLastUser(messages: ModelMessage[], line: string): ModelMess
   return [...messages.slice(0, i), { ...m, content }, ...messages.slice(i + 1)];
 }
 
-/** The model call itself, once the key, the model and the final instructions are known. */
+/** The model call itself, once the provider, the model and the final instructions are known. */
 async function streamTurn(
   { messages, onText, onActivity, onToolEvent, signal, createModel, tools, onStep, hooks, origin }: AgentInput & { hooks: HookDispatcher; origin: HookOrigin },
-  apiKey: string,
+  connections: Connections,
   model: string,
   system: string,
   called: string[] = [],
@@ -281,7 +283,7 @@ async function streamTurn(
   let waiting = 0;
   try {
     const result = streamText({
-      model: createModel(apiKey, model),
+      model: createModel(connections, model),
       instructions: system,
       messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
       ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin, surfaces, undos), stopWhen: isStepCount(MAX_STEPS) } : {}),

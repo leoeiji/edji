@@ -21,7 +21,7 @@ type Props = {
   onCreated(id: number): void;
   onOpenSettings(): void;
   update: AppUpdate;
-  /** Each new value scrolls to the newest message: the bar's Conversa tapped on the chat (ADR 0022). */
+  /** Each new value scrolls to the newest message: the bar's Conversa tapped on the chat (ADR 0023). */
   scrollToEnd?: number;
 };
 

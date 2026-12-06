@@ -15,7 +15,7 @@ type Props = {
 const ROW = TOUCH + space.sm;
 
 /**
- * "Atalhos" (ADR 0022, Figma 8.1.5): Conversa always first, up to four picked
+ * "Atalhos" (ADR 0023, Figma 8.1.5): Conversa always first, up to four picked
  * items that drag into order, then the rest. Every change is saved at once;
  * "Pronto" only closes.
  */

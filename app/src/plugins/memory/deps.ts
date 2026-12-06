@@ -1,6 +1,8 @@
-import { embedMany, type LanguageModel } from 'ai';
-import { openRouterEmbeddingModel, openRouterModel } from '@/agent/openrouter';
-import { loadModelSettings, type ModelSettings } from '@/agent/settings';
+import { embedMany } from 'ai';
+import { createModel } from '@/agent/models';
+import { openRouterEmbeddingModel } from '@/agent/openrouter';
+import type { CreateModel } from '@/agent/providers';
+import { loadConnections, loadModelSettings, type ModelSettings } from '@/agent/settings';
 import type { Embedder } from './search';
 
 /**
@@ -35,18 +37,18 @@ export function openRouterEmbedder(apiKey: string): Embedder {
 /** What the memory needs from outside: injected in tests. */
 export type MemoryDeps = {
   loadSettings(): Promise<ModelSettings>;
-  /** Null without a key: nothing leaves the device. */
+  /** Null without an OpenRouter key: nothing leaves the device. Embeddings stay on OpenRouter (ADR 0022). */
   embedder(): Promise<Embedder | null>;
-  createModel(apiKey: string, model: string): LanguageModel;
+  createModel: CreateModel;
   now(): number;
 };
 
 export const DEFAULT_DEPS: MemoryDeps = {
   loadSettings: loadModelSettings,
   embedder: async () => {
-    const { apiKey } = await loadModelSettings();
-    return apiKey ? openRouterEmbedder(apiKey) : null;
+    const { openrouterKey } = await loadConnections();
+    return openrouterKey ? openRouterEmbedder(openrouterKey) : null;
   },
-  createModel: openRouterModel,
+  createModel,
   now: Date.now,
 };

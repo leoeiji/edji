@@ -26,10 +26,12 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 
 1. Baixe o `edji-<versão>.apk` da [última release](https://github.com/leoeiji/edji/releases). As versões `-rc.N` são de teste.
 2. Instale o APK. O Android vai pedir permissão para instalar de fonte desconhecida.
-3. Em **Configurações** no Edji, preencha:
-   - a **chave do [OpenRouter](https://openrouter.ai/)**;
-   - o **modelo**, pelo ID do OpenRouter (`autor/modelo`);
-   - o **modelo leve**, um modelo barato usado para títulos de conversa e para a memória. Se ficar vazio, essas funções ficam desligadas.
+3. Em **Configurações › Provedores**, conecte um ou mais:
+   - **ChatGPT**, com a sua assinatura Plus ou Pro (login da OpenAI, sem custo extra);
+   - **[OpenRouter](https://openrouter.ai/)**, com uma chave de API (cobra por uso; a memória usa para buscar por sentido);
+   - **servidor local** compatível com a API da OpenAI (Ollama, LM Studio), pelo endereço.
+
+   Depois, em **Modelos**, escolha o da **conversa** e o **leve** (títulos e memória), de qualquer provedor conectado. Sem modelo leve, essas funções ficam desligadas.
 4. Em **Permissões**, defina o Edji como **assistente digital padrão**.
 5. Configure o botão lateral. Num Samsung com One UI 7 ou mais recente, vá em Configurações → Recursos avançados → Botão lateral → Pressionar e manter → **Assistente digital**. O menu de desligar passa para o painel rápido.
 
@@ -37,8 +39,8 @@ Para receber as versões de teste pelo próprio app, ligue **Versões de teste**
 
 ## Privacidade
 
-- **Sem chave, nada sai do aparelho.** Preencher a chave do OpenRouter é a autorização para usar a rede.
-- **Com a chave, vai para o OpenRouter:**
+- **Sem provedor, nada sai do aparelho.** Conectar um provedor é a autorização para usar a rede. O ChatGPT só fala com a OpenAI depois que você toca em "Entrar com ChatGPT"; os tokens ficam no armazenamento seguro do aparelho.
+- **Vai para o provedor do modelo escolhido** (e, para os embeddings da memória, para o OpenRouter):
   - o texto da conversa e os anexos que você mandar;
   - o texto das memórias e das buscas, para gerar os embeddings;
   - cada turno de conversa guardada, para o modelo leve, se a memória estiver aprendendo;
@@ -89,7 +91,7 @@ app/
     theme/              tokens: cores, tipografia, espaços e raios
     ui/                 componentes do Edji
     features/           chat, configurações, permissões, skills, MCP, registro
-    agent/              agente (AI SDK + OpenRouter), modelo leve, hooks
+    agent/              agente (AI SDK), provedores (ChatGPT, OpenRouter, local), modelo leve, hooks
     core/               plugins, banco e migrações, datas, conversas, uso, atualização, MCP
     plugins/            routines, finance, usage, memory, tone, context, time, nutrition
   scripts/              ícones e a tabela TACO (taco.py)
@@ -124,6 +126,8 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0018](docs/decisions/0018-sinais-e-contexto.md) | Sinais do aparelho, contexto e sugestões |
 | [0019](docs/decisions/0019-motor-de-eventos.md) | Motor de eventos, Momentos e o Edji falando sozinho |
 | [0021](docs/decisions/0021-remetente-e-fala-nas-rotinas.md) | Filtro por remetente e aviso por voz nas rotinas |
+| [0022](docs/decisions/0022-chatgpt-pela-assinatura.md) | Vários provedores e ChatGPT pela assinatura |
+| [0023](docs/decisions/0023-barra-de-atalhos.md) | Barra de atalhos inferior |
 
 ### Lançar uma versão
 

@@ -1,96 +1,40 @@
-import { useEffect, useRef, useState } from 'react';
-import { loadModelSettings, saveApiKey, saveLightModel, saveModel } from '@/agent/settings';
-import { Mark, Row, Section, Text, TextField, ValueRow } from '@/ui';
-
-type Field = 'key' | 'model' | 'light';
-
-const FIELDS: Field[] = ['key', 'model', 'light'];
-
-const SAVE: Record<Field, (value: string) => Promise<void>> = { key: saveApiKey, model: saveModel, light: saveLightModel };
-
-function savedMessage(field: Field, value: string): string {
-  if (field === 'key') return value.trim() ? 'Chave salva.' : 'Chave apagada.';
-  if (field === 'model') return 'Modelo salvo.';
-  return value.trim() ? 'Modelo leve salvo.' : 'Modelo leve apagado.';
-}
+import { useState } from 'react';
+import { parseModelRef, PROVIDER_NAMES, readiness } from '@/agent/providers';
+import { ListItem, Section, Text } from '@/ui';
+import type { Providers } from '../useProviders';
+import { ModelPickerSheet, type Slot } from './ModelPickerSheet';
 
 /**
- * OpenRouter key, conversation model and light model. Filling in the key is
- * the opt-in to the network: without it, nothing leaves the phone. Each field
- * saves shortly after typing stops, when it loses focus, and when the screen
- * goes away.
+ * Which model does what (ADR 0022): the conversation, the light one for quick
+ * tasks (titles, memory) and, fixed, the memory's embeddings on OpenRouter.
+ * Each slot can come from any connected provider.
  */
-export function ModelSettings() {
-  const [values, setValues] = useState<Record<Field, string>>({ key: '', model: '', light: '' });
-  const [saved, setSaved] = useState<string | null>(null);
+export function ModelSettings({ providers }: { providers: Providers }) {
+  const { state } = providers;
+  const [slot, setSlot] = useState<Slot | null>(null);
 
-  useEffect(() => {
-    loadModelSettings().then((s) => setValues({ key: s.apiKey ?? '', model: s.model ?? '', light: s.lightModel ?? '' }));
-  }, []);
-
-  // Unsaved edits per field; flushed on a timer, on blur and on unmount.
-  const pending = useRef<Partial<Record<Field, string>>>({});
-  const timers = useRef<Partial<Record<Field, ReturnType<typeof setTimeout>>>>({});
-
-  const flush = async (field: Field) => {
-    clearTimeout(timers.current[field]);
-    const value = pending.current[field];
-    if (value === undefined) return;
-    delete pending.current[field];
-    await SAVE[field](value);
-    setSaved(savedMessage(field, value));
+  const describe = (ref: string | null, empty: string): { text: string; off: boolean } => {
+    if (!ref) return { text: empty, off: false };
+    const { provider, id } = parseModelRef(ref);
+    const off = readiness(state.connections, ref) === 'providerOff';
+    return { text: `${id} · ${PROVIDER_NAMES[provider]}${off ? ' (desconectado)' : ''}`, off };
   };
-
-  const edit = (field: Field, value: string) => {
-    setValues((v) => ({ ...v, [field]: value }));
-    setSaved(null);
-    pending.current[field] = value;
-    clearTimeout(timers.current[field]);
-    timers.current[field] = setTimeout(() => flush(field), 600);
-  };
-
-  useEffect(
-    () => () => {
-      // Leaving the screen (e.g. through the side panel) must not lose a pasted key.
-      for (const field of FIELDS) {
-        clearTimeout(timers.current[field]);
-        const value = pending.current[field];
-        if (value !== undefined) SAVE[field](value);
-      }
-    },
-    [],
-  );
-
-  const field = (f: Field) => ({
-    value: values[f],
-    onChangeText: (v: string) => edit(f, v),
-    onEndEditing: () => flush(f),
-    autoCapitalize: 'none' as const,
-    autoCorrect: false,
-    onCard: true,
-  });
+  const main = describe(state.model, 'Nenhum escolhido');
+  const light = describe(state.lightModel, 'Nenhum: o título são as primeiras palavras');
 
   return (
-    <Section title="Modelo">
-      <ValueRow label="Provedor" value="OpenRouter" />
-      <TextField {...field('key')} label="Chave de API" secret placeholder="sk-or-..." />
-      <TextField {...field('model')} label="Modelo" placeholder="autor/modelo" hint="Use o ID do modelo como aparece no OpenRouter." />
-      <TextField
-        {...field('light')}
-        label="Modelo leve"
-        placeholder="autor/modelo-pequeno"
-        hint="Para tarefas rápidas fora da conversa. Hoje: dar título às conversas. Vazio, o título são as primeiras palavras do pedido."
+    <Section title="Modelos">
+      <ListItem title="Conversa" detail={main.text} detailColor={main.off ? 'danger' : 'muted'} onPress={() => setSlot('model')} />
+      <ListItem title="Leve" detail={light.text} detailColor={light.off ? 'danger' : 'muted'} onPress={() => setSlot('lightModel')} />
+      <ListItem
+        title="Memória"
+        detail={state.connections.openrouterKey ? 'Busca por sentido no OpenRouter' : 'Só busca por palavras (conecte o OpenRouter para buscar por sentido)'}
       />
-      {saved && (
-        <Row accessibilityLiveRegion="polite">
-          <Mark state="done" />
-          <Text variant="label">{saved}</Text>
-        </Row>
-      )}
       <Text variant="caption" color="muted">
-        O que você fala é transcrito no aparelho. Só o texto vai para o OpenRouter, e só depois que você coloca a chave. O modelo leve recebe
-        só o primeiro pedido e a primeira resposta de cada conversa. A chave fica guardada neste celular.
+        O leve faz tarefas rápidas fora da conversa: dar título e aprender com as conversas. Recebe só o primeiro pedido e a primeira
+        resposta de cada conversa.
       </Text>
+      {slot && <ModelPickerSheet slot={slot} providers={providers} onClose={() => setSlot(null)} />}
     </Section>
   );
 }

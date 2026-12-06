@@ -44,7 +44,7 @@ const PARTS: Record<IconName, Part[]> = {
   book: [{ box: [3, 5, 10, 14], r: 2 }, { box: [11, 5, 10, 14], r: 2 }],
   check: [{ line: [5, 12.5, 10, 17.5] }, { line: [10, 17.5, 19, 7] }],
   minus: [{ line: [5, 12, 19, 12] }],
-  // The bottom bar's icons (ADR 0022), from the Figma's "Ícones novos".
+  // The bottom bar's icons (ADR 0023), from the Figma's "Ícones novos".
   chat: [{ box: [3.5, 4.5, 17, 14], r: 5 }, { line: [9.5, 10.5, 9.5, 12.5] }, { line: [14.5, 10.5, 14.5, 12.5] }],
   apple: [{ box: [4, 7.5, 16, 12.5], r: 6 }, { line: [12, 7.5, 13.5, 3.5] }],
   wallet: [{ box: [3, 6, 18, 13], r: 3 }, { line: [4, 10.5, 20, 10.5] }, { line: [15, 15, 17, 15] }],

@@ -13,6 +13,9 @@ import type {
   TestCaseResult,
 } from '../../src/plugins/routines/types';
 
+/** PKCE pair and per-attempt values for Sign in with ChatGPT. */
+export type ChatGptPkce = { verifier: string; challenge: string; state: string; nonce: string; hostId: string };
+
 /** A finished turn of the current voice session. */
 export type Turn = { role: 'user' | 'assistant'; content: string };
 
@@ -51,6 +54,13 @@ type EdjiAssistantNative = {
   heartbeat(id: number): boolean;
   /** Reports the final result. Returns false if the command was no longer pending. */
   completeCommand(id: number, status: CommandStatus, reply: string): Promise<boolean>;
+  /** Sign in with ChatGPT (spike): PKCE verifier and S256 challenge, state, nonce and a new host id. */
+  chatgptPkce(): ChatGptPkce;
+  /** Binds the loopback listener on 127.0.0.1 (1455 if free) before the browser opens. */
+  chatgptListen(): Promise<number>;
+  /** The callback's query parameters; rejects on timeout or when cancelled. */
+  chatgptAwaitCallback(timeoutMs: number): Promise<Record<string, string>>;
+  chatgptCancel(): void;
   log(message: string): void;
   logLines(): string[];
   isAssistant(): boolean;

@@ -23,7 +23,7 @@ jest.mock('expo-sqlite', () => {
   const db = open();
   return { openDatabaseAsync: jest.fn(async () => db) };
 });
-jest.mock('@/agent/settings', () => ({ loadModelSettings: jest.fn(async () => ({ apiKey: 'k', model: 'autor/modelo', lightModel: null })) }));
+jest.mock('@/agent/settings', () => ({ loadModelSettings: jest.fn(async () => ({ connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo', lightModel: null })) }));
 jest.mock('@/agent/openrouter', () => {
   const { simulateReadableStream: simulate } = jest.requireActual('ai');
   const { MockLanguageModelV4: Mock } = jest.requireActual('ai/test');

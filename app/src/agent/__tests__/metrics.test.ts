@@ -31,7 +31,7 @@ function model(deltas: string[], withMetadata = true) {
   return new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks }) as never }) });
 }
 
-const settings = { apiKey: 'sk-or-test', model: 'google/gemini-2.5-flash' };
+const settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, model: 'google/gemini-2.5-flash' };
 
 describe('step metrics', () => {
   it('reports tokens, cost, upstream provider and timing of each step', async () => {
@@ -117,7 +117,7 @@ describe('step metrics', () => {
       }),
     });
     const title = await generateTitle('quanto gastei com mercado?', 'R$ 812.', {
-      settings: { apiKey: 'sk-or-test', lightModel: 'google/gemini-2.5-flash-lite' },
+      settings: { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, lightModel: 'google/gemini-2.5-flash-lite' },
       createModel: () => light,
       onStep: (m) => steps.push(m),
     });

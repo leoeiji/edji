@@ -1,6 +1,6 @@
 import { AGENT_GROUP_TITLE, HEALTH_GROUP_TITLE, HOME, isFixed, type Destination } from './destinations';
 
-/** A side-panel group that can sit on the bar as one item (ADR 0022). */
+/** A side-panel group that can sit on the bar as one item (ADR 0023). */
 export type GroupId = NonNullable<Destination['group']>;
 
 /** What a bar item opens: a screen (a destination key) or a whole group (`group:<id>`). */

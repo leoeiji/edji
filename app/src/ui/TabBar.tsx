@@ -22,7 +22,7 @@ export const TAB_BAR_HEIGHT = 64;
 const PILL = { width: 56, height: 32 };
 
 /**
- * The bottom bar (ADR 0022): a 2 px line on top, like the side panel's
+ * The bottom bar (ADR 0023): a 2 px line on top, like the side panel's
  * divider; the lit item gets the person's pill (straight corner at the bottom
  * right), the others are muted.
  */

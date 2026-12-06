@@ -37,7 +37,7 @@ import { SKILLS_MIGRATIONS, SKILLS_SCHEMA_ID } from './skills/store';
 import { skillTools } from './skills/tools';
 import { skillDisplayName, type Skill } from './skills/types';
 import { USAGE_MIGRATIONS, USAGE_SCHEMA_ID, usageRecorder } from './usage';
-import { openRouterModel } from '@/agent/openrouter';
+import { createModel } from '@/agent/models';
 import type { PluginContext, Tool, ToolResult } from './plugin';
 import { availableTools, enabledPlugins, toolLabel, validatePlugins } from './registry';
 import { loadModelSettings, type ModelSettings } from '@/agent/settings';
@@ -263,7 +263,7 @@ async function answer(c: PendingCommand): Promise<Answer> {
     const live = {
       instructions: await agentInstructions(INSTRUCTIONS),
       signal: controller.signal,
-      createModel: openRouterModel,
+      createModel,
       tools: await conversationTools(hooks, { approvals: saving }),
       hooks,
       onToolEvent: (e: ToolEvent) => {
@@ -302,7 +302,7 @@ async function answer(c: PendingCommand): Promise<Answer> {
       return {
         result,
         // A paused turn is titled once it resumes in the chat (`turn`, not the canned voice reply).
-        afterReply: () => titleConversation(db, conversation, c.text, turn, { settings, createModel: openRouterModel, hooks }),
+        afterReply: () => titleConversation(db, conversation, c.text, turn, { settings, createModel, hooks }),
         hooks,
       };
     }
@@ -366,7 +366,7 @@ async function runRoutines(): Promise<number> {
         settings,
         tools,
         instructions: own ? PROACTIVE_INSTRUCTIONS : ROUTINE_INSTRUCTIONS,
-        createModel: openRouterModel,
+        createModel,
         onStep: usage.onStep,
         hooks,
         origin: { source, routineRunId: run.id },

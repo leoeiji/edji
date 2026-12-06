@@ -4,6 +4,7 @@
   "main": "index.ts",
   "dependencies": {
     "@ai-sdk/mcp": "2.0.104",
+    "@ai-sdk/openai": "4.0.123",
     "@openrouter/ai-sdk-provider": "^3.1.0",
     "@stardazed/streams-text-encoding": "^1.0.2",
     "@ungap/structured-clone": "^1.4.0",

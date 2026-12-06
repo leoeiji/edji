@@ -12,7 +12,7 @@ type Props = {
   onClose(): void;
 };
 
-/** The screens of a group (ADR 0022, Figma 8.2.2), opened from the title's ▾ or the lit bar item. */
+/** The screens of a group (ADR 0023, Figma 8.2.2), opened from the title's ▾ or the lit bar item. */
 export function GroupSheet({ title, screens, currentKey, onSelect, onClose }: Props) {
   const t = useTheme();
   return (

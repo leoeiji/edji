@@ -3,6 +3,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchOpenRouterModels } from '@/agent/openrouter';
+import { parseModelRef } from '@/agent/providers';
 import { IMAGE_MAX_SIDE, MAX_ATTACHMENTS, classify, modelInputs, rejection, resolveMime, type Attachment } from '@/agent/attachments';
 import { loadModelSettings } from '@/agent/settings';
 import { fileSize, removeAttachments, storeFile } from '@/core/attachmentFiles';
@@ -41,8 +42,10 @@ export function useAttachments(): AttachmentsState {
     let alive = true;
     (async () => {
       const { model } = await loadModelSettings();
-      const inputs = model ? await modelInputs(model, fetchOpenRouterModels) : null;
-      if (alive) setBlockedModel(model && inputs && !inputs.image ? model : null);
+      const ref = model ? parseModelRef(model) : null;
+      // Only OpenRouter says per model; the ChatGPT plan's models and a local server's are not checked.
+      const inputs = ref?.provider === 'openrouter' ? await modelInputs(ref.id, fetchOpenRouterModels) : null;
+      if (alive) setBlockedModel(ref && inputs && !inputs.image ? ref.id : null);
     })();
     return () => {
       alive = false;

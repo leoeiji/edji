@@ -30,7 +30,7 @@ function answering(text: string, prompts: unknown[] = []) {
   });
 }
 
-function deps(reply: string, prompts: unknown[] = [], settings = { apiKey: 'sk-or-test', model: 'autor/grande', lightModel: 'autor/leve' }) {
+function deps(reply: string, prompts: unknown[] = [], settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/grande', lightModel: 'autor/leve' }) {
   const createModel = jest.fn(() => answering(reply, prompts));
   const d: MemoryDeps = { loadSettings: async () => settings, embedder: async () => null, createModel, now: () => NOW };
   return { deps: d, createModel };
@@ -129,7 +129,7 @@ describe('extractFromTurn', () => {
     const { deps: d, createModel } = deps(JSON_REPLY, prompts);
     const added = await extractFromTurn(db, event, d);
 
-    expect(createModel).toHaveBeenCalledWith('sk-or-test', 'autor/leve');
+    expect(createModel).toHaveBeenCalledWith(expect.objectContaining({ openrouterKey: 'sk-or-test' }), 'autor/leve');
     expect(added.map((m) => [m.kind, m.text, m.source, m.conversationId, m.messageId])).toEqual([
       ['fact', 'Mudou para Curitiba', 'auto', event.origin.conversationId, event.origin.messageId],
       ['event', 'Jantou com a Marina', 'auto', event.origin.conversationId, event.origin.messageId],
@@ -168,7 +168,7 @@ describe('extractFromTurn', () => {
     await setLearning(db, false);
     expect(await extractFromTurn(db, event, off.deps)).toEqual([]);
     await setLearning(db, true);
-    const noLight = deps(JSON_REPLY, [], { apiKey: 'k', model: 'a/b', lightModel: null as unknown as string });
+    const noLight = deps(JSON_REPLY, [], { connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, model: 'a/b', lightModel: null as unknown as string });
     expect(await extractFromTurn(db, event, noLight.deps)).toEqual([]);
     const routine = deps(JSON_REPLY);
     expect(await extractFromTurn(db, { ...event, origin: { source: 'routine', routineRunId: 1 } }, routine.deps)).toEqual([]);

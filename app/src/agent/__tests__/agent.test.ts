@@ -40,7 +40,7 @@ function failingModel(error: unknown) {
   });
 }
 
-const settings = { apiKey: 'sk-or-test', model: 'autor/modelo' };
+const settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo' };
 const ask = (content: string): ChatMessage[] => [{ role: 'user', content }];
 
 describe('runAgent', () => {
@@ -152,22 +152,26 @@ describe('runAgent', () => {
     expect(model.doStreamCalls[0].tools).toBeUndefined();
   });
 
-  it('passes the key and the model id to the provider', async () => {
+  it('passes the connections and the model name to the provider', async () => {
     const createModel = jest.fn(() => textModel(['Oi.']));
     await runAgent({ messages: ask('oi'), settings, createModel });
-    expect(createModel).toHaveBeenCalledWith('sk-or-test', 'autor/modelo');
+    expect(createModel).toHaveBeenCalledWith(expect.objectContaining({ openrouterKey: 'sk-or-test' }), 'autor/modelo');
   });
 
   it('never builds a model without a key or a model id', async () => {
     const createModel = jest.fn(() => textModel(['nunca']));
-    expect(await runAgent({ messages: ask('oi'), settings: { apiKey: null, model: 'a/b' }, createModel })).toEqual({
+    expect(await runAgent({ messages: ask('oi'), settings: { connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null }, model: 'a/b' }, createModel })).toEqual({
       status: 'setup',
-      reply: MESSAGES.noKey,
+      reply: MESSAGES.noProvider,
     });
-    expect(await runAgent({ messages: ask('oi'), settings: { apiKey: 'k', model: null }, createModel })).toEqual({
+    expect(await runAgent({ messages: ask('oi'), settings: { connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, model: null }, createModel })).toEqual({
       status: 'setup',
       reply: MESSAGES.noModel,
     });
+    // A ChatGPT model with only OpenRouter connected: nothing leaves the device.
+    expect(
+      await runAgent({ messages: ask('oi'), settings: { connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, model: 'chatgpt:gpt-a' }, createModel }),
+    ).toEqual({ status: 'setup', reply: MESSAGES.providerOff });
     expect(createModel).not.toHaveBeenCalled();
   });
 
@@ -500,7 +504,7 @@ describe('hooks', () => {
 
   it('fires no hook without a key or a model: nothing leaves the device', async () => {
     const { hooks, emitted } = recordingHooks();
-    await runAgent({ messages: ask('oi'), settings: { apiKey: null, model: 'a/b' }, createModel: () => textModel(['x']), hooks });
+    await runAgent({ messages: ask('oi'), settings: { connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null }, model: 'a/b' }, createModel: () => textModel(['x']), hooks });
     expect(hooks.turnStart).not.toHaveBeenCalled();
     expect(emitted).toEqual([]);
   });

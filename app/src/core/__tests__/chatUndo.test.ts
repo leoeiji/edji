@@ -26,7 +26,7 @@ function scripted(steps: Part[][]) {
   return new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: steps[i++] }) as never }) });
 }
 
-const settings = { apiKey: 'sk-or-test', model: 'autor/modelo', lightModel: null };
+const settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo', lightModel: null };
 const UNDO = { tool: 'calendar.undo', input: { change: 7 }, label: 'Dentista, Sexta, 11 de dez, 14:00–15:00' };
 
 /** `calendar.cancel` as the agent gets it: asks first only for the event with guests. */

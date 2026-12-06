@@ -26,7 +26,7 @@ function scripted(steps: Part[][]) {
   return new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: steps[i++] }) as never }) });
 }
 
-const settings = { apiKey: 'sk-or-test', model: 'autor/modelo', lightModel: null };
+const settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo', lightModel: null };
 const ISSUE = 'mcp_github__issue_write';
 
 function issueTool(runs: Record<string, unknown>[]): AgentTool {

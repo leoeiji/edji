@@ -29,7 +29,7 @@ import { usePlugins } from './usePlugins';
 
 type Props = { /** Called once the app has something to show. */ onReady(): void };
 
-/** Header, current screen, bottom bar (ADR 0022) and side panel. Home is the chat; `conversationId` null is a new chat. Owns the in-app update state. */
+/** Header, current screen, bottom bar (ADR 0023) and side panel. Home is the chat; `conversationId` null is a new chat. Owns the in-app update state. */
 export function Shell({ onReady }: Props) {
   const t = useTheme();
   const { plugins, states, contexts, views, reload } = usePlugins();

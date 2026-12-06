@@ -21,20 +21,20 @@ function answering(text: string) {
   });
 }
 
-const settings = { apiKey: 'sk-or-test', lightModel: 'autor/leve' };
+const settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, lightModel: 'autor/leve' };
 
 describe('runLight', () => {
   it('never builds a model without a key or a light model', async () => {
     const createModel = jest.fn(() => answering('nunca'));
-    expect(await runLight({ settings: { apiKey: 'k', lightModel: null }, createModel }, 'i', 'p')).toBeNull();
-    expect(await runLight({ settings: { apiKey: null, lightModel: 'a/b' }, createModel }, 'i', 'p')).toBeNull();
+    expect(await runLight({ settings: { connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, lightModel: null }, createModel }, 'i', 'p')).toBeNull();
+    expect(await runLight({ settings: { connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null }, lightModel: 'a/b' }, createModel }, 'i', 'p')).toBeNull();
     expect(createModel).not.toHaveBeenCalled();
   });
 
   it('uses the light model, not the conversation one', async () => {
     const createModel = jest.fn(() => answering('ok'));
     await runLight({ settings, createModel }, 'i', 'p');
-    expect(createModel).toHaveBeenCalledWith('sk-or-test', 'autor/leve');
+    expect(createModel).toHaveBeenCalledWith(expect.objectContaining({ openrouterKey: 'sk-or-test' }), 'autor/leve');
   });
 
   it('turns a failure into null', async () => {
