@@ -3,7 +3,8 @@ import { useTheme, type ColorRole } from '@/theme';
 
 export type IconName =
   | 'plus' | 'send' | 'stop' | 'right' | 'left' | 'down' | 'up' | 'close' | 'menu' | 'camera' | 'gallery' | 'file' | 'book' | 'check' | 'minus'
-  | 'chat' | 'apple' | 'wallet' | 'clock' | 'memory' | 'bars' | 'mic' | 'drag' | 'context' | 'grid' | 'plug';
+  | 'chat' | 'apple' | 'wallet' | 'clock' | 'memory' | 'bars' | 'mic' | 'drag' | 'context' | 'grid' | 'plug'
+  | 'car' | 'home' | 'card' | 'calendar' | 'sun' | 'bell' | 'phone' | 'wave' | 'note' | 'income';
 
 type Props = { name: IconName; size?: number; color?: ColorRole };
 
@@ -56,6 +57,27 @@ const PARTS: Record<IconName, Part[]> = {
   context: [{ box: [3.5, 3.5, 17, 17], r: 8.5 }, { fill: [9.5, 9.5, 5, 5], r: 2.5 }],
   grid: [{ box: [4, 4, 7, 7], r: 2 }, { box: [13, 4, 7, 7], r: 2 }, { box: [4, 13, 7, 7], r: 2 }, { box: [13, 13, 7, 7], r: 2 }],
   plug: [{ line: [9, 3.5, 9, 7.5] }, { line: [15, 3.5, 15, 7.5] }, { box: [5.5, 8, 13, 8], r: 4 }, { line: [12, 16, 12, 20.5] }],
+  // Ready routines (ADR 0029), from the Figma's "Ícones novos · Rotinas".
+  car: [{ box: [3, 10, 18, 7], r: 3 }, { line: [6.5, 10, 8.5, 6] }, { line: [8.5, 6, 15.5, 6] }, { line: [15.5, 6, 17.5, 10] }, { fill: [5.5, 15.5, 4, 4], r: 2 }, { fill: [14.5, 15.5, 4, 4], r: 2 }],
+  home: [{ line: [3.5, 11, 12, 4] }, { line: [12, 4, 20.5, 11] }, { box: [6, 10.5, 12, 9.5], r: 2 }, { line: [10.5, 20, 10.5, 15] }, { line: [10.5, 15, 13.5, 15] }, { line: [13.5, 15, 13.5, 20] }],
+  card: [{ box: [3, 6, 18, 13], r: 3 }, { line: [3.5, 10.5, 20.5, 10.5] }, { line: [6.5, 15, 10, 15] }],
+  calendar: [{ box: [4, 5.5, 16, 15], r: 3 }, { line: [4.5, 10.5, 19.5, 10.5] }, { line: [9, 3.5, 9, 7] }, { line: [15, 3.5, 15, 7] }],
+  sun: [
+    { box: [8, 8, 8, 8], r: 4 },
+    { line: [12, 2.5, 12, 4.5] },
+    { line: [12, 19.5, 12, 21.5] },
+    { line: [2.5, 12, 4.5, 12] },
+    { line: [19.5, 12, 21.5, 12] },
+    { line: [5.3, 5.3, 6.7, 6.7] },
+    { line: [17.3, 17.3, 18.7, 18.7] },
+    { line: [18.7, 5.3, 17.3, 6.7] },
+    { line: [6.7, 17.3, 5.3, 18.7] },
+  ],
+  bell: [{ box: [6, 4, 12, 13], r: 6 }, { line: [4, 17, 20, 17] }, { fill: [10, 19, 4, 2.5], r: 1.25 }],
+  phone: [{ box: [7, 3, 10, 18], r: 3 }, { line: [11, 17.5, 13, 17.5] }],
+  wave: [{ line: [4, 10.5, 4, 13.5] }, { line: [8, 8, 8, 16] }, { line: [12, 4.5, 12, 19.5] }, { line: [16, 8, 16, 16] }, { line: [20, 10.5, 20, 13.5] }],
+  note: [{ box: [5, 3, 14, 18], r: 3 }, { line: [9, 8.5, 15, 8.5] }, { line: [9, 12.5, 15, 12.5] }, { line: [9, 16.5, 12, 16.5] }],
+  income: [{ box: [5, 5, 14, 14], r: 3 }, { line: [9, 12, 15, 12] }, { line: [12, 9, 12, 15] }],
 };
 
 function draw(part: Part, k: number, color: string): ViewStyle {

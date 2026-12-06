@@ -13,6 +13,7 @@ export const ROUTINE_SKILLS: PluginSkill[] = [
     instructions: [
       'Como criar uma rotina (gatilho, etapas opcionais, ações):',
       '1. Entenda o gatilho e as ações. Se faltar um dos dois, pergunte uma coisa só.',
+      '- Pedido de rotina pronta ("Quero adicionar a rotina pronta ...", vindo da tela Rotinas → Prontas): o pedido já diz gatilho e ações; ache sozinho o que der (routines__find_target, routines__find_app) e pergunte só o que só a pessoa sabe, uma coisa por vez.',
       '2. Gatilho, sem inventar ids nem formatos:',
       '- Bluetooth, Wi-Fi ou lugar: routines__find_target. Lugar ainda não salvo: peça que a pessoa esteja lá e use routines__save_place.',
       '- Horário: hora HH:MM e dias da semana (vazio = todo dia).',

@@ -30,6 +30,9 @@ type Props = {
   /** What another app shared (ADR 0025): it fills the composer once, then [onIncomingTaken] clears it. */
   incoming?: { id: number; shared: SharedContent } | null;
   onIncomingTaken?(): void;
+  /** A request another screen sends for the person (ADR 0029): sent once, then [onOutgoingTaken] clears it. */
+  outgoing?: { id: number; text: string } | null;
+  onOutgoingTaken?(): void;
   /** The context now, for the header's ring (ADR 0028); `null` before the first reply. */
   onContext?(context: ContextNow | null): void;
   /** Each new value opens "Esta conversa": the header's ring tapped. */
@@ -41,7 +44,19 @@ type Props = {
  * a notice when an update is out. Tokens stay out of the chat: the header's
  * ring opens them (ADR 0028), and each reply's own sheet opens from there.
  */
-export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd, incoming, onIncomingTaken, onContext, openUsage }: Props) {
+export function ChatScreen({
+  conversationId,
+  onCreated,
+  onOpenSettings,
+  update,
+  scrollToEnd,
+  incoming,
+  onIncomingTaken,
+  outgoing,
+  onOutgoingTaken,
+  onContext,
+  openUsage,
+}: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
@@ -55,6 +70,14 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
     attachments.addShared(next.files, next.error).catch(() => {});
     // Once per share: the id changes with each one.
   }, [incoming?.id]);
+  useEffect(() => {
+    if (!outgoing) return;
+    onOutgoingTaken?.();
+    // A reply still streaming can't take a new turn: the request waits in the composer instead.
+    if (busy) setDraft({ id: outgoing.id, text: outgoing.text });
+    else send(outgoing.text).catch(() => {});
+    // Once per request: the id changes with each one.
+  }, [outgoing?.id]);
   const list = useRef<FlatList<ChatRow>>(null);
   useEffect(() => {
     // Inverted: the newest message is at offset 0.

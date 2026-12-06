@@ -19,3 +19,27 @@ export const OPEN_CHAT = 'shell:open-chat';
 export function emitChanged(topic: string): void {
   listeners.get(topic)?.forEach((l) => l());
 }
+
+/**
+ * Topic a plugin screen emits, through [askEdji], to open a new chat and send
+ * a ready-made request as the person's message (ADR 0029: "Adicionar" on a
+ * ready routine). The text waits in [takeAsk] because topics carry no payload.
+ */
+export const ASK_EDJI = 'shell:ask-edji';
+
+let pendingAsk: string | null = null;
+
+/** Opens a new chat and sends [text] as if the person typed it. */
+export function askEdji(text: string): void {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  pendingAsk = trimmed;
+  emitChanged(ASK_EDJI);
+}
+
+/** The request [askEdji] left, once: a second call returns null. */
+export function takeAsk(): string | null {
+  const text = pendingAsk;
+  pendingAsk = null;
+  return text;
+}

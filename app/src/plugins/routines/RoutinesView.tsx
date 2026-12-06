@@ -1,47 +1,51 @@
 import { useState } from 'react';
 import { Screen, Segmented } from '@/ui';
-import { Catalog, type CatalogKind } from './components/Catalog';
 import { LiveView } from './components/LiveView';
+import { ReadyDetail } from './components/ReadyDetail';
+import { ReadyList } from './components/ReadyList';
 import { RoutineDetail } from './components/RoutineDetail';
 import { RoutineList } from './components/RoutineList';
+import { READY_ROUTINES } from './ready';
 import { useRoutines } from './useRoutines';
 
-type Tab = 'routines' | 'live' | CatalogKind;
+type Tab = 'routines' | 'ready' | 'live';
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'routines', label: 'Rotinas' },
+  { key: 'ready', label: 'Prontas' },
   { key: 'live', label: 'Ao vivo' },
-  { key: 'actions', label: 'Ações' },
-  { key: 'steps', label: 'Etapas' },
-  { key: 'triggers', label: 'Gatilhos' },
 ];
 
 /**
- * Read-only list of routines and their details (with open failures), the
- * engine at work ("Ao vivo", ADR 0019), and a catalog of the triggers, steps
- * and actions available. Only the agent creates or
- * changes routines for now (ADR 0005), so there are no edit controls here.
+ * The person's routines and their details (with open failures), the ready
+ * routines that "Adicionar" sends to the chat (ADR 0029), and the engine at
+ * work ("Ao vivo", ADR 0019). Only the agent creates or changes routines
+ * (ADR 0005), so there are no edit controls here.
  */
 export function RoutinesView() {
   const { data, reload } = useRoutines();
   const [selected, setSelected] = useState<string | null>(null);
+  const [ready, setReady] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('routines');
   if (!data) return null;
 
   const routine = data.routines.find((r) => r.id === selected);
+  const readyRoutine = READY_ROUTINES.find((r) => r.id === ready);
   return (
     <Screen onRefresh={reload}>
       {routine ? (
         <RoutineDetail routine={routine} data={data} onBack={() => setSelected(null)} />
+      ) : readyRoutine ? (
+        <ReadyDetail routine={readyRoutine} statuses={data.statuses} onBack={() => setReady(null)} />
       ) : (
         <>
           <Segmented options={TABS} value={tab} onChange={setTab} />
           {tab === 'routines' ? (
-            <RoutineList data={data} onOpen={setSelected} />
-          ) : tab === 'live' ? (
-            <LiveView />
+            <RoutineList data={data} onOpen={setSelected} onReady={() => setTab('ready')} />
+          ) : tab === 'ready' ? (
+            <ReadyList onOpen={setReady} />
           ) : (
-            <Catalog kind={tab} statuses={data.statuses} />
+            <LiveView />
           )}
         </>
       )}
