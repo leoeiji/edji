@@ -34,6 +34,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Speech engines the `speak` action can use (ADR 0024). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- Routines open installed apps and links. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

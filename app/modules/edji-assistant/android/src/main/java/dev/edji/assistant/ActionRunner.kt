@@ -51,7 +51,7 @@ object ActionRunner {
                 "open_app" -> openApp(context, routine, action.getString("packageName"), action.getString("label"))
                 "open_url" -> openUrl(context, routine, action.getString("url"))
                 "notify" -> notifyText(context, routine.name, RoutinePipeline.fill(action.getString("text"), values))
-                "speak" -> Speaker.speak(context, RoutinePipeline.fill(action.getString("text"), values), action.optString("route", "headset"))
+                "speak" -> speak(context, routine, action, index, values, input, dedupeKey, trace)
                 "sound_mode" -> soundMode(context, action.getString("mode"))
                 "ask_agent" -> askAgent(context, routine, action, index, values, input, dedupeKey, trace)
                 "run_tool" -> runTool(context, routine, action, index, values, input, dedupeKey, trace)
@@ -168,6 +168,33 @@ object ActionRunner {
      * Queues a plugin tool call with its arguments resolved and wakes JS,
      * which runs the tool's handler: no model, no network, no opt-in.
      */
+    /**
+     * The `speak` action (ADR 0021, 0024). With a cloud voice chosen, the text
+     * goes to the JS queue, which fetches the audio from OpenRouter; the
+     * device engine speaks if that takes too long. Otherwise the device speaks.
+     */
+    private fun speak(
+        context: Context,
+        routine: Routine,
+        action: JSONObject,
+        index: Int,
+        values: Map<String, Any>,
+        input: Map<String, String>,
+        dedupeKey: String?,
+        trace: TraceBranch?,
+    ): ActionOutcome {
+        val text = RoutinePipeline.fill(action.getString("text"), values)
+        val route = action.optString("route", "headset")
+        val config = Speaker.config(context)
+        if (config.engine != SpeakRules.CLOUD || config.cloudModel.isEmpty()) return Speaker.speak(context, text, route)
+        // Checked before the network: a notice that won't play is never sent.
+        Speaker.quiet(context, route)?.let { return ActionOutcome("done", it) }
+        val id = java.util.UUID.randomUUID().toString()
+        val payload = JSONObject().put("speech_id", id).put("text", SpeakRules.clip(text)).put("route", route)
+        Speaker.awaitCloud(context, id, text, route)
+        return enqueue(context, routine, "speak", index, "", "silent", payload, input, dedupeKey, "Na fila: voz da nuvem", trace)
+    }
+
     private fun runTool(
         context: Context,
         routine: Routine,

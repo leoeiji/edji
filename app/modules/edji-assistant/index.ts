@@ -263,6 +263,19 @@ type RoutinesNative = {
    * as a notification when the routine asked for it, opening [link] (`edji://...`) on tap.
    */
   completeRoutineRun(id: number, outcome: RunOutcome | 'retry', detail: string, notifyText: string | null, link: string | null): Promise<boolean>;
+  /** Voice of the `speak` action (ADR 0024). `engine`: a device engine's package, "" for the system default, or `cloud`. */
+  getSpeechConfig(): SpeechConfig;
+  setSpeechConfig(engine: string, fallback: string, cloudModel: string, cloudVoice: string): void;
+  /** Speech engines installed on the device. */
+  speechEngines(): Promise<{ name: string; label: string }[]>;
+  /** "Ouvir exemplo" with a device engine, ignoring headset rules. Resolves with a short detail. */
+  previewSpeech(engine: string, text: string): Promise<string>;
+  /** Plays (then deletes) an audio file fetched for "Ouvir exemplo". */
+  previewSpeechFile(path: string): Promise<boolean>;
+  /** Plays (then deletes) the cloud audio of a queued notice: `played`, `late`, `failed` or why it stayed quiet. */
+  playSpeech(speechId: string, path: string, route: string): Promise<string>;
+  /** The cloud voice failed: the device speaks the notice, unless it already did (`late`). */
+  speakFallback(speechId: string, text: string, route: string): Promise<string>;
   /** Whether routines may send text to the agent with nobody present. Off by default. */
   isRoutinesAgentAllowed(): boolean;
   setRoutinesAgentAllowed(allowed: boolean): void;
@@ -294,7 +307,12 @@ export type AgentRoutineRun = {
 /** A `run_tool` firing: the tool name and its arguments with references resolved. */
 export type RoutineToolRun = { id: number; routineId: string; kind: 'run_tool'; tool: string; args: Record<string, unknown>; firedAt: number };
 
-export type PendingRoutineRun = AgentRoutineRun | RoutineToolRun;
+/** A `speak` firing with a cloud voice chosen (ADR 0024): JS fetches the audio and hands it to `playSpeech`. */
+export type RoutineSpeechRun = { id: number; routineId: string; kind: 'speak'; speechId: string; text: string; route: string; firedAt: number };
+
+export type PendingRoutineRun = AgentRoutineRun | RoutineToolRun | RoutineSpeechRun;
+
+export type SpeechConfig = { engine: string; fallback: string; cloudModel: string; cloudVoice: string };
 
 /**
  * Native voice module (Android only). `null` where it isn't available

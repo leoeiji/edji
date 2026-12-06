@@ -1,3 +1,4 @@
+import { fetch as expoFetch } from 'expo/fetch';
 import { EdjiAssistant, assistantLog, type AgentRoutineRun, type PendingCommand, type RoutineToolRun } from '../../modules/edji-assistant';
 import { PLUGINS } from '@/plugins';
 import {
@@ -40,7 +41,9 @@ import { USAGE_MIGRATIONS, USAGE_SCHEMA_ID, usageRecorder } from './usage';
 import { createModel } from '@/agent/models';
 import type { PluginContext, Tool, ToolResult } from './plugin';
 import { availableTools, enabledPlugins, toolLabel, validatePlugins } from './registry';
-import { loadModelSettings, type ModelSettings } from '@/agent/settings';
+import { loadConnections, loadModelSettings, type ModelSettings } from '@/agent/settings';
+import { runRoutineSpeech } from './speech';
+import { saveSpeechAudio } from './speechFiles';
 
 let ready: Promise<void> | null = null;
 
@@ -354,6 +357,10 @@ async function runRoutines(): Promise<number> {
     let report: RoutineReport;
     if (run.kind === 'run_tool') {
       report = await runRoutineTool(run, hooks);
+    } else if (run.kind === 'speak') {
+      const { openrouterKey } = await loadConnections();
+      const deps = { fetch: expoFetch as unknown as typeof globalThis.fetch, key: openrouterKey, save: saveSpeechAudio };
+      report = { ...(await runRoutineSpeech(run, EdjiAssistant, deps)), notifyText: null };
     } else {
       // The Edji speaking on its own (ADR 0019) reads only: no routine action, no wake-up of its own, no MCP.
       const own = run.proactive;

@@ -257,6 +257,8 @@ class EdjiAssistantModule : Module() {
                 val base = mapOf("id" to it.id.toDouble(), "routineId" to it.routineId, "kind" to it.kind, "firedAt" to it.firedAt.toDouble())
                 if (it.kind == "run_tool") {
                     base + mapOf("tool" to it.payload.optString("tool"), "args" to RoutineJson.toValue(it.payload.optJSONObject("args") ?: JSONObject()))
+                } else if (it.kind == "speak") {
+                    base + mapOf("speechId" to it.payload.optString("speech_id"), "text" to it.payload.optString("text"), "route" to it.payload.optString("route", "headset"))
                 } else {
                     base + mapOf(
                         "prompt" to it.prompt,
@@ -292,6 +294,7 @@ class EdjiAssistantModule : Module() {
             if (traceId > 0) {
                 val nodes = when {
                     run.kind == "run_tool" -> listOf("agente")
+                    run.kind == "speak" -> listOf("rede", "entrega")
                     outcome == "blocked" -> listOf("agente")
                     delivered -> listOf("agente", "rede", "entrega")
                     else -> listOf("agente", "rede")
@@ -377,6 +380,31 @@ class EdjiAssistantModule : Module() {
             CalendarSource.revertException(context, exceptionId.toLong(), begin.toLong(), end.toLong())
         }
 
+        // Voice of the `speak` action (ADR 0024).
+
+        Function("getSpeechConfig") {
+            val c = Speaker.config(context)
+            mapOf("engine" to c.engine, "fallback" to c.fallback, "cloudModel" to c.cloudModel, "cloudVoice" to c.cloudVoice)
+        }
+
+        Function("setSpeechConfig") { engine: String, fallback: String, cloudModel: String, cloudVoice: String ->
+            Speaker.setConfig(context, SpeechConfig(engine, fallback, cloudModel, cloudVoice))
+        }
+
+        AsyncFunction("speechEngines") { Speaker.engines(context) }
+
+        /** "Ouvir exemplo" with a device engine; the detail says how it went. */
+        AsyncFunction("previewSpeech") { engine: String, text: String -> Speaker.preview(context, engine, text) }
+
+        /** "Ouvir exemplo" of a cloud voice: plays the file JS saved, then deletes it. */
+        AsyncFunction("previewSpeechFile") { path: String -> Speaker.previewFile(context, filePath(path)) }
+
+        /** Cloud audio for a queued notice: `played`, `late` (the device already spoke), `failed` or why it stayed quiet. */
+        AsyncFunction("playSpeech") { speechId: String, path: String, route: String -> Speaker.playCloud(context, speechId, filePath(path), route) }
+
+        /** The cloud voice failed: the device speaks the notice now, unless it already did. */
+        AsyncFunction("speakFallback") { speechId: String, text: String, route: String -> Speaker.fallbackCloud(context, speechId, text, route) }
+
         Function("isRoutinesAgentAllowed") { RoutineEngine.isAgentAllowed(context) }
 
         Function("setRoutinesAgentAllowed") { allowed: Boolean -> RoutineEngine.setAgentAllowed(context, allowed) }
@@ -457,6 +485,9 @@ class EdjiAssistantModule : Module() {
         }
 
     /** A queued firing that failed in JS (or expired) goes to the failure queue with its trigger input. */
+    /** A `file://` URI from expo-file-system, or a plain path, as a path. */
+    private fun filePath(uri: String): String = if (uri.startsWith("file:")) android.net.Uri.parse(uri).path.orEmpty() else uri
+
     private fun keepFailure(run: QueuedRun, reason: String) {
         val routine = RoutineStore.get(context).getRoutine(run.routineId) ?: return
         RoutineEngine.reportFailure(context, routine, "action", "ação ${run.actionIndex + 1}", reason, run.input)
