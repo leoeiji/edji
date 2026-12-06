@@ -32,7 +32,7 @@ export function groupScreens(destinations: Destination[], group: GroupId): Desti
 /**
  * What can go on the bar: each group with more than one screen (a group of one
  * is the same as its screen), then every screen but Conversa, which is always
- * there, and the fixed ones (Configurações, Permissões, Registro), which stay
+ * there, and the fixed ones (Configurações, Permissões), which stay
  * in the side panel only. A disabled plugin has no destination, so it is not
  * offered.
  */
