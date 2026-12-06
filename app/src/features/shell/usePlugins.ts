@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { restoreThemeChoice } from '@/core/appearance';
 import { getDb, loadPluginStates } from '@/core/db';
 import type { Plugin, PluginContext } from '@/core/plugin';
 import { applyEnabledStates, enabledPlugins, type PluginStates } from '@/core/registry';
@@ -22,6 +23,8 @@ export function usePlugins() {
   useEffect(() => {
     (async () => {
       await ensureReady();
+      // Before the plugin states: the splash stays until they load, so the first frame has the chosen theme.
+      await restoreThemeChoice(await getDb()).catch(() => {});
       const entries = await Promise.all(PLUGINS.map(async (p) => [p.id, await contextFor(p.id)] as const));
       setContexts(Object.fromEntries(entries));
       await reload();
