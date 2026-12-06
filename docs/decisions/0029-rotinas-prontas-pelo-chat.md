@@ -39,7 +39,7 @@ Foram desenhadas no Figma (página 05 · Plugins) três propostas: uma colorida,
 
 ### Depois
 
-A lista no estilo B (agrupada por Atenção, Ligadas e Desligadas, com ícone e ponto de status), o detalhe como folha de propriedades com o log de atividade, a barra "Nova rotina, ou descreva…" e a ida do "Ao vivo" para um lugar mais técnico ficam para os próximos PRs, seguindo o Figma 5h (B1, B2, B3).
+A lista no estilo B (Figma 5h · B1) e o detalhe (B2) entraram num segundo PR, com a lógica pura em `plugins/routines/panel.ts`: grupos Precisa de atenção (ligada, mas falta permissão ou tem falha aberta), Ligadas e Desligadas; filtros Todas, Atenção e Do Edji; ícone pelo que a rotina faz ou pelo gatilho; a linha curta "gatilho → ação"; a hora da última execução com um ponto de status. O detalhe tem a falha aberta no topo com "Consertar", a folha Quando / Se / Faça / Precisa / Criada e a atividade. Pela mesma regra das prontas, nenhum botão muda a rotina: "Consertar", "Testar", "Pausar"/"Ativar" e "Apagar" (que confirma no lugar) mandam o pedido ao chat por `askEdji`, e o campo "Nova rotina, ou descreva…" no fim da lista manda "Quero criar uma rotina: …". A barra de comando completa do B3 e a ida do "Ao vivo" para um lugar mais técnico ficam para depois.
 
 ## Consequências
 
