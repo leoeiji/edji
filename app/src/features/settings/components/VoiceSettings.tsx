@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { CLOUD_ENGINE } from '@/core/speech';
-import { Button, ListItem, Mark, Section, Text } from '@/ui';
+import { STT_CLOUD_ENGINE } from '@/core/transcription';
+import { Icon, ListItem, Section, Text } from '@/ui';
+import { sttLabel, type Stt } from '../useStt';
 import type { Engine, Voice } from '../useVoice';
+import { ListenCloudSheet, ListenSheet, TranscriptionPickerSheet } from './ListenSheet';
+import { SpeakSheet } from './SpeakSheet';
 import { VoicePickerSheet } from './VoicePickerSheet';
 
-type Props = { voice: Voice; openRouter: boolean };
+type Props = { voice: Voice; stt: Stt; openRouter: boolean };
 
 /** The engine's name for the person; "" is the phone's default. */
 export function engineLabel(engines: Engine[], name: string): string {
@@ -12,67 +16,66 @@ export function engineLabel(engines: Engine[], name: string): string {
   return engines.find((e) => e.name === name)?.label ?? name;
 }
 
-/**
- * Which voice reads the routines' notices aloud (ADR 0024): an engine of the
- * phone, offline, or a model on OpenRouter, which sends the text out and falls
- * back to the phone when it can't play in time.
- */
-export function VoiceSettings({ voice, openRouter }: Props) {
-  const { state, save, preview } = voice;
-  const { config, engines } = state;
-  const [picking, setPicking] = useState(false);
-  const cloud = config.engine === CLOUD_ENGINE;
-  const choices: Engine[] = [{ name: '', label: 'Padrão do celular' }, ...engines];
+/** What "Fala" shows in the settings list. */
+export function speakLabel(voice: Voice): string {
+  const { config, engines } = voice.state;
+  if (config.engine !== CLOUD_ENGINE) return engineLabel(engines, config.engine);
+  if (!config.cloudModel) return 'Nuvem · escolha o modelo';
+  return `Nuvem · ${config.cloudModel}${config.cloudVoice ? ` · ${config.cloudVoice}` : ''}`;
+}
 
-  const pick = (name: string) => save({ engine: name });
-  const mark = (on: boolean) => (on ? <Mark state="done" /> : undefined);
+/** One sheet at a time: a modal over another one misbehaves on Android. */
+type Open = 'speak' | 'speakCloud' | 'listen' | 'listenOptIn' | 'listenCloud' | null;
+
+/**
+ * The voice of the Edji, in its own group apart from the text models: how it
+ * speaks (ADR 0024) and who listens in the voice session (ADR 0027). Each row
+ * opens its own sheet, so the list stays short.
+ */
+export function VoiceSettings({ voice, stt, openRouter }: Props) {
+  const [open, setOpen] = useState<Open>(null);
+  const close = () => setOpen(null);
+  const chevron = <Icon name="right" size={20} color="muted" />;
 
   return (
     <Section title="Voz">
       <Text variant="caption" color="muted">
-        A voz que lê os avisos das rotinas (“falar em voz alta”). Cada rotina diz onde fala: só no fone ou no carro, ou também no viva-voz.
+        Como o Edji fala os avisos das rotinas e quem transcreve o que você diz na conversa por voz.
       </Text>
-      {choices.map((e) => (
-        <ListItem key={e.name || 'default'} title={e.label} detail="No celular, sem rede" leading={mark(!cloud && config.engine === e.name)} onPress={() => pick(e.name)} />
-      ))}
-      <ListItem
-        title="Na nuvem (OpenRouter)"
-        detail={openRouter ? (config.cloudModel ? `${config.cloudModel}${config.cloudVoice ? ` · ${config.cloudVoice}` : ''}` : 'Escolha o modelo e a voz') : 'Conecte o OpenRouter primeiro'}
-        detailColor={openRouter ? 'muted' : 'danger'}
-        leading={mark(cloud)}
-        onPress={openRouter ? () => setPicking(true) : undefined}
-      />
-      {cloud && (
-        <>
-          <Text variant="caption" color="muted">
-            Na nuvem, o texto de cada aviso (por exemplo, a mensagem que chegou) vai ao OpenRouter e a quem faz a voz, mesmo com você longe do
-            celular. Sem rede, ou se demorar, fala a voz do celular abaixo.
-          </Text>
-          <ListItem title="Se a nuvem falhar" detail={engineLabel(engines, config.fallback)} onPress={() => save({ fallback: nextEngine(choices, config.fallback) })} />
-        </>
-      )}
-      <Button label="Ouvir exemplo" role="secondary" onPress={preview} loading={state.previewing} disabled={cloud && !config.cloudModel} />
-      {state.previewNote && (
-        <Text variant="caption" color="danger">
-          {state.previewNote}
-        </Text>
-      )}
-      {picking && (
+      <ListItem title="Fala" detail={speakLabel(voice)} detailLines={1} trailing={chevron} onPress={() => setOpen('speak')} />
+      <ListItem title="Ouvir" detail={sttLabel(stt.state)} detailLines={1} trailing={chevron} onPress={() => setOpen('listen')} />
+
+      {open === 'speak' && <SpeakSheet voice={voice} openRouter={openRouter} onClose={close} onPickCloud={() => setOpen('speakCloud')} />}
+      {open === 'speakCloud' && (
         <VoicePickerSheet
           voice={voice}
-          onClose={() => setPicking(false)}
+          onClose={() => setOpen('speak')}
           onPick={(model, v) => {
-            save({ engine: CLOUD_ENGINE, cloudModel: model, cloudVoice: v });
-            setPicking(false);
+            voice.save({ engine: CLOUD_ENGINE, cloudModel: model, cloudVoice: v });
+            setOpen('speak');
+          }}
+        />
+      )}
+      {open === 'listen' && (
+        <ListenSheet
+          stt={stt}
+          openRouter={openRouter}
+          onClose={close}
+          // The warning comes every time the cloud is turned on, not only the first.
+          onPickCloud={() => setOpen(stt.state.config.engine === STT_CLOUD_ENGINE ? 'listenCloud' : 'listenOptIn')}
+        />
+      )}
+      {open === 'listenOptIn' && <ListenCloudSheet onClose={() => setOpen('listen')} onAccept={() => setOpen('listenCloud')} />}
+      {open === 'listenCloud' && (
+        <TranscriptionPickerSheet
+          stt={stt}
+          onClose={() => setOpen('listen')}
+          onPick={(model) => {
+            stt.save({ engine: STT_CLOUD_ENGINE, cloudModel: model });
+            setOpen('listen');
           }}
         />
       )}
     </Section>
   );
-}
-
-/** Tapping the fallback steps through the phone's engines. */
-function nextEngine(choices: Engine[], current: string): string {
-  const i = choices.findIndex((e) => e.name === current);
-  return choices[(i + 1) % choices.length].name;
 }

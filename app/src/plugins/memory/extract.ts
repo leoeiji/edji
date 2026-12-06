@@ -116,7 +116,7 @@ const SMALL_TALK = new Set(
 
 /**
  * Whether [userText] is only small talk ("valeu!", "ok, beleza"), so the
- * light model is not called for it (ADR 0027): the memory only keeps what the
+ * light model is not called for it (ADR 0028): the memory only keeps what the
  * person said, and these say nothing to keep, unless they answer a question.
  */
 export function onlySmallTalk(userText: string): boolean {

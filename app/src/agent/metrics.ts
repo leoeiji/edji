@@ -46,7 +46,7 @@ export type StepMetrics = {
   providerMetadata: unknown;
   /** Set only for a step that failed before giving a result. */
   error: string | null;
-  /** What the step sent, by part (ADR 0027); missing on older rows and outside the agent loop. */
+  /** What the step sent, by part (ADR 0028); missing on older rows and outside the agent loop. */
   composition?: Composition | null;
 };
 

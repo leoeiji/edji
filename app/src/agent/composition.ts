@@ -1,7 +1,7 @@
 import type { ModelMessage } from 'ai';
 
 /**
- * What one model step sent, in characters (ADR 0027): the system prompt, the
+ * What one model step sent, in characters (ADR 0028): the system prompt, the
  * schemas of the tools on offer, and the messages. A file part (image, PDF)
  * has no useful length in characters, so it is counted apart. The provider
  * only reports one input total; [splitInput] shares it out by these sizes,

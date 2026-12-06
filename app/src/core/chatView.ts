@@ -45,7 +45,7 @@ export type LiveTurn = {
 
 /**
  * Rows oldest first; the screen's inverted list reverses them. Tokens are not
- * a row: they live in the header's context ring and its sheet (ADR 0027).
+ * a row: they live in the header's context ring and its sheet (ADR 0028).
  */
 export function chatRows(
   messages: StoredMessage[],

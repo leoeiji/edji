@@ -32,4 +32,4 @@ O agente manda o histórico e os tools a cada pedido, e não havia como ver quan
 
 ## Emenda (dez/2026): anel de contexto
 
-Ver [0027](0027-tokens-na-mesa.md). O chat não mostra mais tokens sob a resposta nem o total no topo: um anel no cabeçalho mostra o contexto do último passo sobre a janela do modelo e abre a folha "Esta conversa"; a folha de cada resposta abre de lá. `usage_steps` ganha a composição de cada passo (migração 2, só tamanhos em caracteres).
+Ver [0028](0028-tokens-na-mesa.md). O chat não mostra mais tokens sob a resposta nem o total no topo: um anel no cabeçalho mostra o contexto do último passo sobre a janela do modelo e abre a folha "Esta conversa"; a folha de cada resposta abre de lá. `usage_steps` ganha a composição de cada passo (migração 2, só tamanhos em caracteres).

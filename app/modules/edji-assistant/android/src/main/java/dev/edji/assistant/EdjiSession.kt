@@ -14,11 +14,14 @@ import android.os.SystemClock
 import android.service.voice.VoiceInteractionSession
 import android.view.Gravity
 import android.view.View
+import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.WindowInsetsController
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
 import java.util.UUID
 
 /**
@@ -34,12 +37,16 @@ import java.util.UUID
  * button or going back) cancels whatever is pending; the conversation stays in the app's history
  * when the JS side saved it ("Abrir no Edji"), and is gone otherwise.
  */
-class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCapture.Listener {
+class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCapture.Listener, CloudCapture.Listener {
 
     private enum class State { LISTENING, THINKING, REPLYING, IDLE }
 
     private val main = Handler(Looper.getMainLooper())
     private var capture: VoiceCapture? = null
+    /** The cloud recognizer's recording (ADR 0027), kept until transcribed, for the device fallback. */
+    private var cloudCapture: CloudCapture? = null
+    private var recording: File? = null
+    private var transcribeTimeout = Runnable {}
     private val audioFocus by lazy { VoiceAudioFocus.hold(context) }
     private var shownAt = 0L
     private var sessionId: String? = null
@@ -75,7 +82,13 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     override fun onCreateContentView(): View {
         val ctx = context
-        val root = LinearLayout(ctx).apply {
+        // Any touch counts as reading: the screen stays on a while longer (keepAwake).
+        val root = object : LinearLayout(ctx) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN && state == State.IDLE) keepAwake(State.IDLE)
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(EdjiColors.MINT)
             isClickable = true // nothing behind gets the touches
@@ -221,11 +234,15 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         ScreenContext.clear()
         capture?.destroy()
         capture = null
+        cloudCapture?.destroy()
+        cloudCapture = null
+        dropRecording()
         audioFocus.release()
         waitingId?.let { CommandInbox.get(context).cancel(it) }
         waitingId = null
         sessionId = null
         main.removeCallbacksAndMessages(null)
+        letSleep.run()
         balloon?.stop()
         resetConversation()
     }
@@ -255,7 +272,105 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         setState(State.LISTENING, "Ouvindo...")
         Haptics.listening(context)
         capture?.destroy()
-        capture = VoiceCapture(context, this).also { it.start() }
+        cloudCapture?.destroy()
+        val stt = SttSettings.config(context)
+        if (stt.cloud) {
+            capture = null
+            cloudCapture = CloudCapture(context, this).also { it.start() }
+        } else {
+            cloudCapture = null
+            capture = VoiceCapture(context, this, preferred = stt.engine.takeIf { it != SttSettings.CLOUD }.orEmpty()).also { it.start() }
+        }
+    }
+
+    // --- Turn: cloud recognizer (ADR 0027) ---
+
+    override fun onRecorded(file: File?) {
+        cloudCapture = null
+        if (file == null) {
+            dropQuestion()
+            setIdle("Não ouvi nada. Toque para falar de novo.", Mood.FAILED)
+            return
+        }
+        recording = file
+        sendAudio(file)
+    }
+
+    /** Hands the recording to JS, which transcribes it on OpenRouter and goes on to the agent with the text. */
+    private fun sendAudio(file: File) {
+        val session = sessionId ?: return
+        setState(State.THINKING, "Transcrevendo...")
+        chips.clear()
+        asked = false
+        val inbox = CommandInbox.get(context)
+        val id = try {
+            inbox.addAudio(file.path, session)
+        } catch (e: Exception) {
+            AssistantLog.log("inbox: falha ao gravar o áudio: ${e.message}")
+            transcribeOnDevice()
+            return
+        }
+        waitingId = id
+        inbox.await(
+            id,
+            waiter(
+                id,
+                onTranscript = { text ->
+                    main.post {
+                        if (waitingId != id) return@post
+                        main.removeCallbacks(transcribeTimeout)
+                        dropRecording()
+                        (question ?: addQuestion()).text = text
+                        scrollToEnd()
+                        setState(State.THINKING, "Pensando...")
+                        armTimeout(id, FIRST_TEXT_TIMEOUT_MS)
+                    }
+                },
+                onTranscriptFailed = { reason ->
+                    main.post {
+                        AssistantLog.log("stt nuvem: $reason")
+                        fallBack(id)
+                    }
+                },
+            ),
+        )
+        if (!EdjiCommandTaskService.start(context, "command", id)) {
+            fallBack(id)
+            return
+        }
+        main.removeCallbacks(transcribeTimeout)
+        transcribeTimeout = Runnable {
+            AssistantLog.log("stt nuvem: sem texto em $TRANSCRIBE_TIMEOUT_MS ms")
+            fallBack(id)
+        }
+        main.postDelayed(transcribeTimeout, TRANSCRIBE_TIMEOUT_MS)
+    }
+
+    /** Gives up on the cloud for [id] and transcribes the same recording on the device. */
+    private fun fallBack(id: Long) {
+        if (waitingId != id) return
+        main.removeCallbacks(transcribeTimeout)
+        CommandInbox.get(context).cancel(id)
+        waitingId = null
+        transcribeOnDevice()
+    }
+
+    private fun transcribeOnDevice() {
+        val file = recording
+        if (file == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            dropRecording()
+            dropQuestion()
+            setIdle("Não deu para transcrever. Toque para falar de novo.", Mood.FAILED)
+            return
+        }
+        setState(State.THINKING, "Transcrevendo no celular...")
+        capture?.destroy()
+        capture = VoiceCapture(context, this, audio = file).also { it.start() }
+    }
+
+    private fun dropRecording() {
+        recording?.delete()
+        recording = null
     }
 
     override fun onReady() {
@@ -276,6 +391,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     override fun onFinal(text: String) {
         capture?.destroy()
         capture = null
+        dropRecording()
         val spoken = text.trim()
         if (spoken.isEmpty()) {
             dropQuestion()
@@ -289,6 +405,8 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     override fun onError(code: Int, name: String) {
         capture?.destroy()
         capture = null
+        cloudCapture = null
+        dropRecording()
         dropQuestion()
         val message = when (code) {
             6, 7 -> "Não ouvi nada. Toque para falar de novo."
@@ -317,16 +435,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         }
         AssistantLog.log("inbox: comando $id gravado")
         waitingId = id
-        inbox.await(
-            id,
-            CommandInbox.Waiter(
-                onProgress = { text -> main.post { onReplyText(id, text) } },
-                onHeartbeat = { main.post { if (waitingId == id) armTimeout(id, STALL_TIMEOUT_MS) } },
-                onDone = { st, reply -> main.post { onReplyDone(id, st, reply) } },
-                onTool = { callId, label, toolState, kind -> main.post { onTool(id, callId, label, toolState, kind) } },
-                onSaved = { main.post { if (waitingId == id) saved = true } },
-            ),
-        )
+        inbox.await(id, waiter(id))
         if (!EdjiCommandTaskService.start(context, "command", id)) {
             inbox.cancel(id)
             waitingId = null
@@ -335,6 +444,17 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         }
         armTimeout(id, FIRST_TEXT_TIMEOUT_MS)
     }
+
+    private fun waiter(id: Long, onTranscript: (String) -> Unit = {}, onTranscriptFailed: (String) -> Unit = {}) =
+        CommandInbox.Waiter(
+            onProgress = { text -> main.post { onReplyText(id, text) } },
+            onHeartbeat = { main.post { if (waitingId == id) armTimeout(id, STALL_TIMEOUT_MS) } },
+            onDone = { st, reply -> main.post { onReplyDone(id, st, reply) } },
+            onTool = { callId, label, toolState, kind -> main.post { onTool(id, callId, label, toolState, kind) } },
+            onSaved = { main.post { if (waitingId == id) saved = true } },
+            onTranscript = onTranscript,
+            onTranscriptFailed = onTranscriptFailed,
+        )
 
     private fun onReplyText(id: Long, text: String) {
         if (waitingId != id) return
@@ -462,6 +582,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     private fun setState(next: State, label: String, idle: Mood = Mood.IDLE) {
         state = next
+        keepAwake(next)
         status?.text = label
         status?.typeface = (if (next == State.IDLE) EdjiFont.REGULAR else EdjiFont.BOLD).get(context)
         balloon?.mood = when (next) {
@@ -475,6 +596,22 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     }
 
     private fun setIdle(label: String, mood: Mood = Mood.IDLE) = setState(State.IDLE, label, mood)
+
+    /**
+     * Keeps the screen on while the session is busy, and for [IDLE_AWAKE_MS] after it
+     * goes idle (or after the last touch), so the reply can be read. Over the lock
+     * screen the phone sleeps after a few seconds without a touch, and speaking is
+     * not a touch. Only the screen: the phone stays locked.
+     */
+    private fun keepAwake(next: State) {
+        main.removeCallbacks(letSleep)
+        window?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (next == State.IDLE) main.postDelayed(letSleep, IDLE_AWAKE_MS)
+    }
+
+    private val letSleep = Runnable {
+        window?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
 
     /** The question of the current turn, large; it fills in as the person speaks. */
     private fun addQuestion(): TextView {
@@ -589,8 +726,14 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         /** Waits this long for the model's first words after the transcript is stored. */
         const val FIRST_TEXT_TIMEOUT_MS = 20_000L
 
+        /** Waits this long for the cloud transcription before transcribing on the device (ADR 0027). */
+        const val TRANSCRIBE_TIMEOUT_MS = 8_000L
+
         /** Gives up if the reply stops for this long mid-stream. */
         const val STALL_TIMEOUT_MS = 15_000L
+
+        /** How long the screen stays on after the session goes idle or after the last touch. */
+        const val IDLE_AWAKE_MS = 60_000L
 
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

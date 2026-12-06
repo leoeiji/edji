@@ -76,7 +76,7 @@ export const USAGE_MIGRATIONS: Migration[] = [
     `,
   },
   {
-    // What each step sent, by part, in characters (ADR 0027). Sizes only, never the text.
+    // What each step sent, by part, in characters (ADR 0028). Sizes only, never the text.
     version: 2,
     sql: `
       ALTER TABLE usage_steps ADD COLUMN system_chars INTEGER;

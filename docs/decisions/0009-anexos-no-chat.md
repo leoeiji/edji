@@ -38,4 +38,4 @@ O chat de texto só aceitava texto. Pedir "lança os gastos desse cupom" ou "o q
 
 ## Emenda (dez/2026): anexos em turnos seguintes
 
-Ver [0027](0027-tokens-na-mesa.md). Imagem e PDF vão inteiros ao modelo por mais 2 turnos; depois, uma linha com o nome e uma nota curta do modelo leve (guardada em `chat_parts.att_note`), e o tool `attachments.read` traz o arquivo de volta só para aquela resposta. O modelo leve recebe o anexo uma vez, para escrever a nota.
+Ver [0028](0028-tokens-na-mesa.md). Imagem e PDF vão inteiros ao modelo por mais 2 turnos; depois, uma linha com o nome e uma nota curta do modelo leve (guardada em `chat_parts.att_note`), e o tool `attachments.read` traz o arquivo de volta só para aquela resposta. O modelo leve recebe o anexo uma vez, para escrever a nota.

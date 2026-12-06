@@ -9,7 +9,7 @@ type Props = {
   onNew?(): void;
   /** On a screen of a group: the title gets ▾ and opens the group's screens (ADR 0023). */
   onTitlePress?(): void;
-  /** Beside the title's end, such as the chat's context ring (ADR 0027). */
+  /** Beside the title's end, such as the chat's context ring (ADR 0028). */
   accessory?: ReactNode;
 };
 

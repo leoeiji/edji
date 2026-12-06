@@ -2,7 +2,7 @@ import { splitInput, type InputSplit } from '@/agent/composition';
 import { summarize, type UsageSource, type UsageStep, type UsageSummary } from './usage';
 
 /**
- * What the chat's context ring and the "Esta conversa" sheet show (ADR 0027),
+ * What the chat's context ring and the "Esta conversa" sheet show (ADR 0028),
  * from the steps of one conversation. Pure: the screen only draws it.
  */
 

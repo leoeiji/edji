@@ -153,7 +153,7 @@ describe('usage of a chat turn', () => {
     expect(first.systemChars).toBeGreaterThan(0);
     expect(first.toolsChars).toBeGreaterThan(0);
     expect(second.historyChars).toBeGreaterThan(first.historyChars);
-    // Tokens are not a row under the reply any more (ADR 0027).
+    // Tokens are not a row under the reply any more (ADR 0028).
     expect(chatRows(await loadMessages(db, c.id), null).map((r) => r.kind)).not.toContain('usage');
   });
 

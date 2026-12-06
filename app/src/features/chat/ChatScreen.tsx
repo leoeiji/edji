@@ -30,7 +30,7 @@ type Props = {
   /** What another app shared (ADR 0025): it fills the composer once, then [onIncomingTaken] clears it. */
   incoming?: { id: number; shared: SharedContent } | null;
   onIncomingTaken?(): void;
-  /** The context now, for the header's ring (ADR 0027); `null` before the first reply. */
+  /** The context now, for the header's ring (ADR 0028); `null` before the first reply. */
   onContext?(context: ContextNow | null): void;
   /** Each new value opens "Esta conversa": the header's ring tapped. */
   openUsage?: number;
@@ -39,7 +39,7 @@ type Props = {
 /**
  * The home screen: a text chat with the agent, tool calls in the stream, and
  * a notice when an update is out. Tokens stay out of the chat: the header's
- * ring opens them (ADR 0027), and each reply's own sheet opens from there.
+ * ring opens them (ADR 0028), and each reply's own sheet opens from there.
  */
 export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd, incoming, onIncomingTaken, onContext, openUsage }: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);

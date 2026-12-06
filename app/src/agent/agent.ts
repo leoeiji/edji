@@ -306,10 +306,10 @@ async function streamTurn(
   const inputs = new Map<string, Record<string, unknown>>();
   // Files a tool loaded in this step, for the model's next step only.
   const loaded: ModelAttachment[] = [];
-  // Skills read so far in the conversation: they unlock the tools that wait for them (ADR 0027).
+  // Skills read so far in the conversation: they unlock the tools that wait for them (ADR 0028).
   const skillsRead = loadedSkills(messages);
   const gate = toolGate(tools ?? [], skillsRead);
-  // What each step sent, by step number, for the usage metrics (ADR 0027).
+  // What each step sent, by step number, for the usage metrics (ADR 0028).
   const sent = new Map<number, Composition>();
   const measure = (stepNumber: number, stepMessages: ModelMessage[], active?: string[]) => {
     try {
@@ -412,7 +412,7 @@ async function streamTurn(
 }
 
 /**
- * Prompt cache hints per provider (ADR 0027): OpenRouter keeps a conversation
+ * Prompt cache hints per provider (ADR 0028): OpenRouter keeps a conversation
  * on the same upstream provider from its first request (`session_id`) and
  * turns on Anthropic's automatic caching (`cache_control`, which Anthropic
  * models need); ChatGPT gets the conversation as `prompt_cache_key`. The key
@@ -498,7 +498,7 @@ const TOOL_FAILED = 'Algo falhou ao executar essa ação.';
  */
 export function toModelMessages(history: ChatMessage[], { withTools = true }: { withTools?: boolean } = {}): ModelMessage[] {
   const out: ModelMessage[] = [];
-  // User turns after each message: tool results older than the window go out short (ADR 0027).
+  // User turns after each message: tool results older than the window go out short (ADR 0028).
   let users = 0;
   const seen = history.map((m) => (m.role === 'user' ? ++users : users));
   history.forEach((m, i) => toModelMessage(m, users - seen[i] > KEEP_TOOL_TURNS, withTools, out));
@@ -506,7 +506,7 @@ export function toModelMessages(history: ChatMessage[], { withTools = true }: { 
 }
 
 /**
- * Turns after which a long tool result goes to the model cut (ADR 0027): the
+ * Turns after which a long tool result goes to the model cut (ADR 0028): the
  * answer that used it is in the history already, and the tool can run again.
  * Counted in whole turns, so a result is cut once and then stays the same,
  * and the prompt cache keeps working past it.
@@ -584,7 +584,7 @@ export function loadedSkills(history: ChatMessage[]): Set<string> {
 }
 
 /**
- * The step's `activeTools` (ADR 0027): every tool but those still waiting for
+ * The step's `activeTools` (ADR 0028): every tool but those still waiting for
  * a skill that was not read yet. Nothing to say (`{}`) when no tool waits, or
  * when `skills.load` is not on offer (routines), so they keep every tool.
  */

@@ -564,7 +564,7 @@ describe('tools that wait for a skill', () => {
     const sent: (number | undefined)[] = [];
     await runAgent({ messages: ask('cria uma rotina'), settings, createModel: () => model, tools, onStep: (m) => sent.push(m.composition?.toolsActive) });
     expect(names(model, 0)).toEqual(['finance__add', 'skills__load']);
-    // The usage metrics count only the tools on offer in each step (ADR 0027).
+    // The usage metrics count only the tools on offer in each step (ADR 0028).
     expect(sent).toEqual([2, 3]);
     expect(names(model, 1)).toEqual(['finance__add', 'routines__create', 'skills__load']);
   });

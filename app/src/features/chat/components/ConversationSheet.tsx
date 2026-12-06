@@ -37,7 +37,7 @@ function time(at: number): string {
 }
 
 /**
- * Everything about the conversation's tokens (ADR 0027, Figma 1.8.4): the
+ * Everything about the conversation's tokens (ADR 0028, Figma 1.8.4): the
  * context now and what fills it, what the conversation used, the cache, each
  * provider, the calls in the background and the time. Each category has its
  * own hue (ADR 0014); the chat itself shows none of this.

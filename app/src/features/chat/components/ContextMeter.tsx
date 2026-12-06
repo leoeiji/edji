@@ -6,7 +6,7 @@ import { Ring, Text, Touchable } from '@/ui';
 type Props = { context: ContextNow; onPress(): void };
 
 /**
- * The conversation's context in the header (ADR 0027, Figma 1.8.1–1.8.3): a
+ * The conversation's context in the header (ADR 0028, Figma 1.8.1–1.8.3): a
  * ring of the model's window, in the warning hue near the end; just the size
  * ("18 mil") when the window is not known. Opens "Esta conversa".
  */

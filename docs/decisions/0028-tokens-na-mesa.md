@@ -1,4 +1,4 @@
-# 0027: Menos tokens por passo e o uso no anel de contexto
+# 0028: Menos tokens por passo e o uso no anel de contexto
 
 - **Status:** aceita; implementada, nada verificado em aparelho
 - **Data:** 2026-12-06
