@@ -7,7 +7,7 @@ import { applyMigrations } from '@/core/db';
 import { USAGE_MIGRATIONS, USAGE_SCHEMA_ID } from '@/core/usage';
 import { openTestDb } from '@/testing/nodeSqlite';
 import type { MemoryDeps } from '../deps';
-import { MAX_PER_TURN, canLearnFrom, extractFromTurn, parseExtraction, ungrounded } from '../extract';
+import { MAX_PER_TURN, canLearnFrom, extractFromTurn, onlySmallTalk, parseExtraction, ungrounded } from '../extract';
 import { MEMORY_MIGRATIONS, addMemory, listMemories, setLearning } from '../store';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
@@ -160,6 +160,19 @@ describe('extractFromTurn', () => {
     const added = await extractFromTurn(db, event, deps('{"memories":[{"kind":"fact","text":"mudou para curitiba","quote":"Moro em Curitiba"}]}', prompts).deps);
     expect(added).toEqual([]);
     expect(JSON.stringify(prompts)).toContain('- Mudou para Curitiba');
+  });
+
+  it('calls no model for small talk, unless it answers a question', async () => {
+    expect(onlySmallTalk('Valeu!! 👍')).toBe(true);
+    expect(onlySmallTalk('ok, beleza')).toBe(true);
+    expect(onlySmallTalk('ok, sou vegano')).toBe(false);
+    expect(onlySmallTalk('tenho 2 gatos')).toBe(false);
+    const thanks = deps(JSON_REPLY);
+    expect(await extractFromTurn(db, await turn('valeu, obrigado!', 'De nada.'), thanks.deps)).toEqual([]);
+    expect(thanks.createModel).not.toHaveBeenCalled();
+    const answer = deps('{"memories":[]}');
+    await extractFromTurn(db, await turn('Pode sim', 'Combinado.', 'chat', 'Quer que eu responda em inglês?'), answer.deps);
+    expect(answer.createModel).toHaveBeenCalled();
   });
 
   it('calls no model with learning off, without a light model, or for a routine', async () => {
