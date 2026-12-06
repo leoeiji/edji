@@ -12,6 +12,12 @@ export type Attachment = {
   name: string;
   mime: string;
   size: number;
+  /**
+   * One line on what an image or PDF holds, written once by the light model
+   * after it was sent. Goes to the model with the name once the file itself
+   * no longer does, so it knows what the file was and when to read it again.
+   */
+  note?: string;
 };
 
 /** An attachment as a stored message part. */
@@ -23,6 +29,14 @@ export const MAX_ATTACHMENTS = 4;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 /** Largest text file: it goes into the prompt as text, so it counts as tokens. */
 export const MAX_TEXT_BYTES = 200 * 1024;
+/**
+ * How many later user turns still get an image or PDF in full after the one
+ * it came with: follow-up questions about a file come right after it. Older
+ * ones go back as a note, and `attachments.read` loads them again on demand.
+ */
+export const KEEP_FULL_TURNS = 2;
+/** Longest note kept for an attachment, in characters. */
+export const MAX_ATTACHMENT_NOTE = 160;
 /** Longest side of a stored image, in pixels. */
 export const IMAGE_MAX_SIDE = 1600;
 
@@ -93,8 +107,12 @@ export type ModelAttachment =
   | { type: 'image'; name: string; mime: string; data: string }
   | { type: 'pdf'; name: string; mime: string; data: string }
   | { type: 'text'; name: string; text: string }
-  /** Sent in an earlier turn (or no longer readable): only its name goes back, so the images are not paid for again. */
-  | { type: 'omitted'; name: string };
+  /**
+   * Sent in an earlier turn (or no longer readable): only its name goes back,
+   * so the images are not paid for again, with its [note] when there is one
+   * and the [ref] that `attachments.read` takes to load it again.
+   */
+  | { type: 'omitted'; name: string; note?: string; ref?: string };
 
 /** Reads the stored file; injected, so this module needs no file system. */
 export type AttachmentReader = {
@@ -104,21 +122,29 @@ export type AttachmentReader = {
 
 /**
  * Loads the attachments of a message for the model. Text files always go in
- * full (they are small and cheap); images and PDFs only when [full] is true,
- * which is the message being sent now. A file that cannot be read becomes
- * `omitted` instead of failing the turn.
+ * full (they are small and cheap); images and PDFs only when [full] is true:
+ * the message being sent now and the [KEEP_FULL_TURNS] before it. A file that
+ * cannot be read becomes `omitted` instead of failing the turn. With
+ * [refPrefix] (the stored message id), each image or PDF left out carries the
+ * ref `<refPrefix>.<position>` for `attachments.read`.
  */
-export async function loadForModel(attachments: Attachment[], reader: AttachmentReader, full: boolean): Promise<ModelAttachment[]> {
+export async function loadForModel(attachments: Attachment[], reader: AttachmentReader, full: boolean, refPrefix?: string): Promise<ModelAttachment[]> {
   const out: ModelAttachment[] = [];
-  for (const a of attachments) {
+  for (const [i, a] of attachments.entries()) {
     const kind = classify(a.name, a.mime);
+    const omitted = (): ModelAttachment => ({
+      type: 'omitted',
+      name: a.name,
+      ...(a.note ? { note: a.note } : {}),
+      ...(refPrefix !== undefined && (kind === 'image' || kind === 'pdf') ? { ref: `${refPrefix}.${i}` } : {}),
+    });
     try {
       if (kind === 'text') out.push({ type: 'text', name: a.name, text: await reader.text(a.uri) });
       else if (kind === 'image' && full) out.push({ type: 'image', name: a.name, mime: a.mime, data: await reader.base64(a.uri) });
       else if (kind === 'pdf' && full) out.push({ type: 'pdf', name: a.name, mime: a.mime, data: await reader.base64(a.uri) });
-      else out.push({ type: 'omitted', name: a.name });
+      else out.push(omitted());
     } catch {
-      out.push({ type: 'omitted', name: a.name });
+      out.push(omitted());
     }
   }
   return out;
@@ -146,7 +172,20 @@ export async function modelInputs(model: string, fetchModels: () => Promise<unkn
   }
 }
 
-/** The one-line text that tells the model what an attachment was, when it cannot see it any more. */
-export function omittedNote(name: string): string {
-  return `[Anexo enviado antes: ${name}]`;
+/**
+ * The one-line text that tells the model what an attachment was, when it
+ * cannot see it any more: the name, the note when there is one, and how to
+ * load it again when it can be.
+ */
+export function omittedNote(name: string, note?: string, ref?: string): string {
+  const what = note ? `${name} · ${note}` : name;
+  return ref ? `[Anexo enviado antes: ${what}. Para ver de novo, use attachments__read com id "${ref}".]` : `[Anexo enviado antes: ${what}]`;
+}
+
+/** A note from the light model, cleaned to one short line; `null` when nothing usable came back. */
+export function cleanNote(raw: string | null): string | null {
+  const line = (raw ?? '').split('\n').find((l) => l.trim()) ?? '';
+  const text = line.replace(/["“”`*_#]/g, '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  return text.length > MAX_ATTACHMENT_NOTE ? `${text.slice(0, MAX_ATTACHMENT_NOTE - 1).trimEnd()}…` : text;
 }

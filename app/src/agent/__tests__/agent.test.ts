@@ -1,11 +1,14 @@
 import { APICallError, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import {
+  cacheOptions,
   CHAT_INSTRUCTIONS,
   INSTRUCTIONS,
   INTERRUPTED_TOOL,
   MESSAGES,
   describeError,
+  OLD_TOOL_OUTPUT_MAX,
+  shortToolOutput,
   runAgent,
   toModelMessages,
   type ChatMessage,
@@ -507,5 +510,79 @@ describe('hooks', () => {
     await runAgent({ messages: ask('oi'), settings: { connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null }, model: 'a/b' }, createModel: () => textModel(['x']), hooks });
     expect(hooks.turnStart).not.toHaveBeenCalled();
     expect(emitted).toEqual([]);
+  });
+});
+
+describe('cacheOptions', () => {
+  it('pins OpenRouter to one upstream per conversation and turns on Anthropic caching only for Anthropic models', () => {
+    expect(cacheOptions('anthropic/claude-sonnet-5-5', { conversationId: 7 })).toEqual({
+      openrouter: { session_id: 'edji-c7', cache_control: { type: 'ephemeral' } },
+    });
+    expect(cacheOptions('openai/gpt-5.5', { conversationId: 7 })).toEqual({ openrouter: { session_id: 'edji-c7' } });
+    expect(cacheOptions('anthropic/claude-haiku-5-5', {})).toEqual({ openrouter: { cache_control: { type: 'ephemeral' } } });
+  });
+
+  it('gives ChatGPT the conversation as its cache key and local servers nothing', () => {
+    expect(cacheOptions('chatgpt:gpt-5.5', { conversationId: 3 })).toEqual({ openai: { promptCacheKey: 'edji-c3' } });
+    expect(cacheOptions('chatgpt:gpt-5.5', {})).toEqual({});
+    expect(cacheOptions('local:llama3.2', { conversationId: 3 })).toEqual({});
+  });
+});
+
+describe('stamps', () => {
+  it('send an earlier message with the lines it first went with, and stamp only a message that has none', () => {
+    const sent = toModelMessages([
+      { role: 'user', content: 'oi', stamp: 'Agora: ontem' },
+      { role: 'assistant', content: 'Oi.' },
+      { role: 'user', content: 'e hoje?' },
+    ]);
+    expect(sent[0]).toEqual({ role: 'user', content: 'Agora: ontem\n\noi' });
+    expect(sent[2]).toEqual({ role: 'user', content: 'e hoje?' });
+  });
+});
+
+describe('tools that wait for a skill', () => {
+  const step = (body: Part[], reason: 'stop' | 'tool-calls') =>
+    [{ type: 'stream-start', warnings: [] }, ...body, { type: 'finish', finishReason: { unified: reason, raw: reason }, usage }] as Part[];
+  const scripted = (steps: Part[][]) => {
+    let i = 0;
+    return new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: steps[i++] }) as never }) });
+  };
+  const params = { type: 'object' as const, properties: { id: { type: 'string' as const } } };
+  const tools = [
+    { name: 'skills.load', description: 'Lê uma skill.', parameters: params, execute: async () => ({ ok: true, reply: 'Passo a passo...' }) },
+    { name: 'routines.create', description: 'Cria.', parameters: params, afterSkills: ['routines.create_routine'], execute: async () => ({ ok: true, reply: 'Criada.' }) },
+    { name: 'finance.add', description: 'Gasto.', parameters: params, execute: async () => ({ ok: true, reply: 'Ok.' }) },
+  ];
+  const names = (model: MockLanguageModelV4, i: number) => (model.doStreamCalls[i].tools ?? []).map((t) => t.name).sort();
+
+  it('are left out until the skill is read, then offered in the same turn', async () => {
+    const model = scripted([
+      step([{ type: 'tool-call', toolCallId: 's1', toolName: 'skills__load', input: '{"id":"routines.create_routine"}' }], 'tool-calls'),
+      step([{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'Pronto.' }, { type: 'text-end', id: 't' }], 'stop'),
+    ]);
+    const sent: (number | undefined)[] = [];
+    await runAgent({ messages: ask('cria uma rotina'), settings, createModel: () => model, tools, onStep: (m) => sent.push(m.composition?.toolsActive) });
+    expect(names(model, 0)).toEqual(['finance__add', 'skills__load']);
+    // The usage metrics count only the tools on offer in each step (ADR 0028).
+    expect(sent).toEqual([2, 3]);
+    expect(names(model, 1)).toEqual(['finance__add', 'routines__create', 'skills__load']);
+  });
+
+  it('stay offered when the skill was read in an earlier turn', async () => {
+    const model = textModel(['Ok.']);
+    const history: ChatMessage[] = [
+      { role: 'user', content: 'cria uma rotina' },
+      { role: 'assistant', content: 'Qual app?', parts: [{ type: 'tool', id: 's1', name: 'skills.load', input: { id: 'routines.create_routine' }, state: 'done', output: '...' }, { type: 'text', text: 'Qual app?' }] },
+      { role: 'user', content: 'o do banco' },
+    ];
+    await runAgent({ messages: history, settings, createModel: () => model, tools });
+    expect(names(model, 0)).toEqual(['finance__add', 'routines__create', 'skills__load']);
+  });
+
+  it('are always offered where skills are not (routines)', async () => {
+    const model = textModel(['Ok.']);
+    await runAgent({ messages: ask('x'), settings, createModel: () => model, tools: tools.slice(1) });
+    expect(names(model, 0)).toEqual(['finance__add', 'routines__create']);
   });
 });

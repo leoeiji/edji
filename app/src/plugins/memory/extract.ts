@@ -105,6 +105,27 @@ export function parseExtraction(raw: string, today: string, userText: string): M
   return out;
 }
 
+/** Words of small talk: a message made only of them has nothing to remember. */
+const SMALL_TALK = new Set(
+  (
+    'oi ola opa ok okay blz beleza valeu vlw obrigado obrigada obg brigado brigada sim nao s n show top legal entendi certo ' +
+    'perfeito boa bom dia tarde noite tchau ate mais logo pode manda isso otimo massa kk kkk kkkk haha rs e ai tudo bem ' +
+    'voce vc tb tambem po pois claro fechado combinado demais muito'
+  ).split(' '),
+);
+
+/**
+ * Whether [userText] is only small talk ("valeu!", "ok, beleza"), so the
+ * light model is not called for it (ADR 0028): the memory only keeps what the
+ * person said, and these say nothing to keep, unless they answer a question.
+ */
+export function onlySmallTalk(userText: string): boolean {
+  return fold(userText)
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .every((w) => SMALL_TALK.has(w));
+}
+
 /** Whether a finished turn may become memories: a saved chat or voice conversation, answered, with no tool that keeps it out (food). */
 export function canLearnFrom(event: Pick<TurnEndEvent, 'origin' | 'status' | 'keepOutOfMemory'>): boolean {
   const { origin } = event;
@@ -140,6 +161,8 @@ export async function extractFromTurn(db: SQLiteDatabase, event: TurnEndEvent, d
   if (!userText) return [];
   const previous = askedAt > 0 ? messages[askedAt - 1] : undefined;
   const before = previous?.role === 'assistant' ? messageText(previous.parts) : '';
+  // "Pode sim" answering a question can be a preference; on its own it is nothing to keep.
+  if (onlySmallTalk(userText) && !before.trim().endsWith('?')) return [];
 
   const now = deps.now();
   const known = [...(await listMemories(db, 'fact', KNOWN_FACTS)), ...(await listMemories(db, 'event', KNOWN_EVENTS))];

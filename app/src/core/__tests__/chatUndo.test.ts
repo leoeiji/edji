@@ -105,8 +105,8 @@ describe('undo on a tool card (ADR 0020)', () => {
     const messages = await loadMessages(db, c.id);
     const part = messages[1].parts[0] as ToolPart;
     part.undo = { ...UNDO, until: 1_000 };
-    expect(chatRows(messages, null, new Map(), 999).find((r) => r.kind === 'receipt')).toHaveProperty('undo');
-    expect(chatRows(messages, null, new Map(), 1_000).find((r) => r.kind === 'receipt')).not.toHaveProperty('undo');
+    expect(chatRows(messages, null, 999).find((r) => r.kind === 'receipt')).toHaveProperty('undo');
+    expect(chatRows(messages, null, 1_000).find((r) => r.kind === 'receipt')).not.toHaveProperty('undo');
   });
 
   it('has nothing to undo on a call that left no undo', async () => {

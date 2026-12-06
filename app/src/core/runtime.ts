@@ -109,6 +109,7 @@ export async function agentTools(
           description: t.description,
           parameters: t.parameters,
           ...(t.keepOutOfMemory ? { keepOutOfMemory: true } : {}),
+          ...(t.afterSkills?.length ? { afterSkills: t.afterSkills } : {}),
           // A call that must wait for the person (ADR 0020) pauses the turn where it can, and refuses where nobody can answer.
           ...(t.needsApproval && approvals ? { needsApproval: (params: Record<string, unknown>) => t.needsApproval!(params, ctx) } : {}),
           execute: async (params, call) => {

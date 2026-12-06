@@ -85,6 +85,17 @@ export const CHAT_MIGRATIONS: Migration[] = [
     version: 5,
     sql: `ALTER TABLE chat_parts ADD COLUMN undo_json TEXT;`,
   },
+  {
+    // Attachment notes (ADR 0009, emenda): one line on what an image or PDF holds, for the turns that no longer send it.
+    version: 6,
+    sql: `ALTER TABLE chat_parts ADD COLUMN att_note TEXT;`,
+  },
+  {
+    // The "Agora" line (and the plugins' context) a user message went to the model with: sent the same on later
+    // turns, so the provider's prompt cache keeps the whole history and not just what came before it.
+    version: 7,
+    sql: `ALTER TABLE chat_messages ADD COLUMN model_stamp TEXT;`,
+  },
 ];
 
 /** A stored part: what the assistant says and does, a file the user attached, or a button they tapped. */
@@ -119,6 +130,8 @@ export type StoredMessage = {
   status: MessageStatus;
   createdAt: number;
   parts: ChatPart[];
+  /** User messages: the lines the model read before the text (see migration 7). */
+  stamp?: string;
 };
 
 type ConversationRow = {
@@ -266,8 +279,8 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
   await db.runAsync(
     `INSERT OR REPLACE INTO chat_parts
        (message_id, seq, type, text, tool_call_id, tool_name, input_json, output, state, duration_ms, att_kind, att_uri, att_name, att_mime, att_size,
-        approval_id, approval_decision, surface_json, undo_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        approval_id, approval_decision, surface_json, undo_json, att_note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     messageId,
     seq,
     part.type,
@@ -287,7 +300,13 @@ export async function savePart(db: SQLiteDatabase, messageId: number, seq: numbe
     tool?.approval?.decision ?? null,
     tool?.surface ? toEnvelope(tool.surface) : null,
     tool?.undo ? JSON.stringify(tool.undo) : null,
+    file?.note ?? null,
   );
+}
+
+/** Stores the light model's note on an attachment of a user message, found by its file. */
+export async function setAttachmentNote(db: SQLiteDatabase, messageId: number, uri: string, note: string): Promise<void> {
+  await db.runAsync("UPDATE chat_parts SET att_note = ? WHERE message_id = ? AND type = 'attachment' AND att_uri = ?", note, messageId, uri);
 }
 
 export async function setMessageStatus(db: SQLiteDatabase, messageId: number, status: MessageStatus): Promise<void> {
@@ -320,6 +339,7 @@ type PartRow = {
   att_name: string | null;
   att_mime: string | null;
   att_size: number | null;
+  att_note: string | null;
   approval_id: string | null;
   approval_decision: ToolApproval['decision'] | null;
   surface_json: string | null;
@@ -328,8 +348,8 @@ type PartRow = {
 
 /** The messages of a conversation, oldest first, with their parts in order. */
 export async function loadMessages(db: SQLiteDatabase, conversationId: number): Promise<StoredMessage[]> {
-  const messages = await db.getAllAsync<{ id: number; role: 'user' | 'assistant'; status: MessageStatus; created_at: number }>(
-    'SELECT id, role, status, created_at FROM chat_messages WHERE conversation_id = ? ORDER BY id',
+  const messages = await db.getAllAsync<{ id: number; role: 'user' | 'assistant'; status: MessageStatus; created_at: number; model_stamp: string | null }>(
+    'SELECT id, role, status, created_at, model_stamp FROM chat_messages WHERE conversation_id = ? ORDER BY id',
     conversationId,
   );
   const parts = await db.getAllAsync<PartRow>(
@@ -343,13 +363,33 @@ export async function loadMessages(db: SQLiteDatabase, conversationId: number): 
     list.push(toPart(p));
     byMessage.set(p.message_id, list);
   }
-  return messages.map((m) => ({ id: m.id, role: m.role, status: m.status, createdAt: m.created_at, parts: byMessage.get(m.id) ?? [] }));
+  return messages.map((m) => ({
+    id: m.id,
+    role: m.role,
+    status: m.status,
+    createdAt: m.created_at,
+    parts: byMessage.get(m.id) ?? [],
+    ...(m.model_stamp ? { stamp: m.model_stamp } : {}),
+  }));
+}
+
+/** Stores the lines a user message went to the model with, once: a resumed turn keeps the first ones. */
+export async function setMessageStamp(db: SQLiteDatabase, messageId: number, stamp: string): Promise<void> {
+  await db.runAsync('UPDATE chat_messages SET model_stamp = ? WHERE id = ? AND model_stamp IS NULL', stamp, messageId);
 }
 
 function toPart(p: PartRow): ChatPart {
   if (p.type === 'text') return { type: 'text', text: p.text ?? '' };
   if (p.type === 'attachment') {
-    return { type: 'attachment', kind: p.att_kind ?? 'file', uri: p.att_uri ?? '', name: p.att_name ?? 'arquivo', mime: p.att_mime ?? '', size: p.att_size ?? 0 };
+    return {
+      type: 'attachment',
+      kind: p.att_kind ?? 'file',
+      uri: p.att_uri ?? '',
+      name: p.att_name ?? 'arquivo',
+      mime: p.att_mime ?? '',
+      size: p.att_size ?? 0,
+      ...(p.att_note ? { note: p.att_note } : {}),
+    };
   }
   let input: Record<string, unknown> = {};
   try {
@@ -446,7 +486,7 @@ export function historyFor(messages: StoredMessage[], attachments: Map<number, M
   for (const m of messages) {
     if (m.role === 'user') {
       const loaded = attachments.get(m.id);
-      out.push({ role: 'user', content: userContent(m.parts), ...(loaded?.length ? { attachments: loaded } : {}) });
+      out.push({ role: 'user', content: userContent(m.parts), ...(loaded?.length ? { attachments: loaded } : {}), ...(m.stamp ? { stamp: m.stamp } : {}) });
     } else if (m.status === 'done' || m.status === 'cancelled' || m.status === 'approval') {
       const parts = m.parts.filter((p): p is AssistantPart => p.type === 'text' || p.type === 'tool');
       if (parts.length === 0) continue;

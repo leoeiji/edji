@@ -1,5 +1,5 @@
 import { mix } from './color';
-import { palette as p } from './palette';
+import { hues as h, palette as p } from './palette';
 
 /** Color roles. A screen never asks for "pine": it asks for what the color does. */
 export type Theme = {
@@ -31,7 +31,37 @@ export type Theme = {
   stage: string;
   /** Dims what is behind a sheet or the side panel. */
   scrim: string;
+  /** One hue per category in charts that separate them (ADR 0014), the same one for the same category everywhere. */
+  category: Categories;
 };
+
+export type Categories = {
+  /** Parts of what a step sends: tool schemas, instructions (skills and memory too), history, files. */
+  tools: string;
+  instructions: string;
+  history: string;
+  files: string;
+  /** Input read from the provider's cache. */
+  cache: string;
+  /** Near a limit, such as the context window: a warning, not an error. */
+  warn: string;
+  /** Providers, in order of use. */
+  series: readonly [string, string, string, string];
+};
+
+/** The hues shaded toward the screen's opposite, so each reads at 3:1 as a graphic. */
+function categories(toward: string): Categories {
+  const c = (hue: string) => mix(hue, toward, 0.75);
+  return {
+    tools: c(h.blue),
+    instructions: c(h.amber),
+    history: c(h.teal),
+    files: c(h.violet),
+    cache: c(h.sky),
+    warn: c(h.amber),
+    series: [c(h.indigo), c(h.orange), c(h.teal), c(h.blue)],
+  };
+}
 
 export type ColorRole = { [K in keyof Theme]: Theme[K] extends string ? K : never }[keyof Theme];
 
@@ -56,6 +86,7 @@ export const light: Theme = {
   dataThird: p.mint,
   stage: p.mint,
   scrim: SCRIM,
+  category: categories(p.night),
 };
 
 export const dark: Theme = {
@@ -77,4 +108,5 @@ export const dark: Theme = {
   dataThird: p.nightText,
   stage: p.night,
   scrim: SCRIM,
+  category: categories(p.white),
 };
