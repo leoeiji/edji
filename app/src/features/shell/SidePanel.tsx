@@ -4,7 +4,7 @@ import type { Conversation } from '@/core/chatStore';
 import { groupConversations } from '@/core/chatView';
 import { AGENT_GROUP_TITLE, HEALTH_GROUP_TITLE, isFixed, type Destination } from '@/navigation/destinations';
 import { radius, space, useTheme } from '@/theme';
-import { Button, Edji, Icon, Row, Stack, Text } from '@/ui';
+import { Button, Edji, Icon, Row, Stack, Tag, Text } from '@/ui';
 import { ConversationItem } from './ConversationItem';
 import { PanelItem } from './PanelItem';
 
@@ -21,6 +21,9 @@ type Props = {
   onDelete(id: number): void;
   onSelect(key: string): void;
   onClose(): void;
+  /** Screens and groups (`group:<id>`) on the bottom bar, tagged "na barra" (ADR 0022). */
+  onBar: string[];
+  onEditShortcuts(): void;
 };
 
 /**
@@ -38,8 +41,23 @@ export function SidePanel(props: Props) {
   const [healthOpen, setHealthOpen] = useState(true);
   const groups = groupConversations(props.conversations, Date.now());
 
+  const barTag = (key: string) => (props.onBar.includes(key) ? <Tag label="na barra" tone="outline" /> : null);
+  const groupTrailing = (key: string, open: boolean) => (
+    <Row gap="sm">
+      {barTag(key)}
+      <Icon name={open ? 'up' : 'down'} size={20} color="muted" />
+    </Row>
+  );
   const place = (d: Destination, nested = false) => (
-    <PanelItem key={d.key} label={d.title} strong={!nested} nested={nested} active={d.key === props.activeKey} onPress={() => props.onSelect(d.key)} />
+    <PanelItem
+      key={d.key}
+      label={d.title}
+      strong={!nested}
+      nested={nested}
+      active={d.key === props.activeKey}
+      onPress={() => props.onSelect(d.key)}
+      trailing={barTag(d.key)}
+    />
   );
 
   return (
@@ -78,7 +96,7 @@ export function SidePanel(props: Props) {
               label={AGENT_GROUP_TITLE}
               expanded={agentOpen}
               onPress={() => setAgentOpen((v) => !v)}
-              trailing={<Icon name={agentOpen ? 'up' : 'down'} size={20} color="muted" />}
+              trailing={groupTrailing('group:agent', agentOpen)}
             />
           )}
           {agentOpen && agent.map((d) => place(d, true))}
@@ -88,12 +106,13 @@ export function SidePanel(props: Props) {
               label={HEALTH_GROUP_TITLE}
               expanded={healthOpen}
               onPress={() => setHealthOpen((v) => !v)}
-              trailing={<Icon name={healthOpen ? 'up' : 'down'} size={20} color="muted" />}
+              trailing={groupTrailing('group:health', healthOpen)}
             />
           )}
           {healthOpen && health.map((d) => place(d, true))}
           {plugins.map((d) => place(d))}
           <Divider />
+          <PanelItem strong label="Editar atalhos" onPress={props.onEditShortcuts} accessibilityHint="Escolhe o que fica na barra de baixo" />
           {fixed.map((d) => place(d))}
         </ScrollView>
       </View>
