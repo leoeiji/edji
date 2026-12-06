@@ -57,7 +57,7 @@ jest.mock('../../../modules/edji-assistant', () => ({
   assistantLog: jest.fn(),
 }));
 
-const voice = (id: number, text: string, sessionId = 's-1'): PendingCommand => ({ id, text, createdAt: 0, sessionId, history: [] });
+const voice = (id: number, text: string, sessionId = 's-1'): PendingCommand => ({ id, text, createdAt: 0, sessionId, history: [], audioPath: null });
 
 beforeEach(async () => {
   jest.clearAllMocks();

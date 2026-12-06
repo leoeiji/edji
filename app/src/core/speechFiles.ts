@@ -10,3 +10,8 @@ export async function saveSpeechAudio(audio: ArrayBuffer): Promise<string> {
   await file.write(new Uint8Array(audio));
   return file.uri;
 }
+
+/** Reads the voice session's recording (raw PCM, ADR 0027). The session deletes it. */
+export async function readRecording(path: string): Promise<Uint8Array> {
+  return new File(path.startsWith('file://') ? path : `file://${path}`).bytes();
+}
