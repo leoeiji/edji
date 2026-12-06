@@ -35,3 +35,7 @@ O chat de texto só aceitava texto. Pedir "lança os gastos desse cupom" ou "o q
 - A migração 2 é aditiva: conversas antigas seguem como estavam.
 - Dependências novas com código nativo (`expo-image-picker`, `expo-document-picker`, `expo-file-system`, `expo-image-manipulator`): exigem novo build, não vale OTA. O plugin do `expo-image-picker` **não** pode receber `microphonePermission: false`, porque bloquearia o `RECORD_AUDIO` da voz (há teste no `app.config`).
 - **A verificar em aparelho:** câmera e seletores no S26; HEIC; PDF de vários MB com modelo sem leitura nativa (custo do parser do OpenRouter); o `expo/fetch` mandando o corpo grande em base64; tempo do redimensionamento; a nota de privacidade legível. Se o PDF por parser pago surpreender na fatura, restringir PDF a modelos que o leem direto.
+
+## Emenda (dez/2026): anexos em turnos seguintes
+
+Ver [0027](0027-tokens-na-mesa.md). Imagem e PDF vão inteiros ao modelo por mais 2 turnos; depois, uma linha com o nome e uma nota curta do modelo leve (guardada em `chat_parts.att_note`), e o tool `attachments.read` traz o arquivo de volta só para aquela resposta. O modelo leve recebe o anexo uma vez, para escrever a nota.
