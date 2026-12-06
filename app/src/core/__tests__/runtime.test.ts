@@ -8,6 +8,7 @@ import {
   agentTools,
   messagesFor,
   proactiveTool,
+  FEED_INSTRUCTIONS,
   processPendingCommands,
   processPendingRoutineRuns,
   promptFor,
@@ -293,6 +294,51 @@ describe('processPendingRoutineRuns', () => {
       'Bom dia. Hoje você tem uma reunião às 10h.',
       'edji://chat/42',
     );
+  });
+
+  describe('feed firings (ADR 0030)', () => {
+    const feedOn = async (sql: string) => (sql.includes('plugin_state') ? [{ id: 'feed', enabled: 1 }] : []);
+    const postRow = { id: 5, created_at: 0, topic: 'Seu dia', title: 'Chuva às 17h', summary: 'Leve guarda-chuva.', thumb_json: null, featured: 0, facts_json: '[]', blocks_json: '[]', sources_json: '[]', routine_run_id: 14, read_at: null, saved: 0, feedback: 0 };
+
+    afterEach(() => {
+      mockDb.getAllAsync.mockImplementation(async () => []);
+      mockDb.getFirstAsync.mockReset();
+    });
+
+    it('gives a system routine the reading tools, the sources and feed.publish, and opens the post from the notification', async () => {
+      mockDb.getAllAsync.mockImplementation(feedOn);
+      mockDb.getFirstAsync.mockImplementation(async (sql: string) => (sql.includes('FROM feed_posts WHERE routine_run_id') ? postRow : null));
+      mockNative.pendingRoutineRuns.mockResolvedValueOnce([{ ...run(14, 'feed'), proactive: true, prompt: 'Escreva o resumo da manhã.' }]);
+      mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Publicado.' });
+      await processPendingRoutineRuns();
+      const input = mockedRunAgent.mock.calls[0][0];
+      expect(input.instructions).toBe(`${PROACTIVE_INSTRUCTIONS} ${FEED_INSTRUCTIONS}`);
+      const names = input.tools?.map((t) => t.name) ?? [];
+      expect(names).toEqual(expect.arrayContaining(['feed.publish', 'feed.recent', 'feed.weather', 'feed.news', 'calendar.events', 'memory.search']));
+      expect(names).not.toContain('finance.add');
+      expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(14, 'done', 'Agente respondeu', 'Chuva às 17h', 'edji://feed/5');
+    });
+
+    it('answers in the Edji conversation when the Feed is off', async () => {
+      mockNative.pendingRoutineRuns.mockResolvedValueOnce([{ ...run(15, 'feed'), proactive: true }]);
+      mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Bom dia.' });
+      mockDb.runAsync.mockResolvedValue({ changes: 1, lastInsertRowId: 42 });
+      await processPendingRoutineRuns();
+      const input = mockedRunAgent.mock.calls[0][0];
+      expect(input.instructions).toBe(PROACTIVE_INSTRUCTIONS);
+      expect(input.tools?.map((t) => t.name)).not.toContain('feed.publish');
+      expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(15, 'done', 'Agente respondeu', 'Bom dia.', 'edji://chat/42');
+    });
+
+    it('never gives a routine of the person the memory or the calendar next to a web search', async () => {
+      mockDb.getAllAsync.mockImplementation(feedOn);
+      mockNative.pendingRoutineRuns.mockResolvedValueOnce([run(16, 'feed')]);
+      mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Publicado.' });
+      await processPendingRoutineRuns();
+      const names = mockedRunAgent.mock.calls[0][0].tools?.map((t) => t.name) ?? [];
+      expect(names).toEqual(expect.arrayContaining(['feed.publish', 'feed.recent', 'feed.quote', 'finance.add']));
+      expect(names.filter((n) => /^(memory|calendar|context|screen|routines)\./.test(n))).toEqual([]);
+    });
   });
 
   it('turns a wake-up into a reminder written from the request', () => {

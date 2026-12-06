@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { EdjiAssistant, assistantLog } from '../../../../modules/edji-assistant';
-import { ensureMorningBrief } from '@/plugins/routines/moments';
+import { ensureSystemRoutines } from '@/plugins/routines/moments';
 import { Section, SwitchItem, Text } from '@/ui';
 
 /**
@@ -21,8 +21,8 @@ export function RoutinesSettings() {
   const toggleProactive = (value: boolean) => {
     EdjiAssistant?.setProactiveAllowed(value);
     setProactive(value);
-    // The morning brief is created only now, never before the opt-in.
-    if (value && EdjiAssistant) ensureMorningBrief(EdjiAssistant).catch((e) => assistantLog(`momentos: bom dia não criado: ${String(e)}`));
+    // The system routines are created only now, never before the opt-in (ADR 0030).
+    if (value && EdjiAssistant) ensureSystemRoutines(EdjiAssistant).catch((e) => assistantLog(`rotinas do sistema não criadas: ${String(e)}`));
   };
 
   return (
@@ -34,9 +34,9 @@ export function RoutinesSettings() {
       </Text>
       <SwitchItem title="O Edji pode falar sozinho" value={proactive} onChange={toggleProactive} />
       <Text variant="caption" color="muted">
-        Ligado, o Edji manda o bom dia às 7h nos dias úteis e os lembretes que você pedir, na conversa Edji. Para isso, manda ao provedor do modelo
-        a agenda do dia, o que a memória sabe e o contexto, com você longe do celular. No máximo 5 vezes por dia, e nunca entre 22h e 8h, a
-        não ser num horário que você escolheu.
+        Ligado, o Edji roda as rotinas do sistema (Resumo da manhã às 8h e Fim do dia às 21h, que vão para o Feed; dá para desligar cada uma
+        em Rotinas) e os lembretes que você pedir. Para isso, manda ao provedor do modelo a agenda do dia, o que a memória sabe e o contexto,
+        com você longe do celular. No máximo 5 vezes por dia, e nunca entre 22h e 8h, a não ser num horário que você escolheu.
       </Text>
     </Section>
   );

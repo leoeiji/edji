@@ -13,6 +13,12 @@ describe('parseDeepLink', () => {
     expect(parseDeepLink('edji://skills/sem_ponto')).toBeNull();
   });
 
+  it('reads a post of the Feed (ADR 0030)', () => {
+    expect(parseDeepLink('edji://feed/42')).toEqual({ kind: 'post', id: 42 });
+    expect(parseDeepLink('edji://feed')).toEqual({ kind: 'screen', screen: 'feed' });
+    expect(parseDeepLink('edji://feed/abc')).toBeNull();
+  });
+
   it('ignores other links', () => {
     expect(parseDeepLink('https://exemplo.com')).toBeNull();
     expect(parseDeepLink('edji://chat/abc/def')).toBeNull();

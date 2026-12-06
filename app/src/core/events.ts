@@ -43,3 +43,25 @@ export function takeAsk(): string | null {
   pendingAsk = null;
   return text;
 }
+
+/** Topic of a screen's pending target: `shell:target:<screen>`. */
+export const targetTopic = (screen: string) => `shell:target:${screen}`;
+
+const pendingTargets = new Map<string, string>();
+
+/**
+ * Leaves something for a screen to open (a post of the Feed from its
+ * notification, ADR 0030): the Shell calls it before going there, and the
+ * screen takes it on mount or on its topic.
+ */
+export function openTarget(screen: string, target: string): void {
+  pendingTargets.set(screen, target);
+  emitChanged(targetTopic(screen));
+}
+
+/** What [openTarget] left for [screen], once. */
+export function takeTarget(screen: string): string | null {
+  const target = pendingTargets.get(screen) ?? null;
+  pendingTargets.delete(screen);
+  return target;
+}

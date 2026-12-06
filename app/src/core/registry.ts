@@ -52,6 +52,8 @@ export function validatePlugins(plugins: Plugin[]): void {
       if (!t.label?.trim()) throw new Error(`Tool "${t.name}" needs a label`);
       if (tools.has(t.name)) throw new Error(`Duplicate tool "${t.name}"`);
       tools.add(t.name);
+      // A routine action runs with no model and no network (ADR 0005); a web read is neither, nor a local read.
+      if (t.web && (t.routineAction || t.readOnly)) throw new Error(`Tool "${t.name}": a web tool can't be readOnly or a routine action`);
       if (t.routineAction) {
         if (p.id === 'routines') throw new Error(`Tool "${t.name}": routines tools can't be routine actions`);
         for (const [key, schema] of Object.entries(t.parameters.properties)) {

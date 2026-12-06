@@ -148,6 +148,20 @@ describe('routines tools', () => {
     expect(await tools['routines.delete'].run({ id: 'r1' }, ctx)).toEqual({ ok: true, reply: 'Rotina apagada.' });
   });
 
+  it('only turns a system routine on or off (ADR 0030)', async () => {
+    const { backend } = fakeBackend();
+    const tools = toolsWith(backend);
+    await tools['routines.create'].run({ routine: { name: 'Carro', trigger: car, actions: [spotify] } }, ctx);
+    (await backend.listRoutines())[0].createdBy = 'edji';
+    expect(await tools['routines.delete'].run({ id: 'r1' }, ctx)).toEqual({ ok: false, reply: TOOL_REPLIES.system });
+    expect(await tools['routines.update'].run({ id: 'r1', routine: { name: 'Carro', trigger: car, actions: [spotify] } }, ctx)).toEqual({
+      ok: false,
+      reply: TOOL_REPLIES.system,
+    });
+    expect(backend.deleteRoutine).not.toHaveBeenCalled();
+    expect(await tools['routines.set_enabled'].run({ id: 'r1', enabled: false }, ctx)).toEqual({ ok: true, reply: 'Rotina desativada.' });
+  });
+
   it('finds apps, paired devices, the current Wi-Fi and saved places', async () => {
     const { backend } = fakeBackend(['nearby_devices']);
     const tools = toolsWith(backend);

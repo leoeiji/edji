@@ -353,7 +353,7 @@ function parseAction(input: unknown, refs: Refs, ctx: DraftContext): Action {
       return {
         kind: 'ask_agent',
         prompt: template(prompt, refs, 'o pedido ao agente'),
-        reply: oneOf(input.reply, ['silent', 'notify', 'conversation'] as const, DRAFT_ERRORS.badReply),
+        reply: oneOf(input.reply, ['silent', 'notify', 'conversation', 'feed'] as const, DRAFT_ERRORS.badReply),
       };
     }
     case 'run_tool':

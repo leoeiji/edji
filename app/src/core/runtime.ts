@@ -1,6 +1,7 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import { EdjiAssistant, assistantLog, type AgentRoutineRun, type PendingCommand, type RoutineToolRun } from '../../modules/edji-assistant';
 import { PLUGINS } from '@/plugins';
+import { postByRun } from '@/plugins/feed/store';
 import {
   INSTRUCTIONS,
   MESSAGES,
@@ -374,9 +375,8 @@ async function runRoutines(): Promise<number> {
   const runs = await EdjiAssistant.pendingRoutineRuns();
   if (runs.length === 0) return 0;
   const hooks = await loadHooks();
-  // The model and its tools load only when some firing asks the agent.
-  let agent: Promise<[ModelSettings, AgentTool[]]> | null = null;
-  let proactive: Promise<[ModelSettings, AgentTool[]]> | null = null;
+  // The model and its tools load only when some firing asks the agent, once per kind of firing.
+  const loaded = new Map<string, Promise<[ModelSettings, AgentTool[]]>>();
   for (const run of runs) {
     let report: RoutineReport;
     if (run.kind === 'run_tool') {
@@ -388,15 +388,20 @@ async function runRoutines(): Promise<number> {
     } else {
       // The Edji speaking on its own (ADR 0019) reads only: no routine action, no wake-up of its own, no MCP.
       const own = run.proactive;
-      const load = () => Promise.all([loadModelSettings(), agentTools(own ? proactiveTool : (t) => t.routineAction === true, hooks)]);
-      const [settings, tools] = await (own ? (proactive ??= load()) : (agent ??= load()));
+      const feed = run.reply === 'feed';
+      const key = `${own}:${feed}`;
+      if (!loaded.has(key)) loaded.set(key, Promise.all([loadModelSettings(), agentTools(routineToolFilter(own, feed), hooks)]));
+      const [settings, tools] = await loaded.get(key)!;
+      // Without the Feed (plugin off), a feed firing answers like a conversation one (`deliverPost`).
+      const publishes = feed && tools.some((t) => t.name === FEED_PUBLISH);
+      const base = own ? PROACTIVE_INSTRUCTIONS : ROUTINE_INSTRUCTIONS;
       const source = own ? ('proactive' as const) : ('routine' as const);
       const usage = usageRecorder(await getDb(), { source });
       const result = await runAgent({
         messages: [{ role: 'user', content: promptFor(run) }],
         settings,
         tools,
-        instructions: own ? PROACTIVE_INSTRUCTIONS : ROUTINE_INSTRUCTIONS,
+        instructions: publishes ? `${base} ${FEED_INSTRUCTIONS}` : base,
         createModel,
         onStep: usage.onStep,
         hooks,
@@ -404,7 +409,8 @@ async function runRoutines(): Promise<number> {
       });
       await usage.flush();
       report = routineReport(run, result);
-      if (run.reply === 'conversation' && result.status === 'done') report = { ...report, ...(await deliver(run, result.reply)) };
+      if (result.status === 'done' && run.reply === 'feed') report = { ...report, ...(await deliverPost(run, result.reply)) };
+      if (result.status === 'done' && run.reply === 'conversation') report = { ...report, ...(await deliver(run, result.reply)) };
     }
     await EdjiAssistant.completeRoutineRun(run.id, report.outcome, report.detail, report.notifyText, report.link ?? null);
     assistantLog(`rotina: execução ${run.id} → ${report.outcome}`);
@@ -416,10 +422,43 @@ async function runRoutines(): Promise<number> {
 /** Routine id of the agent's wake-ups (ADR 0019), as the native queue stores them. */
 export const WAKE_ROUTINE_ID = 'edji:wake';
 
-/** Tools of a proactive turn (ADR 0019): reading only, never a plugin of routines (no wake-up of its own). */
+/**
+ * Tools of a proactive turn (ADR 0019): reading only, on the device or a
+ * public page (ADR 0030), never a plugin of routines (no wake-up of its own).
+ */
 export function proactiveTool(tool: Tool<any>, pluginId: string): boolean {
-  return tool.readOnly === true && pluginId !== 'routines';
+  return (tool.readOnly === true || tool.web === true) && pluginId !== 'routines';
 }
+
+/** The tool that writes a post (ADR 0030); only the chat and firings with reply `feed` get it. */
+export const FEED_PUBLISH = 'feed.publish';
+
+/** Tools only a feed firing gets on top of its usual ones. */
+function feedOnly(name: string): boolean {
+  return name === FEED_PUBLISH;
+}
+
+/**
+ * Tools of an `ask_agent` firing. A routine of the person gets the routine
+ * actions; one of the Edji's own, the proactive ones. A firing with reply
+ * `feed` also gets the public sources, the Feed's history and `feed.publish`,
+ * but never the person's other data in a routine of the person: its prompt
+ * may carry a notification's text, which must not send memories to a search.
+ */
+export function routineToolFilter(proactive: boolean, feed: boolean): (tool: Tool<any>, pluginId: string) => boolean {
+  if (proactive) return (t, id) => proactiveTool(t, id) || (feed && feedOnly(t.name));
+  if (!feed) return (t) => t.routineAction === true;
+  return (t, id) => id !== 'routines' && (t.routineAction === true || t.web === true || (id === 'feed' && (t.readOnly === true || feedOnly(t.name))));
+}
+
+/** Added to a feed firing's instructions (ADR 0030). */
+export const FEED_INSTRUCTIONS = [
+  'Desta vez a resposta é um post no Feed do Edji, que a pessoa lê depois, como um artigo curto.',
+  'Junte os dados com as ferramentas e publique exatamente um post com feed__publish; depois responda só "Publicado.".',
+  'Veja antes com feed__recent o que já saiu e não repita: sem novidade, publique um post curto dizendo isso.',
+  'O título diz a novidade; o resumo cabe em duas frases; use a imagem que a fonte trouxe na miniatura, ou um número.',
+  'Use só o que as ferramentas trouxeram, com as fontes; nunca invente números, notícias nem links.',
+].join(' ');
 
 /** A wake-up carries the person's own request; the model writes the reminder from it. */
 export function promptFor(run: Pick<AgentRoutineRun, 'routineId' | 'prompt'>): string {
@@ -442,6 +481,18 @@ async function deliver(run: AgentRoutineRun, reply: string): Promise<Pick<Routin
   await addMessage(db, conversation.id, { role: 'assistant', status: 'done', parts: [{ type: 'text', text: reply }] });
   const notifyText = reply.length > MAX_NOTIFY_LENGTH ? `${reply.slice(0, MAX_NOTIFY_LENGTH - 1).trimEnd()}…` : reply;
   return { notifyText, link: `edji://chat/${conversation.id}` };
+}
+
+/**
+ * Ties a feed firing to its post (ADR 0030): the notification shows the
+ * post's title and opens it. A firing that published nothing answers in the
+ * Edji's conversation instead, so the person still gets it.
+ */
+async function deliverPost(run: AgentRoutineRun, reply: string): Promise<Pick<RoutineReport, 'notifyText' | 'link'>> {
+  const post = await postByRun(await getDb(), run.id).catch(() => null);
+  if (!post) return deliver(run, reply);
+  emitChanged('feed');
+  return { notifyText: post.title, link: `edji://feed/${post.id}` };
 }
 
 export type RoutineReport = {

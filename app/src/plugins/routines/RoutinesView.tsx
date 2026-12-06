@@ -34,7 +34,7 @@ export function RoutinesView() {
   return (
     <Screen onRefresh={reload}>
       {routine ? (
-        <RoutineDetail routine={routine} data={data} onBack={() => setSelected(null)} />
+        <RoutineDetail routine={routine} data={data} onBack={() => setSelected(null)} onChanged={reload} />
       ) : readyRoutine ? (
         <ReadyDetail routine={readyRoutine} statuses={data.statuses} onBack={() => setReady(null)} />
       ) : (

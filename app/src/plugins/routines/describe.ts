@@ -115,6 +115,7 @@ export function describeAction(action: Action): string {
         dnd: 'ligar o Não perturbe',
       }[action.mode];
     case 'ask_agent':
+      if (action.reply === 'feed') return 'pedir ao agente um post no Feed';
       if (action.reply === 'conversation') return 'perguntar ao agente e mandar a resposta na conversa Edji';
       return action.reply === 'notify' ? 'perguntar ao agente e avisar a resposta' : 'perguntar ao agente';
     case 'run_tool':

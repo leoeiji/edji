@@ -96,6 +96,13 @@ export type Tool<P = Record<string, unknown>> = {
    */
   readOnly?: boolean;
   /**
+   * Reads a public page on the internet (ADR 0030), sending only the query
+   * (a city, a search, a ticker): no account, no key and no data of the
+   * person. Turning its plugin on is the opt-in. A proactive turn gets it
+   * along with the `readOnly` tools; a routine never calls it directly.
+   */
+  web?: boolean;
+  /**
    * Whether this call waits for the person first (ADR 0020): checked before it
    * runs. In the chat the turn pauses on the approval card (ADR 0013); where
    * nobody can answer (an unsaved voice session), the call refuses to run.

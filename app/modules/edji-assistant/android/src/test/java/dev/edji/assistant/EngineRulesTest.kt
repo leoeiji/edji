@@ -189,6 +189,15 @@ class EngineRulesTest {
     }
 
     @Test
+    fun `accepts the feed reply (ADR 0030)`() {
+        val draft = JSONObject().put("name", "Resumo da manhã")
+            .put("trigger", JSONObject().put("kind", "time").put("at", "08:00"))
+            .put("actions", JSONArray().put(JSONObject().put("kind", "ask_agent").put("prompt", "Escreva o resumo da manhã.").put("reply", "feed")))
+        val clean = RoutineJson.validate(draft, emptySet())
+        assertEquals("feed", clean.getJSONArray("actions").getJSONObject(0).getString("reply"))
+    }
+
+    @Test
     fun `keys a notification firing by routine, notification_id and posted_at (issue 28)`() {
         val id = EngineRules.notificationDedupeKey("0|com.bank|7|null|10123", 1_765_000_000_000)
         assertEquals("0|com.bank|7|null|10123|1765000000000", id)

@@ -1,6 +1,7 @@
 import { missingPermissions, permissionById } from '@/core/permissions';
 import { formatWhen } from '@/core/when';
-import { BackLink, Mark, Row, Section, Stack, Text } from '@/ui';
+import { EdjiAssistant } from '../../../../modules/edji-assistant';
+import { BackLink, Mark, Row, Section, Stack, SwitchItem, Text } from '@/ui';
 import { describeAction, describeStep, describeTrigger } from '../describe';
 import { runLabel } from '../format';
 import { placeNameIn } from '../places';
@@ -11,8 +12,13 @@ import { EnabledTag } from './RoutineList';
 
 const MAX_SHOWN = 10;
 
-/** A routine, read-only: trigger, steps, actions, permissions, open failures and last runs. */
-export function RoutineDetail({ routine: r, data, onBack }: { routine: Routine; data: RoutinesData; onBack(): void }) {
+type Props = { routine: Routine; data: RoutinesData; onBack(): void; onChanged(): void };
+
+/**
+ * A routine, read-only: trigger, steps, actions, permissions, open failures
+ * and last runs. A system routine (ADR 0030) has a switch, its only change.
+ */
+export function RoutineDetail({ routine: r, data, onBack, onChanged }: Props) {
   const required = requiredPermissions(r);
   const missing = missingPermissions(required, data.statuses);
   const runs = data.runs.filter((run) => run.routineId === r.id).slice(0, MAX_SHOWN);
@@ -24,10 +30,19 @@ export function RoutineDetail({ routine: r, data, onBack }: { routine: Routine; 
       <Row>
         <EnabledTag enabled={r.enabled} />
         <Text variant="caption" color="muted" grow>
-          {r.createdBy === 'edji' ? 'Momento do Edji, criado ' : `Criada ${r.createdBy === 'agent' ? 'pelo Edji ' : ''}`}em{' '}
+          {r.createdBy === 'edji' ? 'Rotina do sistema, criada ' : `Criada ${r.createdBy === 'agent' ? 'pelo Edji ' : ''}`}em{' '}
           {formatWhen(r.createdAt).toLowerCase()}
         </Text>
       </Row>
+      {r.createdBy === 'edji' && (
+        <SwitchItem
+          title="Ligada"
+          value={r.enabled}
+          onChange={(on) => {
+            EdjiAssistant?.setRoutineEnabled(r.id, on).then(onChanged, onChanged);
+          }}
+        />
+      )}
 
       <Section title="Quando">
         <Text>{describeTrigger(r.trigger, { placeName: placeNameIn(data) })}</Text>
