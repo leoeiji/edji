@@ -71,6 +71,12 @@ export type Tool<P = Record<string, unknown>> = {
   /** [call] says who called (ADR 0011): chat, voice, routine; absent when the app calls a tool itself. */
   run(params: P, ctx: PluginContext, call?: ToolCall): Promise<ToolResult>;
   /**
+   * Skill ids (`<pluginId>.<skillId>`) that unlock it (ADR 0027): in a chat or
+   * voice turn its schema goes to the model only once one of them was loaded
+   * in the conversation, so a big schema is not paid for on every request.
+   */
+  afterSkills?: string[];
+  /**
    * A routine may call it with no model and nobody present (`run_tool`, ADR
    * 0005). Only local tools (no network) with flat parameters (string,
    * number, integer, boolean); the handler must validate its input and

@@ -83,6 +83,8 @@ export type AgentTool = {
   needsApproval?: boolean | ((params: Record<string, unknown>) => Promise<boolean>);
   /** Calling it keeps the whole turn out of the memory (see `Tool.keepOutOfMemory`). */
   keepOutOfMemory?: boolean;
+  /** Offered only once one of these skills was loaded in the conversation (see `Tool.afterSkills`). */
+  afterSkills?: string[];
   /**
    * [call] carries the model's tool call id and the turn's origin, for the
    * plugins' tool hooks (ADR 0011). [files]: attachments to show the model
@@ -303,6 +305,9 @@ async function streamTurn(
   const inputs = new Map<string, Record<string, unknown>>();
   // Files a tool loaded in this step, for the model's next step only.
   const loaded: ModelAttachment[] = [];
+  // Skills read so far in the conversation: they unlock the tools that wait for them (ADR 0027).
+  const skillsRead = loadedSkills(messages);
+  const gate = toolGate(tools ?? [], skillsRead);
   for (const m of messages) {
     if (m.role === 'assistant') for (const p of m.parts ?? []) if (p.type === 'tool' && p.state === 'approval') inputs.set(p.id, p.input);
   }
@@ -314,9 +319,9 @@ async function streamTurn(
       messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
       ...(tools?.length
         ? {
-            tools: toToolSet(tools, outcomes, origin, surfaces, undos, loaded),
+            tools: toToolSet(tools, outcomes, origin, surfaces, undos, loaded, skillsRead),
             stopWhen: isStepCount(MAX_STEPS),
-            prepareStep: ({ messages: sent }: { messages: ModelMessage[] }) => withLoadedFiles(sent, loaded.splice(0)),
+            prepareStep: ({ messages: sent }: { messages: ModelMessage[] }) => ({ ...withLoadedFiles(sent, loaded.splice(0)), ...gate() }),
           }
         : {}),
       abortSignal: signal,
@@ -387,7 +392,7 @@ async function streamTurn(
 }
 
 /**
- * Prompt cache hints per provider (ADR 0026): OpenRouter keeps a conversation
+ * Prompt cache hints per provider (ADR 0027): OpenRouter keeps a conversation
  * on the same upstream provider from its first request (`session_id`) and
  * turns on Anthropic's automatic caching (`cache_control`, which Anthropic
  * models need); ChatGPT gets the conversation as `prompt_cache_key`. The key
@@ -521,6 +526,34 @@ export function toModelMessages(history: ChatMessage[], { withTools = true }: { 
   return out;
 }
 
+/** The core tool that reads a skill (ADR 0010). */
+const SKILLS_LOAD = 'skills.load';
+
+/** Ids of the skills read in earlier turns of the conversation. */
+export function loadedSkills(history: ChatMessage[]): Set<string> {
+  const out = new Set<string>();
+  for (const m of history) {
+    if (m.role !== 'assistant') continue;
+    for (const p of m.parts ?? []) if (p.type === 'tool' && p.name === SKILLS_LOAD && p.state === 'done' && typeof p.input.id === 'string') out.add(p.input.id);
+  }
+  return out;
+}
+
+/**
+ * The step's `activeTools` (ADR 0027): every tool but those still waiting for
+ * a skill that was not read yet. Nothing to say (`{}`) when no tool waits, or
+ * when `skills.load` is not on offer (routines), so they keep every tool.
+ */
+export function toolGate(tools: AgentTool[], skillsRead: Set<string>): () => { activeTools?: string[] } {
+  const gated = tools.filter((t) => t.afterSkills?.length);
+  if (gated.length === 0 || !tools.some((t) => t.name === SKILLS_LOAD)) return () => ({});
+  return () => {
+    const waiting = new Set(gated.filter((t) => !t.afterSkills!.some((s) => skillsRead.has(s))).map((t) => t.name));
+    if (waiting.size === 0) return {};
+    return { activeTools: tools.filter((t) => !waiting.has(t.name)).map((t) => t.modelName ?? modelToolName(t.name)) };
+  };
+}
+
 /**
  * The step's messages plus, when a tool loaded files in the step before, one
  * user message with them after the tool results. The SDK carries it into the
@@ -557,6 +590,7 @@ function toToolSet(
   surfaces: Map<string, Surface>,
   undos: Map<string, ToolUndo>,
   loaded: ModelAttachment[] = [],
+  skillsRead: Set<string> = new Set(),
 ): ToolSet {
   return Object.fromEntries(
     tools.map((t) => [
@@ -572,6 +606,7 @@ function toToolSet(
             if (result.surface) surfaces.set(toolCallId, result.surface);
             if (result.ok && result.undo) undos.set(toolCallId, result.undo);
             if (result.ok && result.files?.length) loaded.push(...result.files);
+            if (result.ok && t.name === SKILLS_LOAD && typeof params.id === 'string') skillsRead.add(params.id);
             return result.reply;
           } catch {
             outcomes.set(toolCallId, false);

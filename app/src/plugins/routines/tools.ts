@@ -267,6 +267,7 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
     {
       name: 'routines.create',
       label: 'Criar rotina',
+      afterSkills: ['routines.create_routine', 'routines.fix_failure'],
       description:
         `Cria uma rotina que já nasce ativa: um gatilho, até ${MAX_STEPS} etapas e de 1 a ${MAX_ACTIONS} ações em ordem. ` +
         'Antes, descubra pacotes com routines.find_app e aparelhos, redes ou lugares com routines.find_target. ' +
@@ -282,6 +283,7 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
     {
       name: 'routines.update',
       label: 'Alterar rotina',
+      afterSkills: ['routines.create_routine', 'routines.fix_failure'],
       description:
         'Troca uma rotina inteira (nome, gatilho, etapas, ações e exemplos) pelo id, mantendo se está ativa. ' +
         'Mande a rotina completa, não só o que mudou. Use para consertar uma rotina que falhou; depois reprocesse com routines.retry_failure.',
@@ -297,6 +299,7 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
     {
       name: 'routines.test',
       label: 'Testar rotina',
+      afterSkills: ['routines.create_routine', 'routines.fix_failure'],
       description:
         'Testa uma rotina sem salvar nem executar nada, no mesmo motor das execuções reais: roda os exemplos dela, ' +
         'as amostras (saídas do gatilho) e as entradas guardadas de falhas. Mostra a saída de cada etapa e o que cada ação receberia.',

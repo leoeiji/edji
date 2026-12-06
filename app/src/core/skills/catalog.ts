@@ -39,6 +39,7 @@ export function catalogText(skills: Skill[]): string {
   return [
     'Skills: instruções que você pode ler com a ferramenta skills__load (parâmetro id) antes de agir.',
     'Carregue uma só quando o pedido combinar com o "quando usar" dela, e siga o que ela diz.',
+    'Algumas ferramentas (como criar, alterar e testar rotinas) só aparecem depois de carregar a skill delas.',
     ...active.map((s) => `- ${s.id}: ${s.name}. ${s.when}`),
   ].join('\n');
 }
