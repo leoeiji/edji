@@ -14,6 +14,7 @@ import {
   messageAttachments,
   savePart,
   setAttachmentNote,
+  setMessageStamp,
   setMessageStatus,
   settleTitle,
   userContent,
@@ -89,7 +90,7 @@ export async function runPersistedTurn(input: TurnInput): Promise<TurnResult> {
   input.onStored?.(userMessageId);
   const messageId = await addMessage(db, conversationId, { role: 'assistant', status: 'streaming', parts: [], now: now() });
   const messages: ChatMessage[] = [...history, { role: 'user', content: userContent(userParts), ...(current.length ? { attachments: current } : {}) }];
-  return streamReply(withAttachmentTool(input, stored, KEEP_FULL_TURNS), messageId, messages, []);
+  return streamReply(withAttachmentTool(input, stored, KEEP_FULL_TURNS), messageId, messages, [], userMessageId);
 }
 
 /**
@@ -108,7 +109,8 @@ export async function resumePersistedTurn(input: ResumeInput): Promise<TurnResul
   const messages = historyFor(upTo, await earlierAttachments(upTo, input.reader, KEEP_FULL_TURNS + 1));
   await setMessageStatus(db, messageId, 'streaming');
   const parts = paused.parts.filter((p): p is AssistantPart => p.type === 'text' || p.type === 'tool');
-  return streamReply(withAttachmentTool(input, upTo, KEEP_FULL_TURNS + 1), messageId, messages, parts);
+  const asked = upTo.findLast((m) => m.role === 'user');
+  return streamReply(withAttachmentTool(input, upTo, KEEP_FULL_TURNS + 1), messageId, messages, parts, asked?.id);
 }
 
 /**
@@ -207,6 +209,7 @@ async function streamReply(
   messageId: number,
   messages: ChatMessage[],
   initial: AssistantPart[],
+  userMessageId?: number,
 ): Promise<TurnResult> {
   const { db, conversationId } = input;
   const now = input.now ?? Date.now;
@@ -242,6 +245,10 @@ async function streamReply(
     onActivity: input.onActivity,
     hooks: input.hooks,
     origin,
+    ...(input.now ? { now: input.now } : {}),
+    onStamp: (stamp) => {
+      if (userMessageId !== undefined) write(() => setMessageStamp(db, userMessageId, stamp));
+    },
     onStep: (m) => {
       const at = now();
       write(() => recordStep(db, origin, m, at));

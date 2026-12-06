@@ -90,6 +90,12 @@ export const CHAT_MIGRATIONS: Migration[] = [
     version: 6,
     sql: `ALTER TABLE chat_parts ADD COLUMN att_note TEXT;`,
   },
+  {
+    // The "Agora" line (and the plugins' context) a user message went to the model with: sent the same on later
+    // turns, so the provider's prompt cache keeps the whole history and not just what came before it.
+    version: 7,
+    sql: `ALTER TABLE chat_messages ADD COLUMN model_stamp TEXT;`,
+  },
 ];
 
 /** A stored part: what the assistant says and does, a file the user attached, or a button they tapped. */
@@ -124,6 +130,8 @@ export type StoredMessage = {
   status: MessageStatus;
   createdAt: number;
   parts: ChatPart[];
+  /** User messages: the lines the model read before the text (see migration 7). */
+  stamp?: string;
 };
 
 type ConversationRow = {
@@ -340,8 +348,8 @@ type PartRow = {
 
 /** The messages of a conversation, oldest first, with their parts in order. */
 export async function loadMessages(db: SQLiteDatabase, conversationId: number): Promise<StoredMessage[]> {
-  const messages = await db.getAllAsync<{ id: number; role: 'user' | 'assistant'; status: MessageStatus; created_at: number }>(
-    'SELECT id, role, status, created_at FROM chat_messages WHERE conversation_id = ? ORDER BY id',
+  const messages = await db.getAllAsync<{ id: number; role: 'user' | 'assistant'; status: MessageStatus; created_at: number; model_stamp: string | null }>(
+    'SELECT id, role, status, created_at, model_stamp FROM chat_messages WHERE conversation_id = ? ORDER BY id',
     conversationId,
   );
   const parts = await db.getAllAsync<PartRow>(
@@ -355,7 +363,19 @@ export async function loadMessages(db: SQLiteDatabase, conversationId: number): 
     list.push(toPart(p));
     byMessage.set(p.message_id, list);
   }
-  return messages.map((m) => ({ id: m.id, role: m.role, status: m.status, createdAt: m.created_at, parts: byMessage.get(m.id) ?? [] }));
+  return messages.map((m) => ({
+    id: m.id,
+    role: m.role,
+    status: m.status,
+    createdAt: m.created_at,
+    parts: byMessage.get(m.id) ?? [],
+    ...(m.model_stamp ? { stamp: m.model_stamp } : {}),
+  }));
+}
+
+/** Stores the lines a user message went to the model with, once: a resumed turn keeps the first ones. */
+export async function setMessageStamp(db: SQLiteDatabase, messageId: number, stamp: string): Promise<void> {
+  await db.runAsync('UPDATE chat_messages SET model_stamp = ? WHERE id = ? AND model_stamp IS NULL', stamp, messageId);
 }
 
 function toPart(p: PartRow): ChatPart {
@@ -466,7 +486,7 @@ export function historyFor(messages: StoredMessage[], attachments: Map<number, M
   for (const m of messages) {
     if (m.role === 'user') {
       const loaded = attachments.get(m.id);
-      out.push({ role: 'user', content: userContent(m.parts), ...(loaded?.length ? { attachments: loaded } : {}) });
+      out.push({ role: 'user', content: userContent(m.parts), ...(loaded?.length ? { attachments: loaded } : {}), ...(m.stamp ? { stamp: m.stamp } : {}) });
     } else if (m.status === 'done' || m.status === 'cancelled' || m.status === 'approval') {
       const parts = m.parts.filter((p): p is AssistantPart => p.type === 'text' || p.type === 'tool');
       if (parts.length === 0) continue;

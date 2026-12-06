@@ -1,6 +1,7 @@
 import { APICallError, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import {
+  cacheOptions,
   CHAT_INSTRUCTIONS,
   INSTRUCTIONS,
   INTERRUPTED_TOOL,
@@ -507,5 +508,33 @@ describe('hooks', () => {
     await runAgent({ messages: ask('oi'), settings: { connections: { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null }, model: 'a/b' }, createModel: () => textModel(['x']), hooks });
     expect(hooks.turnStart).not.toHaveBeenCalled();
     expect(emitted).toEqual([]);
+  });
+});
+
+describe('cacheOptions', () => {
+  it('pins OpenRouter to one upstream per conversation and turns on Anthropic caching only for Anthropic models', () => {
+    expect(cacheOptions('anthropic/claude-sonnet-5-5', { conversationId: 7 })).toEqual({
+      openrouter: { session_id: 'edji-c7', cache_control: { type: 'ephemeral' } },
+    });
+    expect(cacheOptions('openai/gpt-5.5', { conversationId: 7 })).toEqual({ openrouter: { session_id: 'edji-c7' } });
+    expect(cacheOptions('anthropic/claude-haiku-5-5', {})).toEqual({ openrouter: { cache_control: { type: 'ephemeral' } } });
+  });
+
+  it('gives ChatGPT the conversation as its cache key and local servers nothing', () => {
+    expect(cacheOptions('chatgpt:gpt-5.5', { conversationId: 3 })).toEqual({ openai: { promptCacheKey: 'edji-c3' } });
+    expect(cacheOptions('chatgpt:gpt-5.5', {})).toEqual({});
+    expect(cacheOptions('local:llama3.2', { conversationId: 3 })).toEqual({});
+  });
+});
+
+describe('stamps', () => {
+  it('send an earlier message with the lines it first went with, and stamp only a message that has none', () => {
+    const sent = toModelMessages([
+      { role: 'user', content: 'oi', stamp: 'Agora: ontem' },
+      { role: 'assistant', content: 'Oi.' },
+      { role: 'user', content: 'e hoje?' },
+    ]);
+    expect(sent[0]).toEqual({ role: 'user', content: 'Agora: ontem\n\noi' });
+    expect(sent[2]).toEqual({ role: 'user', content: 'e hoje?' });
   });
 });

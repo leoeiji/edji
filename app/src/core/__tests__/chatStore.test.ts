@@ -41,7 +41,7 @@ const count = async (table: string) => (await db.getFirstAsync<{ n: number }>(`S
 describe('chat migrations', () => {
   it('apply once and record the version', async () => {
     await applyMigrations(db, CHAT_SCHEMA_ID, CHAT_MIGRATIONS); // second run is a no-op, not a "table exists" error
-    expect(await db.getFirstAsync('SELECT version FROM plugin_schema WHERE id = ?', CHAT_SCHEMA_ID)).toEqual({ version: 6 });
+    expect(await db.getFirstAsync('SELECT version FROM plugin_schema WHERE id = ?', CHAT_SCHEMA_ID)).toEqual({ version: 7 });
   });
 });
 

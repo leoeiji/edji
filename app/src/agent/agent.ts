@@ -1,11 +1,11 @@
-import { APICallError, isStepCount, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
+import { APICallError, isStepCount, jsonSchema, streamText, tool, type JSONValue, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { nowLine } from '@/core/dates';
 import type { Surface } from '@/core/a2ui/types';
 import type { ParameterSchema, ToolResult, ToolUndo } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
 import { failedStepMetrics, stepMetrics, type StepMetrics } from './metrics';
-import { readiness, type Connections, type CreateModel } from './providers';
+import { parseModelRef, readiness, type Connections, type CreateModel } from './providers';
 import type { ModelSettings } from './settings';
 
 /**
@@ -44,7 +44,13 @@ export type AssistantPart = TextPart | ToolPart;
  * to the model on later turns.
  */
 export type ChatMessage =
-  | { role: 'user'; content: string; attachments?: ModelAttachment[] }
+  | {
+      role: 'user';
+      content: string;
+      attachments?: ModelAttachment[];
+      /** The "Agora" and context lines this message first went to the model with; sent again the same way. */
+      stamp?: string;
+    }
   | { role: 'assistant'; content: string; parts?: AssistantPart[] };
 
 /** Live progress of a tool call, for the chat card and the voice chip. */
@@ -118,6 +124,12 @@ export type AgentInput = {
   origin?: HookOrigin;
   /** The clock for the "agora" line; injected in tests. */
   now?: () => number;
+  /**
+   * Called with the lines the newest user message goes to the model with
+   * (chat and voice), so the caller stores them and sends them the same on
+   * later turns. Not called when that message already has its [stamp].
+   */
+  onStamp?(stamp: string): void;
 };
 
 /** System instructions, in the brandbook tone: short, direct Portuguese for a small screen. */
@@ -219,6 +231,10 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   const inHistory = origin.source === 'chat' || origin.source === 'voice';
   const called: string[] = [];
   const turnLines = start ? [nowLine(at), ...start.context].join('\n') : '';
+  // A resumed turn already went out with its lines: reuse them, or the prompt cache would miss.
+  const lastUser = messages.findLast((m) => m.role === 'user');
+  const stamped = inHistory && lastUser?.role === 'user' && Boolean(lastUser.stamp);
+  if (start && inHistory && !stamped) input.onStamp?.(turnLines);
   const result: AgentResult =
     start === null
       ? { status: 'cancelled', reply: '' }
@@ -228,7 +244,7 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
           settings.model,
           inHistory ? start.instructions : `${start.instructions}\n\n${turnLines}`,
           called,
-          inHistory ? turnLines : null,
+          inHistory && !stamped ? turnLines : null,
         );
   const keepOut = (tools ?? []).some((t) => t.keepOutOfMemory && called.includes(t.name));
   hooks.emit({
@@ -305,6 +321,7 @@ async function streamTurn(
         : {}),
       abortSignal: signal,
       maxRetries: 1,
+      providerOptions: cacheOptions(model, origin),
       onError: () => {}, // errors are read from fullStream below; the default logs to console.error
       ...stepCallbacks(withStepHook(onStep, hooks, origin)),
     });
@@ -367,6 +384,29 @@ async function streamTurn(
   const reply = text.trim();
   if (waiting > 0) return { status: 'approval', reply: reply || MESSAGES.approval };
   return reply ? { status: 'done', reply } : { status: 'failed', reply: MESSAGES.empty };
+}
+
+/**
+ * Prompt cache hints per provider (ADR 0026): OpenRouter keeps a conversation
+ * on the same upstream provider from its first request (`session_id`) and
+ * turns on Anthropic's automatic caching (`cache_control`, which Anthropic
+ * models need); ChatGPT gets the conversation as `prompt_cache_key`. The key
+ * is the conversation's local number, nothing about the person. Local
+ * servers get nothing: some refuse fields they do not know.
+ */
+export function cacheOptions(model: string, origin: Pick<HookOrigin, 'conversationId'>): Record<string, Record<string, JSONValue>> {
+  const { provider, id } = parseModelRef(model);
+  const key = typeof origin.conversationId === 'number' ? `edji-c${origin.conversationId}` : null;
+  if (provider === 'openrouter') {
+    return {
+      openrouter: {
+        ...(key ? { session_id: key } : {}),
+        ...(id.startsWith('anthropic/') ? { cache_control: { type: 'ephemeral' } } : {}),
+      },
+    };
+  }
+  if (provider === 'chatgpt' && key) return { openai: { promptCacheKey: key } };
+  return {};
 }
 
 /** [onStep] plus the `step.end` hook event; `undefined` when neither listens. */
@@ -435,7 +475,8 @@ export function toModelMessages(history: ChatMessage[], { withTools = true }: { 
   const out: ModelMessage[] = [];
   for (const m of history) {
     if (m.role === 'user') {
-      out.push(m.attachments?.length ? { role: 'user', content: userContent(m.content, m.attachments) } : { role: 'user', content: m.content });
+      const plain: ModelMessage = m.attachments?.length ? { role: 'user', content: userContent(m.content, m.attachments) } : { role: 'user', content: m.content };
+      out.push(m.stamp ? stampLastUser([plain], m.stamp)[0] : plain);
       continue;
     }
     if (!withTools || !m.parts?.some((p) => p.type === 'tool')) {

@@ -2,6 +2,7 @@ import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { LOADED_FILES, MESSAGES } from '@/agent/agent';
+import { nowLine } from '@/core/dates';
 import { openTestDb } from '@/testing/nodeSqlite';
 import { applyMigrations } from '../db';
 import { CHAT_MIGRATIONS, CHAT_SCHEMA_ID, createConversation, getConversation, loadMessages } from '../chatStore';
@@ -153,6 +154,21 @@ describe('runPersistedTurn with attachments', () => {
 });
 
 describe('runPersistedTurn', () => {
+  it('stores the lines the message went with and sends them the same on the next turn, for the prompt cache', async () => {
+    const c = await createConversation(db, { title: 'Oi', origin: 'app' });
+    const first = scripted([step(text('a', ['Oi.']))]);
+    await runPersistedTurn({ db, conversationId: c.id, userText: 'oi', settings, createModel: () => first, now: () => 0 });
+    const [user] = await loadMessages(db, c.id);
+    expect(user.stamp).toBe(nowLine(0));
+    const firstPrompt = first.doStreamCalls[0].prompt;
+    const second = scripted([step(text('b', ['Tudo.']))]);
+    await runPersistedTurn({ db, conversationId: c.id, userText: 'tudo bem?', settings, createModel: () => second, now: () => 60_000 });
+    const secondPrompt = second.doStreamCalls[0].prompt;
+    // Everything the first request sent (system and first message) is a prefix of the second one.
+    expect(secondPrompt.slice(0, firstPrompt.length)).toEqual(firstPrompt);
+    expect(JSON.stringify(secondPrompt.at(-1))).toContain(nowLine(60_000).slice(0, 40));
+  });
+
   it('stores text and tool calls in stream order', async () => {
     const c = await createConversation(db, { title: 'Registra…', origin: 'app' });
     const model = scripted([
