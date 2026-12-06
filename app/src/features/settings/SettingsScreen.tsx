@@ -2,6 +2,7 @@ import type { AppUpdate } from '@/hooks/useAppUpdate';
 import type { Plugin } from '@/core/plugin';
 import type { PluginStates } from '@/core/registry';
 import { Screen } from '@/ui';
+import { ChatGptSettings } from './components/ChatGptSettings';
 import { ConversationSettings } from './components/ConversationSettings';
 import { ModelSettings } from './components/ModelSettings';
 import { PluginSettings } from './components/PluginSettings';
@@ -15,6 +16,7 @@ export function SettingsScreen({ plugins, states, onStatesChanged, update }: Pro
   return (
     <Screen>
       <ModelSettings />
+      <ChatGptSettings />
       <ConversationSettings />
       <RoutinesSettings />
       {plugins.length > 0 && <PluginSettings plugins={plugins} states={states} onStatesChanged={onStatesChanged} />}

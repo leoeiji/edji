@@ -407,6 +407,25 @@ class EdjiAssistantModule : Module() {
 
         AsyncFunction("clearSignals") { SignalLog.clear(context) }
 
+        // Sign in with ChatGPT (spike): PKCE and the loopback callback; JS does the OAuth requests.
+
+        Function("chatgptPkce") { ChatGptLoopback.pkce() }
+
+        /** Binds 127.0.0.1 before the browser opens; resolves with the port. */
+        AsyncFunction("chatgptListen") { ChatGptLoopback.listen() }
+
+        /** Resolves with the callback's query parameters, or rejects on timeout or cancel. */
+        AsyncFunction("chatgptAwaitCallback") { timeoutMs: Double, promise: Promise ->
+            ChatGptLoopback.await(context.applicationContext, timeoutMs.toLong()) { result ->
+                result.fold(
+                    { promise.resolve(it) },
+                    { promise.reject(CodedException("ERR_CHATGPT_CALLBACK", it.message ?: "sign-in failed", it)) },
+                )
+            }
+        }
+
+        Function("chatgptCancel") { ChatGptLoopback.close() }
+
         // Permissions (ADR 0005)
 
         Function("permissionStatus") { ids: List<String> -> ids.associateWith { DevicePermissions.status(context, it) } }
