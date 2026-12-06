@@ -4,7 +4,7 @@ import { Icon, type IconName } from './Icon';
 
 type Props = { name: IconName; size?: number };
 
-/** An icon in a small quiet square: what a row is about (ready routines, ADR 0028). Decoration: the row gives the label. */
+/** An icon in a small quiet square: what a row is about (ready routines, ADR 0029). Decoration: the row gives the label. */
 export function IconTile({ name, size = 36 }: Props) {
   const t = useTheme();
   return (

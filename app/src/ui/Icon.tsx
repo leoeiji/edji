@@ -57,7 +57,7 @@ const PARTS: Record<IconName, Part[]> = {
   context: [{ box: [3.5, 3.5, 17, 17], r: 8.5 }, { fill: [9.5, 9.5, 5, 5], r: 2.5 }],
   grid: [{ box: [4, 4, 7, 7], r: 2 }, { box: [13, 4, 7, 7], r: 2 }, { box: [4, 13, 7, 7], r: 2 }, { box: [13, 13, 7, 7], r: 2 }],
   plug: [{ line: [9, 3.5, 9, 7.5] }, { line: [15, 3.5, 15, 7.5] }, { box: [5.5, 8, 13, 8], r: 4 }, { line: [12, 16, 12, 20.5] }],
-  // Ready routines (ADR 0028), from the Figma's "Ícones novos · Rotinas".
+  // Ready routines (ADR 0029), from the Figma's "Ícones novos · Rotinas".
   car: [{ box: [3, 10, 18, 7], r: 3 }, { line: [6.5, 10, 8.5, 6] }, { line: [8.5, 6, 15.5, 6] }, { line: [15.5, 6, 17.5, 10] }, { fill: [5.5, 15.5, 4, 4], r: 2 }, { fill: [14.5, 15.5, 4, 4], r: 2 }],
   home: [{ line: [3.5, 11, 12, 4] }, { line: [12, 4, 20.5, 11] }, { box: [6, 10.5, 12, 9.5], r: 2 }, { line: [10.5, 20, 10.5, 15] }, { line: [10.5, 15, 13.5, 15] }, { line: [13.5, 15, 13.5, 20] }],
   card: [{ box: [3, 6, 18, 13], r: 3 }, { line: [3.5, 10.5, 20.5, 10.5] }, { line: [6.5, 15, 10, 15] }],

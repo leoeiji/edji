@@ -17,7 +17,7 @@ export const READY_CATEGORIES: { id: ReadyCategory; title: string }[] = [
 export type ReadyPart = { text: string; ask?: string };
 
 /**
- * A routine the person adds from a list instead of describing it (ADR 0028).
+ * A routine the person adds from a list instead of describing it (ADR 0029).
  * Adding never saves anything here: it sends [request] to the chat, and the
  * agent builds the routine with the `create_routine` skill, asking for what
  * only the person knows (the place, the car, the bank app).
@@ -329,7 +329,7 @@ export const READY_ROUTINES: ReadyRoutine[] = [
   },
 ];
 
-/** The message "Adicionar" sends to the chat (ADR 0028). */
+/** The message "Adicionar" sends to the chat (ADR 0029). */
 export function readyMessage(r: Pick<ReadyRoutine, 'title' | 'request'>): string {
   return `Quero adicionar a rotina pronta “${r.title}”: ${r.request} Me pergunta o que faltar.`;
 }

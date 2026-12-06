@@ -76,14 +76,19 @@ export function SplitBar({ first, second }: { first: number; second: number }) {
 }
 
 /** The key of a chart color; outlined when the bar is. */
-export function Legend({ color, label, outlined }: { color: string; label: string; outlined?: boolean }) {
+export function Legend({ color, label, outlined, value }: { color: string; label: string; outlined?: boolean; /** On the right, as in a table. */ value?: string }) {
   const t = useTheme();
   return (
     <Row gap="xs">
       <View style={{ width: HEIGHT, height: HEIGHT, borderRadius: 4, borderWidth: outlined ? 2 : 0, borderColor: t.accent, backgroundColor: outlined ? 'transparent' : color }} />
-      <Text variant="caption" color="muted">
+      <Text variant="caption" color="muted" grow={value !== undefined} numberOfLines={1}>
         {label}
       </Text>
+      {value !== undefined && (
+        <Text variant="label" tabular>
+          {value}
+        </Text>
+      )}
     </Row>
   );
 }
@@ -99,5 +104,18 @@ export function ValueRow({ label, value, quiet }: { label: string; value: string
         {value}
       </Text>
     </Row>
+  );
+}
+
+/** Parts of one whole side by side, each in its own color (ADR 0014: one hue per category). Parts at zero are left out. */
+export function StackBar({ parts }: { parts: { key: string; value: number; color: string }[] }) {
+  const t = useTheme();
+  const shown = parts.filter((p) => p.value > 0);
+  return (
+    <View style={{ height: HEIGHT, flexDirection: 'row', gap: 2, borderRadius: HEIGHT / 2, overflow: 'hidden', backgroundColor: shown.length ? undefined : t.surface }}>
+      {shown.map((p) => (
+        <View key={p.key} style={{ flex: p.value, backgroundColor: p.color }} />
+      ))}
+    </View>
   );
 }

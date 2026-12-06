@@ -18,7 +18,7 @@ const TABS: { key: Tab; label: string }[] = [
 
 /**
  * The person's routines and their details (with open failures), the ready
- * routines that "Adicionar" sends to the chat (ADR 0028), and the engine at
+ * routines that "Adicionar" sends to the chat (ADR 0029), and the engine at
  * work ("Ao vivo", ADR 0019). Only the agent creates or changes routines
  * (ADR 0005), so there are no edit controls here.
  */

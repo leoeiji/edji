@@ -29,3 +29,7 @@ O agente manda o histórico e os tools a cada pedido, e não havia como ver quan
 - **Espaço:** uma linha por passo, algumas centenas de bytes cada (mais o `usage.raw`). Sem limpeza automática por enquanto; se crescer, agregar meses antigos.
 - **Custo** vem em créditos do OpenRouter (US$). Com outro provedor, fica vazio e a tela mostra só tokens.
 - **A validar no S26:** se o `expo/fetch` entrega o bloco final com `usage` e custo, se `timeToFirstOutputMs` bate com o "fim do STT → primeiro texto" da etapa 3, e a rolagem do chat com a linha de métricas.
+
+## Emenda (dez/2026): anel de contexto
+
+Ver [0028](0028-tokens-na-mesa.md). O chat não mostra mais tokens sob a resposta nem o total no topo: um anel no cabeçalho mostra o contexto do último passo sobre a janela do modelo e abre a folha "Esta conversa"; a folha de cada resposta abre de lá. `usage_steps` ganha a composição de cada passo (migração 2, só tamanhos em caracteres).

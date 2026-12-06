@@ -1,11 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
-import type { SharedContent } from '../../../modules/edji-assistant';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { deleteConversation, findVoiceConversation, renameConversation } from '@/core/chatStore';
 import { getDb } from '@/core/db';
-import { onChanged, OPEN_CHAT } from '@/core/events';
 import { ensureReady } from '@/core/runtime';
 import { ChatScreen } from '@/features/chat/ChatScreen';
 import { LogScreen } from '@/features/log/LogScreen';
@@ -21,13 +19,14 @@ import { useTheme } from '@/theme';
 import { TabBar, useBackHandler, useKeyboardInset } from '@/ui';
 import { GroupSheet } from './GroupSheet';
 import { Header } from './Header';
+import { ContextMeter } from '@/features/chat/components/ContextMeter';
+import type { ContextNow } from '@/core/usageView';
 import { ShortcutsSheet } from './ShortcutsSheet';
 import { SidePanel } from './SidePanel';
 import { useConversations } from './useConversations';
 import { useShortcutBar } from './useShortcutBar';
 import { useDeepLink } from './useDeepLink';
-import { useAsk, type Outgoing } from './useAsk';
-import { useShare } from './useShare';
+import { useInbox } from './useInbox';
 import { usePlugins } from './usePlugins';
 
 type Props = { /** Called once the app has something to show. */ onReady(): void };
@@ -42,8 +41,8 @@ export function Shell({ onReady }: Props) {
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [skillId, setSkillId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [incoming, setIncoming] = useState<{ id: number; shared: SharedContent } | null>(null);
-  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  const [chatContext, setChatContext] = useState<ContextNow | null>(null);
+  const [openUsage, setOpenUsage] = useState(0);
 
   const keyboard = useKeyboardInset();
   const destinations = useMemo(() => destinationsFor(views), [views]);
@@ -67,10 +66,8 @@ export function Shell({ onReady }: Props) {
     [go],
   );
 
-  useEffect(() => onChanged(OPEN_CHAT, () => openConversation(null)), [openConversation]);
-
-  // A ready routine's "Adicionar" (ADR 0028): a new conversation that sends the request on its own.
-  useAsk(openConversation, setOutgoing);
+  // OPEN_CHAT, a share (ADR 0025, left in the composer) and askEdji (ADR 0029, sent): each opens a new conversation.
+  const inbox = useInbox(openConversation);
 
   // Android's back (ADR 0023): the side panel closes, then the previous screen, down to Conversa, where it leaves the app.
   // Mounted first, so a detail's `BackLink` and the panel's own listener run before this one.
@@ -78,17 +75,6 @@ export function Shell({ onReady }: Props) {
     if (panelOpen) return setPanelOpen(false);
     return bar.back();
   });
-
-  // "Compartilhar com o Edji" (ADR 0025): a new conversation with the share in the composer, never sent on its own.
-  useShare(
-    useCallback(
-      (shared: SharedContent) => {
-        openConversation(null);
-        setIncoming({ id: Date.now(), shared });
-      },
-      [openConversation],
-    ),
-  );
 
   useDeepLink(
     useCallback(
@@ -118,10 +104,12 @@ export function Shell({ onReady }: Props) {
           onOpenSettings={() => go('settings')}
           update={update}
           scrollToEnd={bar.chatScroll}
-          incoming={incoming}
-          onIncomingTaken={() => setIncoming(null)}
-          outgoing={outgoing}
-          onOutgoingTaken={() => setOutgoing(null)}
+          incoming={inbox.incoming}
+          onIncomingTaken={inbox.takeIncoming}
+          outgoing={inbox.outgoing}
+          onOutgoingTaken={inbox.takeOutgoing}
+          onContext={setChatContext}
+          openUsage={openUsage}
         />
       );
     }
@@ -145,6 +133,7 @@ export function Shell({ onReady }: Props) {
         onMenu={() => setPanelOpen(true)}
         onNew={onChat && conversationId !== null ? () => openConversation(null) : undefined}
         onTitlePress={bar.openGroup}
+        accessory={onChat && chatContext ? <ContextMeter context={chatContext} onPress={() => setOpenUsage((n) => n + 1)} /> : undefined}
       />
       <View key={`${active.key}:${bar.epoch}`} style={{ flex: 1 }} onTouchStart={bar.markTouched}>
         {screen()}

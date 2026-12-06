@@ -1,5 +1,8 @@
 import {
   MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_NOTE,
+  cleanNote,
+  omittedNote,
   badgeOf,
   classify,
   formatSize,
@@ -81,6 +84,14 @@ describe('loadForModel', () => {
     ]);
   });
 
+  it('gives earlier images and PDFs their note and a ref to load them again, never text files', async () => {
+    expect(await loadForModel([{ ...image, note: 'Cupom, R$ 31,90' }, pdf, csv], reader, false, '12')).toEqual([
+      { type: 'omitted', name: 'cupom.jpg', note: 'Cupom, R$ 31,90', ref: '12.0' },
+      { type: 'omitted', name: 'fatura.pdf', ref: '12.1' },
+      { type: 'text', name: 'gastos.csv', text: 'texto:file:///a/gastos.csv' },
+    ]);
+  });
+
   it('does not fail the turn when a file is gone', async () => {
     const broken: AttachmentReader = { base64: async () => Promise.reject(new Error('gone')), text: async () => Promise.reject(new Error('gone')) };
     expect(await loadForModel([image, csv], broken, true)).toEqual([
@@ -108,5 +119,19 @@ describe('modelInputs', () => {
     expect(await modelInputs('a/outro', async () => list)).toBeNull();
     expect(await modelInputs('a/sem-info', async () => list)).toBeNull();
     expect(await modelInputs('a/visao', async () => Promise.reject(new Error('offline')))).toBeNull();
+  });
+});
+
+describe('notes', () => {
+  it('tell the model the name, the note and how to read the file again', () => {
+    expect(omittedNote('cupom.jpg')).toBe('[Anexo enviado antes: cupom.jpg]');
+    expect(omittedNote('cupom.jpg', 'Cupom, R$ 31,90', '12.0')).toBe('[Anexo enviado antes: cupom.jpg · Cupom, R$ 31,90. Para ver de novo, use attachments__read com id "12.0".]');
+  });
+
+  it('keep one short clean line from the light model', () => {
+    expect(cleanNote('"**Cupom** da padaria"\noutra linha')).toBe('Cupom da padaria');
+    expect(cleanNote('  ')).toBeNull();
+    expect(cleanNote(null)).toBeNull();
+    expect(cleanNote('a'.repeat(400))?.length).toBe(MAX_ATTACHMENT_NOTE);
   });
 });

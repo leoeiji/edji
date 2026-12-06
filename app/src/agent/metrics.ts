@@ -1,4 +1,5 @@
 import type { StepResult, ToolSet } from 'ai';
+import type { Composition } from './composition';
 
 /**
  * Everything the AI SDK and the provider report about one model step (one
@@ -45,6 +46,8 @@ export type StepMetrics = {
   providerMetadata: unknown;
   /** Set only for a step that failed before giving a result. */
   error: string | null;
+  /** What the step sent, by part (ADR 0028); missing on older rows and outside the agent loop. */
+  composition?: Composition | null;
 };
 
 /** Flattens a finished step. Never throws: odd provider data just leaves fields `null`. */

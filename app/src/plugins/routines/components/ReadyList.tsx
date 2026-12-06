@@ -8,7 +8,7 @@ type Props = { onOpen(id: string): void };
 const BANK_NAMES = [...new Set(READY_ROUTINES.flatMap((r) => (r.group ? [r.group] : [])))];
 
 /**
- * Ready routines (ADR 0028, Figma 5h · B4). "Todas" lists the banks as one
+ * Ready routines (ADR 0029, Figma 5h · B4). "Todas" lists the banks as one
  * row each, so the bank routines don't bury the rest; a bank or the "Bancos"
  * chip opens its routines. "Adicionar" opens the chat and sends the request.
  */

@@ -1,4 +1,4 @@
-# 0028: Rotinas prontas pelo chat e a direção "Painel" da tela de Rotinas
+# 0029: Rotinas prontas pelo chat e a direção "Painel" da tela de Rotinas
 
 - **Status:** aceita; primeira parte implementada (aba Prontas e o envio pelo chat), nada verificado em aparelho
 - **Data:** 2026-12-06
@@ -29,7 +29,7 @@ Foram desenhadas no Figma (página 05 · Plugins) três propostas: uma colorida,
 ### Abrir o chat com um pedido
 
 - `core/events.ts`: `askEdji(text)` guarda o texto e emite `ASK_EDJI`; `takeAsk()` o entrega uma vez. Tópicos não carregam dados, e plugin não importa feature.
-- A `Shell` escuta pelo `useAsk`: abre uma conversa nova e passa `outgoing` ao `ChatScreen`, que manda o texto uma vez (como o `incoming` da ADR 0025, mas enviando). Se uma resposta ainda está chegando, o texto vai para a caixa de mensagem em vez de ser enviado.
+- A `Shell` escuta pelo `useInbox` (o mesmo hook do `OPEN_CHAT` e do compartilhar): abre uma conversa nova e passa `outgoing` ao `ChatScreen`, que manda o texto uma vez (como o `incoming` da ADR 0025, mas enviando). Se uma resposta ainda está chegando, o texto vai para a caixa de mensagem em vez de ser enviado.
 
 ### Tela Rotinas
 

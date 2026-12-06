@@ -22,7 +22,7 @@ export function emitChanged(topic: string): void {
 
 /**
  * Topic a plugin screen emits, through [askEdji], to open a new chat and send
- * a ready-made request as the person's message (ADR 0028: "Adicionar" on a
+ * a ready-made request as the person's message (ADR 0029: "Adicionar" on a
  * ready routine). The text waits in [takeAsk] because topics carry no payload.
  */
 export const ASK_EDJI = 'shell:ask-edji';

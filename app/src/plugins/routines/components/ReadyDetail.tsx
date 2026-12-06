@@ -7,7 +7,7 @@ import type { RoutinesData } from '../useRoutines';
 type Props = { routine: ReadyRoutine; statuses: RoutinesData['statuses']; onBack(): void };
 
 /**
- * A ready routine before adding it (ADR 0028, Figma 5h · B5): Quando, Se and
+ * A ready routine before adding it (ADR 0029, Figma 5h · B5): Quando, Se and
  * Faça, what the Edji will ask, and the permissions it will need. The button
  * sends the request to the chat; nothing is saved from here.
  */

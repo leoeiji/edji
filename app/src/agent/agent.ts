@@ -1,11 +1,12 @@
-import { APICallError, isStepCount, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
+import { APICallError, isStepCount, jsonSchema, streamText, tool, type JSONValue, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { nowLine } from '@/core/dates';
 import type { Surface } from '@/core/a2ui/types';
 import type { ParameterSchema, ToolResult, ToolUndo } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
+import { measureStep, type Composition } from './composition';
 import { failedStepMetrics, stepMetrics, type StepMetrics } from './metrics';
-import { readiness, type Connections, type CreateModel } from './providers';
+import { parseModelRef, readiness, type Connections, type CreateModel } from './providers';
 import type { ModelSettings } from './settings';
 
 /**
@@ -44,7 +45,13 @@ export type AssistantPart = TextPart | ToolPart;
  * to the model on later turns.
  */
 export type ChatMessage =
-  | { role: 'user'; content: string; attachments?: ModelAttachment[] }
+  | {
+      role: 'user';
+      content: string;
+      attachments?: ModelAttachment[];
+      /** The "Agora" and context lines this message first went to the model with; sent again the same way. */
+      stamp?: string;
+    }
   | { role: 'assistant'; content: string; parts?: AssistantPart[] };
 
 /** Live progress of a tool call, for the chat card and the voice chip. */
@@ -77,8 +84,15 @@ export type AgentTool = {
   needsApproval?: boolean | ((params: Record<string, unknown>) => Promise<boolean>);
   /** Calling it keeps the whole turn out of the memory (see `Tool.keepOutOfMemory`). */
   keepOutOfMemory?: boolean;
-  /** [call] carries the model's tool call id and the turn's origin, for the plugins' tool hooks (ADR 0011). */
-  execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult>;
+  /** Offered only once one of these skills was loaded in the conversation (see `Tool.afterSkills`). */
+  afterSkills?: string[];
+  /**
+   * [call] carries the model's tool call id and the turn's origin, for the
+   * plugins' tool hooks (ADR 0011). [files]: attachments to show the model
+   * right after this call (`attachments.read`), in a user message of the next
+   * step only; never stored, so they cost nothing on later turns.
+   */
+  execute(params: Record<string, unknown>, call?: ToolCall): Promise<ToolResult & { files?: ModelAttachment[] }>;
 };
 
 /**
@@ -113,6 +127,12 @@ export type AgentInput = {
   origin?: HookOrigin;
   /** The clock for the "agora" line; injected in tests. */
   now?: () => number;
+  /**
+   * Called with the lines the newest user message goes to the model with
+   * (chat and voice), so the caller stores them and sends them the same on
+   * later turns. Not called when that message already has its [stamp].
+   */
+  onStamp?(stamp: string): void;
 };
 
 /** System instructions, in the brandbook tone: short, direct Portuguese for a small screen. */
@@ -139,6 +159,9 @@ export const CHAT_INSTRUCTIONS = [
 
 /** What a cut-off tool call returns when the history goes back to the model. */
 export const INTERRUPTED_TOOL = 'Interrompida antes de terminar.';
+
+/** Introduces the files a tool loaded (`attachments.read`), in the user message that carries them. */
+export const LOADED_FILES = 'Anexo carregado de novo, só para esta resposta:';
 
 /** What the model gets for a call the person refused (ADR 0013). */
 export const DENIED_TOOL = 'A pessoa recusou.';
@@ -211,6 +234,10 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   const inHistory = origin.source === 'chat' || origin.source === 'voice';
   const called: string[] = [];
   const turnLines = start ? [nowLine(at), ...start.context].join('\n') : '';
+  // A resumed turn already went out with its lines: reuse them, or the prompt cache would miss.
+  const lastUser = messages.findLast((m) => m.role === 'user');
+  const stamped = inHistory && lastUser?.role === 'user' && Boolean(lastUser.stamp);
+  if (start && inHistory && !stamped) input.onStamp?.(turnLines);
   const result: AgentResult =
     start === null
       ? { status: 'cancelled', reply: '' }
@@ -220,7 +247,7 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
           settings.model,
           inHistory ? start.instructions : `${start.instructions}\n\n${turnLines}`,
           called,
-          inHistory ? turnLines : null,
+          inHistory && !stamped ? turnLines : null,
         );
   const keepOut = (tools ?? []).some((t) => t.keepOutOfMemory && called.includes(t.name));
   hooks.emit({
@@ -277,6 +304,21 @@ async function streamTurn(
   const nameOf = (modelName: string) => names.get(modelName) ?? pluginToolName(modelName);
   // A resumed call reports its result without a new `tool-call`: its input comes from the stored part.
   const inputs = new Map<string, Record<string, unknown>>();
+  // Files a tool loaded in this step, for the model's next step only.
+  const loaded: ModelAttachment[] = [];
+  // Skills read so far in the conversation: they unlock the tools that wait for them (ADR 0028).
+  const skillsRead = loadedSkills(messages);
+  const gate = toolGate(tools ?? [], skillsRead);
+  // What each step sent, by step number, for the usage metrics (ADR 0028).
+  const sent = new Map<number, Composition>();
+  const measure = (stepNumber: number, stepMessages: ModelMessage[], active?: string[]) => {
+    try {
+      const offered = (tools ?? []).filter((t) => !active || active.includes(t.modelName ?? modelToolName(t.name)));
+      sent.set(stepNumber, measureStep(system, offered, tools?.length ?? 0, stepMessages));
+    } catch {
+      // Metrics are best effort.
+    }
+  };
   for (const m of messages) {
     if (m.role === 'assistant') for (const p of m.parts ?? []) if (p.type === 'tool' && p.state === 'approval') inputs.set(p.id, p.input);
   }
@@ -286,11 +328,27 @@ async function streamTurn(
       model: createModel(connections, model),
       instructions: system,
       messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
-      ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin, surfaces, undos), stopWhen: isStepCount(MAX_STEPS) } : {}),
+      ...(tools?.length
+        ? {
+            tools: toToolSet(tools, outcomes, origin, surfaces, undos, loaded, skillsRead),
+            stopWhen: isStepCount(MAX_STEPS),
+            prepareStep: ({ messages: stepMessages, stepNumber }: { messages: ModelMessage[]; stepNumber: number }) => {
+              const next = { ...withLoadedFiles(stepMessages, loaded.splice(0)), ...gate() };
+              measure(stepNumber, next.messages ?? stepMessages, next.activeTools);
+              return next;
+            },
+          }
+        : {
+            prepareStep: ({ messages: stepMessages, stepNumber }: { messages: ModelMessage[]; stepNumber: number }) => {
+              measure(stepNumber, stepMessages);
+              return {};
+            },
+          }),
       abortSignal: signal,
       maxRetries: 1,
+      providerOptions: cacheOptions(model, origin),
       onError: () => {}, // errors are read from fullStream below; the default logs to console.error
-      ...stepCallbacks(withStepHook(onStep, hooks, origin)),
+      ...stepCallbacks(withStepHook(onStep, hooks, origin), (n) => sent.get(n) ?? null),
     });
     for await (const part of result.fullStream) {
       if (part.type === 'text-delta') {
@@ -353,6 +411,29 @@ async function streamTurn(
   return reply ? { status: 'done', reply } : { status: 'failed', reply: MESSAGES.empty };
 }
 
+/**
+ * Prompt cache hints per provider (ADR 0028): OpenRouter keeps a conversation
+ * on the same upstream provider from its first request (`session_id`) and
+ * turns on Anthropic's automatic caching (`cache_control`, which Anthropic
+ * models need); ChatGPT gets the conversation as `prompt_cache_key`. The key
+ * is the conversation's local number, nothing about the person. Local
+ * servers get nothing: some refuse fields they do not know.
+ */
+export function cacheOptions(model: string, origin: Pick<HookOrigin, 'conversationId'>): Record<string, Record<string, JSONValue>> {
+  const { provider, id } = parseModelRef(model);
+  const key = typeof origin.conversationId === 'number' ? `edji-c${origin.conversationId}` : null;
+  if (provider === 'openrouter') {
+    return {
+      openrouter: {
+        ...(key ? { session_id: key } : {}),
+        ...(id.startsWith('anthropic/') ? { cache_control: { type: 'ephemeral' } } : {}),
+      },
+    };
+  }
+  if (provider === 'chatgpt' && key) return { openai: { promptCacheKey: key } };
+  return {};
+}
+
 /** [onStep] plus the `step.end` hook event; `undefined` when neither listens. */
 export function withStepHook(
   onStep: ((metrics: StepMetrics) => void) | undefined,
@@ -371,7 +452,7 @@ export function withStepHook(
  * a reply, so both swallow their own errors. A failed step stores our short
  * message, never the provider's text, which could echo the request.
  */
-export function stepCallbacks(onStep: ((metrics: StepMetrics) => void) | undefined) {
+export function stepCallbacks(onStep: ((metrics: StepMetrics) => void) | undefined, compositionOf: (stepNumber: number) => Composition | null = () => null) {
   if (!onStep) return {};
   let startedAt = Date.now();
   return {
@@ -380,14 +461,14 @@ export function stepCallbacks(onStep: ((metrics: StepMetrics) => void) | undefin
     },
     onStepEnd: (step: Parameters<typeof stepMetrics>[0]) => {
       try {
-        onStep(stepMetrics(step));
+        onStep({ ...stepMetrics(step), composition: compositionOf(step.stepNumber) });
       } catch {
         // Metrics are best effort.
       }
     },
     onStepError: (event: { callId: string; stepNumber: number; provider: string; modelId: string; error: unknown }) => {
       try {
-        onStep(failedStepMetrics(event, describeError(event.error).reply, Date.now() - startedAt));
+        onStep({ ...failedStepMetrics(event, describeError(event.error).reply, Date.now() - startedAt), composition: compositionOf(event.stepNumber) });
       } catch {
         // Metrics are best effort.
       }
@@ -417,51 +498,114 @@ const TOOL_FAILED = 'Algo falhou ao executar essa ação.';
  */
 export function toModelMessages(history: ChatMessage[], { withTools = true }: { withTools?: boolean } = {}): ModelMessage[] {
   const out: ModelMessage[] = [];
-  for (const m of history) {
-    if (m.role === 'user') {
-      out.push(m.attachments?.length ? { role: 'user', content: userContent(m.content, m.attachments) } : { role: 'user', content: m.content });
-      continue;
-    }
-    if (!withTools || !m.parts?.some((p) => p.type === 'tool')) {
-      if (m.content) out.push({ role: 'assistant', content: m.content });
-      continue;
-    }
-    type Content = Exclude<Extract<ModelMessage, { role: 'assistant' }>['content'], string>;
-    type Results = Extract<ModelMessage, { role: 'tool' }>['content'];
-    let content: Content = [];
-    let results: Results = [];
-    const flush = () => {
-      if (content.length) out.push({ role: 'assistant', content });
-      if (results.length) out.push({ role: 'tool', content: results });
-      content = [];
-      results = [];
-    };
-    for (const p of m.parts) {
-      if (p.type === 'text') {
-        if (results.length) flush(); // text after a tool call belongs to the next step
-        if (p.text) content.push({ type: 'text', text: p.text });
+  // User turns after each message: tool results older than the window go out short (ADR 0028).
+  let users = 0;
+  const seen = history.map((m) => (m.role === 'user' ? ++users : users));
+  history.forEach((m, i) => toModelMessage(m, users - seen[i] > KEEP_TOOL_TURNS, withTools, out));
+  return out;
+}
+
+/**
+ * Turns after which a long tool result goes to the model cut (ADR 0028): the
+ * answer that used it is in the history already, and the tool can run again.
+ * Counted in whole turns, so a result is cut once and then stays the same,
+ * and the prompt cache keeps working past it.
+ */
+export const KEEP_TOOL_TURNS = 2;
+export const OLD_TOOL_OUTPUT_MAX = 600;
+const OLD_TOOL_OUTPUT_KEEP = 400;
+/** Tools whose results stay whole: the text of a skill is how to go on. */
+const KEEP_TOOL_OUTPUT = new Set(['skills.load']);
+
+/** A long result of an old turn: its start and how to get the rest. */
+export function shortToolOutput(name: string, value: string): string {
+  if (value.length <= OLD_TOOL_OUTPUT_MAX || KEEP_TOOL_OUTPUT.has(name)) return value;
+  return `${value.slice(0, OLD_TOOL_OUTPUT_KEEP).trimEnd()}… [Resultado de uma resposta antiga, cortado: tinha ${value.length} caracteres. Se precisar do resto, chame a tool de novo.]`;
+}
+
+function toModelMessage(m: ChatMessage, old: boolean, withTools: boolean, out: ModelMessage[]): void {
+  if (m.role === 'user') {
+    const plain: ModelMessage = m.attachments?.length ? { role: 'user', content: userContent(m.content, m.attachments) } : { role: 'user', content: m.content };
+    out.push(m.stamp ? stampLastUser([plain], m.stamp)[0] : plain);
+    return;
+  }
+  if (!withTools || !m.parts?.some((p) => p.type === 'tool')) {
+    if (m.content) out.push({ role: 'assistant', content: m.content });
+    return;
+  }
+  type Content = Exclude<Extract<ModelMessage, { role: 'assistant' }>['content'], string>;
+  type Results = Extract<ModelMessage, { role: 'tool' }>['content'];
+  let content: Content = [];
+  let results: Results = [];
+  const flush = () => {
+    if (content.length) out.push({ role: 'assistant', content });
+    if (results.length) out.push({ role: 'tool', content: results });
+    content = [];
+    results = [];
+  };
+  for (const p of m.parts) {
+    if (p.type === 'text') {
+      if (results.length) flush(); // text after a tool call belongs to the next step
+      if (p.text) content.push({ type: 'text', text: p.text });
+    } else {
+      const toolName = modelToolName(p.name);
+      content.push({ type: 'tool-call', toolCallId: p.id, toolName, input: p.input });
+      const decision = p.state === 'approval' ? p.approval?.decision : undefined;
+      if (p.approval && decision) {
+        // Answered and about to resume: the SDK runs (or refuses) the call from this pair.
+        content.push({ type: 'tool-approval-request', approvalId: p.approval.id, toolCallId: p.id });
+        results.push({
+          type: 'tool-approval-response',
+          approvalId: p.approval.id,
+          approved: decision === 'approved',
+          ...(decision === 'denied' ? { reason: DENIED_TOOL } : {}),
+        });
       } else {
-        const toolName = modelToolName(p.name);
-        content.push({ type: 'tool-call', toolCallId: p.id, toolName, input: p.input });
-        const decision = p.state === 'approval' ? p.approval?.decision : undefined;
-        if (p.approval && decision) {
-          // Answered and about to resume: the SDK runs (or refuses) the call from this pair.
-          content.push({ type: 'tool-approval-request', approvalId: p.approval.id, toolCallId: p.id });
-          results.push({
-            type: 'tool-approval-response',
-            approvalId: p.approval.id,
-            approved: decision === 'approved',
-            ...(decision === 'denied' ? { reason: DENIED_TOOL } : {}),
-          });
-        } else {
-          const value = p.output ?? (p.state === 'approval' ? UNANSWERED_TOOL : INTERRUPTED_TOOL);
-          results.push({ type: 'tool-result', toolCallId: p.id, toolName, output: { type: 'text', value } });
-        }
+        const full = p.output ?? (p.state === 'approval' ? UNANSWERED_TOOL : INTERRUPTED_TOOL);
+        const value = old ? shortToolOutput(p.name, full) : full;
+        results.push({ type: 'tool-result', toolCallId: p.id, toolName, output: { type: 'text', value } });
       }
     }
-    flush();
+  }
+  flush();
+}
+
+/** The core tool that reads a skill (ADR 0010). */
+const SKILLS_LOAD = 'skills.load';
+
+/** Ids of the skills read in earlier turns of the conversation. */
+export function loadedSkills(history: ChatMessage[]): Set<string> {
+  const out = new Set<string>();
+  for (const m of history) {
+    if (m.role !== 'assistant') continue;
+    for (const p of m.parts ?? []) if (p.type === 'tool' && p.name === SKILLS_LOAD && p.state === 'done' && typeof p.input.id === 'string') out.add(p.input.id);
   }
   return out;
+}
+
+/**
+ * The step's `activeTools` (ADR 0028): every tool but those still waiting for
+ * a skill that was not read yet. Nothing to say (`{}`) when no tool waits, or
+ * when `skills.load` is not on offer (routines), so they keep every tool.
+ */
+export function toolGate(tools: AgentTool[], skillsRead: Set<string>): () => { activeTools?: string[] } {
+  const gated = tools.filter((t) => t.afterSkills?.length);
+  if (gated.length === 0 || !tools.some((t) => t.name === SKILLS_LOAD)) return () => ({});
+  return () => {
+    const waiting = new Set(gated.filter((t) => !t.afterSkills!.some((s) => skillsRead.has(s))).map((t) => t.name));
+    if (waiting.size === 0) return {};
+    return { activeTools: tools.filter((t) => !waiting.has(t.name)).map((t) => t.modelName ?? modelToolName(t.name)) };
+  };
+}
+
+/**
+ * The step's messages plus, when a tool loaded files in the step before, one
+ * user message with them after the tool results. The SDK carries it into the
+ * later steps of this turn; it is never stored.
+ */
+export function withLoadedFiles(messages: ModelMessage[], files: ModelAttachment[]): { messages?: ModelMessage[] } {
+  if (files.length === 0) return {};
+  return { messages: [...messages, { role: 'user', content: userContent(LOADED_FILES, files) }] };
 }
 
 /** A user turn with attachments: the files first, then what the user wrote. */
@@ -471,7 +615,7 @@ function userContent(text: string, attachments: ModelAttachment[]): Extract<Mode
     if (a.type === 'image') parts.push({ type: 'file', data: a.data, mediaType: a.mime });
     else if (a.type === 'pdf') parts.push({ type: 'file', data: a.data, mediaType: a.mime, filename: a.name });
     else if (a.type === 'text') parts.push({ type: 'text', text: `[Arquivo: ${a.name}]\n${a.text}` });
-    else parts.push({ type: 'text', text: omittedNote(a.name) });
+    else parts.push({ type: 'text', text: omittedNote(a.name, a.note, a.ref) });
   }
   if (text) parts.push({ type: 'text', text });
   return parts;
@@ -489,6 +633,8 @@ function toToolSet(
   origin: HookOrigin,
   surfaces: Map<string, Surface>,
   undos: Map<string, ToolUndo>,
+  loaded: ModelAttachment[] = [],
+  skillsRead: Set<string> = new Set(),
 ): ToolSet {
   return Object.fromEntries(
     tools.map((t) => [
@@ -503,6 +649,8 @@ function toToolSet(
             outcomes.set(toolCallId, result.ok);
             if (result.surface) surfaces.set(toolCallId, result.surface);
             if (result.ok && result.undo) undos.set(toolCallId, result.undo);
+            if (result.ok && result.files?.length) loaded.push(...result.files);
+            if (result.ok && t.name === SKILLS_LOAD && typeof params.id === 'string') skillsRead.add(params.id);
             return result.reply;
           } catch {
             outcomes.set(toolCallId, false);
