@@ -29,7 +29,7 @@ type Props = {
  * conversation's total sits on top (ADR 0008).
  */
 export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }: Props) {
-  const { messages, steps, live, busy, send, tap, decide, stop } = useChat(conversationId, onCreated);
+  const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
   const [detail, setDetail] = useState<number | null>(null);
@@ -55,6 +55,7 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update }
           <ToolCall
             tool={item.tool}
             onDecide={item.approve && !busy ? (approved) => decide(item.approve!.messageId, item.tool.id, approved) : undefined}
+            onUndo={item.undo && !busy ? () => undo(item.undo!.messageId, item.tool.id) : undefined}
           />
         );
       case 'surface':

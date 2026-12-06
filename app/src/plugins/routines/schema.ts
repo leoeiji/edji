@@ -1,10 +1,16 @@
 import type { Tool, ValueSchema } from '@/core/plugin';
 import {
+  AFTER_SIGNALS,
+  MAX_AFTER_MIN,
+  MAX_CONDITIONS,
+  MAX_MINUTES_BEFORE,
   MAX_ACTIONS,
   MAX_EXAMPLES,
   MAX_STEPS,
   TRIGGER_OUTPUTS,
   type Action,
+  type AfterSignal,
+  type Condition,
   type Example,
   type OnNoMatch,
   type Ref,
@@ -97,7 +103,7 @@ export function parseRoutineDraft(input: unknown, ctx: DraftContext): DraftResul
     const name = text(input.name, MAX_NAME_LENGTH, DRAFT_ERRORS.noName, DRAFT_ERRORS.longName);
     const trigger = parseTrigger(input.trigger, ctx);
     const refs: Refs = new Map(TRIGGER_OUTPUTS[trigger.kind].map((o) => [`input.${o}`, 'text']));
-    const steps = parseSteps(input.steps, refs);
+    const steps = parseSteps(input.steps, refs, ctx);
     if (!Array.isArray(input.actions) || input.actions.length === 0) throw new DraftError(DRAFT_ERRORS.noActions);
     if (input.actions.length > MAX_ACTIONS) throw new DraftError(DRAFT_ERRORS.tooManyActions);
     const actions = input.actions.map((a) => parseAction(a, refs, ctx));
@@ -141,13 +147,20 @@ function parseTrigger(input: unknown, ctx: DraftContext): Trigger {
         packageName: packageNameOf(input.packageName),
         appLabel: text(input.appLabel, MAX_NAME_LENGTH, DRAFT_ERRORS.noApp, DRAFT_ERRORS.noApp),
       };
+    case 'calendar': {
+      const before = input.minutesBefore;
+      if (typeof before !== 'number' || !Number.isInteger(before) || before < 1 || before > MAX_MINUTES_BEFORE) {
+        throw new DraftError(`Use de 1 a ${MAX_MINUTES_BEFORE} minutos antes do evento.`);
+      }
+      return { kind: 'calendar', minutesBefore: before };
+    }
     default:
       throw new DraftError(DRAFT_ERRORS.unknownTrigger);
   }
 }
 
 /** Validates the steps in order, adding each one's outputs to [refs]. */
-function parseSteps(input: unknown, refs: Refs): Step[] {
+function parseSteps(input: unknown, refs: Refs, ctx: DraftContext): Step[] {
   if (input === undefined || input === null) return [];
   if (!Array.isArray(input)) throw new DraftError('Não entendi as etapas.');
   if (input.length > MAX_STEPS) throw new DraftError(DRAFT_ERRORS.tooManySteps);
@@ -158,6 +171,8 @@ function parseSteps(input: unknown, refs: Refs): Step[] {
     if (!ID.test(id) || id === 'input') throw new DraftError(DRAFT_ERRORS.badStepId);
     if (ids.has(id)) throw new DraftError(`O id de etapa ${id} se repete.`);
     ids.add(id);
+    if (raw.kind === 'when') return { id, kind: 'when', all: parseConditions(raw.all, id, ctx), onNoMatch: 'skip' };
+    if (raw.kind === 'after') return parseAfter(raw, id, ctx);
     if (!isRecord(raw.input)) throw new DraftError(`Falta o texto de entrada da etapa ${id}.`);
     const textIn = parseValue(raw.input.text, refs, false, `a entrada da etapa ${id}`) as Ref | Template;
     switch (raw.kind) {
@@ -185,6 +200,76 @@ function parseSteps(input: unknown, refs: Refs): Step[] {
         throw new DraftError(`Não conheço o tipo da etapa ${id}.`);
     }
   });
+}
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAC = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
+
+/** The conditions of a `when` step (ADR 0019): all must hold. */
+function parseConditions(input: unknown, id: string, ctx: DraftContext): Condition[] {
+  if (!Array.isArray(input) || input.length === 0) throw new DraftError(`A etapa ${id} precisa de pelo menos uma condição.`);
+  if (input.length > MAX_CONDITIONS) throw new DraftError(`A etapa ${id} pode ter no máximo ${MAX_CONDITIONS} condições.`);
+  return input.map((raw): Condition => {
+    if (!isRecord(raw)) throw new DraftError(`Não entendi uma condição da etapa ${id}.`);
+    const not = raw.not === true ? { not: true } : {};
+    switch (raw.is) {
+      case 'weekday':
+      case 'weekend':
+      case 'charging':
+        return { is: raw.is, ...not };
+      case 'after':
+      case 'before': {
+        const time = typeof raw.time === 'string' ? raw.time.trim() : '';
+        if (!TIME.test(time)) throw new DraftError(`Horário inválido na etapa ${id}. Use horas e minutos, como 18:00.`);
+        return { is: raw.is, time, ...not };
+      }
+      case 'at_place': {
+        const placeId = typeof raw.placeId === 'string' ? raw.placeId : '';
+        if (!ctx.placeIds.includes(placeId)) throw new DraftError(DRAFT_ERRORS.unknownPlace);
+        return { is: 'at_place', placeId, ...not };
+      }
+      case 'bluetooth': {
+        const address = typeof raw.address === 'string' ? raw.address.trim().toUpperCase() : '';
+        if (!MAC.test(address)) throw new DraftError(`Não reconheci o aparelho Bluetooth da etapa ${id}.`);
+        return { is: 'bluetooth', address, name: label(raw.name, id), ...not };
+      }
+      case 'wifi': {
+        const ssid = typeof raw.ssid === 'string' ? raw.ssid.trim() : '';
+        if (!ssid || ssid.length > MAX_SSID_LENGTH) throw new DraftError(`Falta o nome da rede Wi-Fi na etapa ${id}.`);
+        return { is: 'wifi', ssid, ...not };
+      }
+      default:
+        throw new DraftError(`Não conheço essa condição na etapa ${id}.`);
+    }
+  });
+}
+
+/** An `after` step (ADR 0019): a signal on a subject in the last minutes. */
+function parseAfter(raw: Record<string, unknown>, id: string, ctx: DraftContext): Step {
+  const signal = raw.signal;
+  if (typeof signal !== 'string' || !(AFTER_SIGNALS as readonly string[]).includes(signal)) {
+    throw new DraftError(`A etapa ${id} procura um sinal que não conheço.`);
+  }
+  let subject = typeof raw.subject === 'string' ? raw.subject.trim() : '';
+  if (signal.startsWith('bluetooth.')) {
+    subject = subject.toUpperCase();
+    if (!MAC.test(subject)) throw new DraftError(`Não reconheci o aparelho Bluetooth da etapa ${id}.`);
+  } else if (signal.startsWith('place.')) {
+    if (!ctx.placeIds.includes(subject)) throw new DraftError(DRAFT_ERRORS.unknownPlace);
+  } else if (!subject || subject.length > 200) {
+    throw new DraftError(`Falta o que a etapa ${id} procura.`);
+  }
+  const within = raw.withinMin;
+  if (typeof within !== 'number' || !Number.isInteger(within) || within < 1 || within > MAX_AFTER_MIN) {
+    throw new DraftError(`Na etapa ${id}, use de 1 a ${MAX_AFTER_MIN} minutos.`);
+  }
+  return { id, kind: 'after', signal: signal as AfterSignal, subject, label: label(raw.label, id), withinMin: within, onNoMatch: 'skip' };
+}
+
+function label(input: unknown, id: string): string {
+  const s = typeof input === 'string' ? input.trim() : '';
+  if (!s || s.length > MAX_NAME_LENGTH) throw new DraftError(`Falta o nome do que a etapa ${id} procura.`);
+  return s;
 }
 
 function onNoMatchOf(input: unknown, fallback: OnNoMatch, id: string): OnNoMatch {
@@ -242,7 +327,7 @@ function parseAction(input: unknown, refs: Refs, ctx: DraftContext): Action {
       return {
         kind: 'ask_agent',
         prompt: template(prompt, refs, 'o pedido ao agente'),
-        reply: oneOf(input.reply, ['silent', 'notify'] as const, DRAFT_ERRORS.badReply),
+        reply: oneOf(input.reply, ['silent', 'notify', 'conversation'] as const, DRAFT_ERRORS.badReply),
       };
     }
     case 'run_tool':

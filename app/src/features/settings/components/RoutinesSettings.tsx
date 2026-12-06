@@ -1,18 +1,28 @@
 import { useState } from 'react';
-import { EdjiAssistant } from '../../../../modules/edji-assistant';
+import { EdjiAssistant, assistantLog } from '../../../../modules/edji-assistant';
+import { ensureMorningBrief } from '@/plugins/routines/moments';
 import { Section, SwitchItem, Text } from '@/ui';
 
 /**
- * Opt-in for routines that ask the agent (ADR 0005). Off by default: with it
- * off, nothing a routine reads (like a bank notification) leaves the device.
+ * Opt-ins of the routines (ADR 0005) and of the Edji speaking on its own (ADR
+ * 0019). Both off by default: with them off, nothing a routine reads (like a
+ * bank notification) leaves the device, and the Edji never starts a turn.
  */
 export function RoutinesSettings() {
   const [allowed, setAllowed] = useState(() => EdjiAssistant?.isRoutinesAgentAllowed() ?? false);
+  const [proactive, setProactive] = useState(() => EdjiAssistant?.isProactiveAllowed() ?? false);
   if (!EdjiAssistant) return null;
 
   const toggle = (value: boolean) => {
     EdjiAssistant?.setRoutinesAgentAllowed(value);
     setAllowed(value);
+  };
+
+  const toggleProactive = (value: boolean) => {
+    EdjiAssistant?.setProactiveAllowed(value);
+    setProactive(value);
+    // The morning brief is created only now, never before the opt-in.
+    if (value && EdjiAssistant) ensureMorningBrief(EdjiAssistant).catch((e) => assistantLog(`momentos: bom dia não criado: ${String(e)}`));
   };
 
   return (
@@ -21,6 +31,12 @@ export function RoutinesSettings() {
       <Text variant="caption" color="muted">
         Desligado, nada sai do aparelho. Ligado, rotinas com “Perguntar ao agente” mandam ao OpenRouter só o texto que a rotina indicar (ex.:
         uma notificação do banco), mesmo com você longe do celular.
+      </Text>
+      <SwitchItem title="O Edji pode falar sozinho" value={proactive} onChange={toggleProactive} />
+      <Text variant="caption" color="muted">
+        Ligado, o Edji manda o bom dia às 7h nos dias úteis e os lembretes que você pedir, na conversa Edji. Para isso, manda ao OpenRouter
+        a agenda do dia, o que a memória sabe e o contexto, com você longe do celular. No máximo 5 vezes por dia, e nunca entre 22h e 8h, a
+        não ser num horário que você escolheu.
       </Text>
     </Section>
   );

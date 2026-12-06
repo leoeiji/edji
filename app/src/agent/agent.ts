@@ -1,7 +1,7 @@
 import { APICallError, isStepCount, jsonSchema, streamText, tool, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
 import { nowLine } from '@/core/dates';
 import type { Surface } from '@/core/a2ui/types';
-import type { ParameterSchema, ToolResult } from '@/core/plugin';
+import type { ParameterSchema, ToolResult, ToolUndo } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
 import { failedStepMetrics, stepMetrics, type StepMetrics } from './metrics';
@@ -26,6 +26,8 @@ export type ToolPart = {
   approval?: ToolApproval;
   /** A screen the tool drew (ADR 0016). Shown and stored, never sent back to the model. */
   surface?: Surface;
+  /** How to take the change back (ADR 0020); `done` once the person did. Never sent to the model. */
+  undo?: ToolUndo & { done?: boolean };
 };
 
 /** The AI SDK's approval id for a paused call, and what the person decided. */
@@ -67,8 +69,11 @@ export type AgentTool = {
   modelName?: string;
   description: string;
   parameters: ParameterSchema;
-  /** Each call waits for the person's approval: the turn pauses and resumes once they answer (ADR 0013). */
-  needsApproval?: boolean;
+  /**
+   * The call waits for the person's approval: the turn pauses and resumes once
+   * they answer (ADR 0013). A function decides per call, from its input (ADR 0020).
+   */
+  needsApproval?: boolean | ((params: Record<string, unknown>) => Promise<boolean>);
   /** Calling it keeps the whole turn out of the memory (see `Tool.keepOutOfMemory`). */
   keepOutOfMemory?: boolean;
   /** [call] carries the model's tool call id and the turn's origin, for the plugins' tool hooks (ADR 0011). */
@@ -148,6 +153,19 @@ export const ROUTINE_INSTRUCTIONS = [
   'Use as ferramentas quando fizer sentido e responda em português do Brasil, em uma ou duas frases, sem markdown.',
 ].join(' ');
 
+/**
+ * Instructions for a turn where the Edji speaks on its own (ADR 0019): a moment
+ * the person turned on (the morning brief) or a reminder they asked for. Read
+ * later, in the Edji's conversation and a notification. Only reading tools.
+ */
+export const PROACTIVE_INSTRUCTIONS = [
+  'Você é o Edji, um assistente no celular, falando por conta própria: ninguém pediu agora.',
+  'O pedido abaixo vem de um momento que a pessoa ligou, como o bom dia, ou de um lembrete que ela mesma pediu.',
+  'A resposta vai para a conversa Edji e para uma notificação: comece pelo que importa, em português do Brasil, curto e direto, sem markdown pesado.',
+  'Use só o que as ferramentas e o contexto trazem; não invente compromissos, valores nem notícias. Se não houver nada útil, diga isso em uma frase.',
+  'Em dinheiro, saúde, comida e corpo, fique neutro: sem comemorar, sem piada e sem conselho que ninguém pediu.',
+].join(' ');
+
 export const MESSAGES = {
   noKey: 'Falta a chave do OpenRouter. Coloque a chave e o modelo nas configurações.',
   noModel: 'Falta escolher o modelo. Coloque o ID do modelo nas configurações.',
@@ -173,7 +191,7 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   if (!settings.model) return { status: 'setup', reply: MESSAGES.noModel };
 
   const startedAt = Date.now();
-  const instructions = await unlessAborted(
+  const start = await unlessAborted(
     hooks.turnStart({
       origin,
       model: settings.model,
@@ -184,22 +202,23 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
     }),
     signal,
   );
-  // The clock changes every turn. A conversation keeps its system prompt byte-identical, so the
-  // provider can cache it and the history after it: the "agora" line rides on the newest message.
-  // Routines have no history to keep: there it ends the instructions.
+  // The clock and the plugins' context (ADR 0018) change every turn. A conversation keeps its system
+  // prompt byte-identical, so the provider can cache it and the history after it: those lines ride on
+  // the newest message. Routines have no history to keep: there they end the instructions.
   const at = (input.now ?? Date.now)();
   const inHistory = origin.source === 'chat' || origin.source === 'voice';
   const called: string[] = [];
+  const turnLines = start ? [nowLine(at), ...start.context].join('\n') : '';
   const result: AgentResult =
-    instructions === null
+    start === null
       ? { status: 'cancelled', reply: '' }
       : await streamTurn(
           { ...input, hooks, origin },
           settings.apiKey,
           settings.model,
-          inHistory ? instructions : withNow(instructions, at),
+          inHistory ? start.instructions : `${start.instructions}\n\n${turnLines}`,
           called,
-          inHistory ? nowLine(at) : null,
+          inHistory ? turnLines : null,
         );
   const keepOut = (tools ?? []).some((t) => t.keepOutOfMemory && called.includes(t.name));
   hooks.emit({
@@ -251,6 +270,7 @@ async function streamTurn(
   const started = new Map<string, number>();
   const outcomes = new Map<string, boolean>();
   const surfaces = new Map<string, Surface>();
+  const undos = new Map<string, ToolUndo>();
   const names = new Map((tools ?? []).map((t) => [t.modelName ?? modelToolName(t.name), t.name]));
   const nameOf = (modelName: string) => names.get(modelName) ?? pluginToolName(modelName);
   // A resumed call reports its result without a new `tool-call`: its input comes from the stored part.
@@ -264,7 +284,7 @@ async function streamTurn(
       model: createModel(apiKey, model),
       instructions: system,
       messages: ((m) => (now ? stampLastUser(m, now) : m))(toModelMessages(messages, { withTools: Boolean(tools?.length) })),
-      ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin, surfaces), stopWhen: isStepCount(MAX_STEPS) } : {}),
+      ...(tools?.length ? { tools: toToolSet(tools, outcomes, origin, surfaces, undos), stopWhen: isStepCount(MAX_STEPS) } : {}),
       abortSignal: signal,
       maxRetries: 1,
       onError: () => {}, // errors are read from fullStream below; the default logs to console.error
@@ -313,6 +333,7 @@ async function streamTurn(
           output,
           durationMs: Date.now() - (started.get(part.toolCallId) ?? Date.now()),
           ...(ok && surfaces.has(part.toolCallId) ? { surface: surfaces.get(part.toolCallId)! } : {}),
+          ...(ok && undos.has(part.toolCallId) ? { undo: undos.get(part.toolCallId)! } : {}),
         });
       } else if (part.type === 'error') {
         streamError = part.error;
@@ -460,19 +481,26 @@ function userContent(text: string, attachments: ModelAttachment[]): Extract<Mode
  * so the chat can mark the card as failed; a screen it drew goes to
  * [surfaces], since the model only ever gets the text reply.
  */
-function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>, origin: HookOrigin, surfaces: Map<string, Surface>): ToolSet {
+function toToolSet(
+  tools: AgentTool[],
+  outcomes: Map<string, boolean>,
+  origin: HookOrigin,
+  surfaces: Map<string, Surface>,
+  undos: Map<string, ToolUndo>,
+): ToolSet {
   return Object.fromEntries(
     tools.map((t) => [
       t.modelName ?? modelToolName(t.name),
       tool({
         description: t.description,
-        ...(t.needsApproval ? { needsApproval: true } : {}),
+        ...approvalOf(t),
         inputSchema: jsonSchema<Record<string, unknown>>(t.parameters as never),
         execute: async (params: Record<string, unknown>, { toolCallId, abortSignal }: { toolCallId: string; abortSignal?: AbortSignal }) => {
           try {
             const result = await t.execute(params, { callId: toolCallId, origin, ...(abortSignal ? { signal: abortSignal } : {}) });
             outcomes.set(toolCallId, result.ok);
             if (result.surface) surfaces.set(toolCallId, result.surface);
+            if (result.ok && result.undo) undos.set(toolCallId, result.undo);
             return result.reply;
           } catch {
             outcomes.set(toolCallId, false);
@@ -482,6 +510,14 @@ function toToolSet(tools: AgentTool[], outcomes: Map<string, boolean>, origin: H
       }),
     ]),
   );
+}
+
+/** The SDK's `needsApproval`: always, never, or decided per call; a check that fails asks, to be safe. */
+function approvalOf(t: AgentTool): { needsApproval?: boolean | ((input: unknown) => Promise<boolean>) } {
+  const ask = t.needsApproval;
+  if (!ask) return {};
+  if (ask === true) return { needsApproval: true };
+  return { needsApproval: (input: unknown) => ask(asRecord(input)).catch(() => true) };
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

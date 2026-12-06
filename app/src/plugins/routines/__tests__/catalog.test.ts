@@ -4,7 +4,7 @@ import { TRIGGER_OUTPUTS } from '../types';
 describe('catalog', () => {
   it('lists every trigger, step and action kind exactly once', () => {
     expect(TRIGGER_CATALOG.map((e) => e.kind).sort()).toEqual(Object.keys(TRIGGER_OUTPUTS).sort());
-    expect(STEP_CATALOG.map((e) => e.kind).sort()).toEqual(['extract', 'match', 'number']);
+    expect(STEP_CATALOG.map((e) => e.kind).sort()).toEqual(['after', 'extract', 'match', 'number', 'when']);
     expect(ACTION_CATALOG.map((e) => e.kind).sort()).toEqual(['ask_agent', 'notify', 'open_app', 'open_url', 'run_tool', 'sound_mode']);
   });
 

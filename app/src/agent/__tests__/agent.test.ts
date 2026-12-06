@@ -399,10 +399,10 @@ describe('CHAT_INSTRUCTIONS', () => {
 });
 
 /** A dispatcher that records what the agent sends it. */
-function recordingHooks(addInstructions = '') {
+function recordingHooks(addInstructions = '', context: string[] = []) {
   const emitted: ObserverEvent[] = [];
   const hooks: HookDispatcher = {
-    turnStart: jest.fn(async (e) => (addInstructions ? `${e.instructions}\n\n${addInstructions}` : e.instructions)),
+    turnStart: jest.fn(async (e) => ({ instructions: addInstructions ? `${e.instructions}\n\n${addInstructions}` : e.instructions, context })),
     toolBefore: jest.fn(async (e) => ({ input: e.input })),
     emit: (o) => void emitted.push(o),
     flush: async () => {},
@@ -422,6 +422,30 @@ describe('hooks', () => {
     expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: `Base.\n\nResponda como pirata.\n\n${nowLine(0)}` });
     expect(emitted.map((o) => o.name)).toEqual(['step.end', 'turn.end']);
     expect(emitted[1].event).toEqual(expect.objectContaining({ origin, status: 'done', reply: 'Arr, anotado.', model: 'autor/modelo' }));
+  });
+
+  it('puts the context lines after the clock on the newest message of a conversation, never in the instructions', async () => {
+    const { hooks } = recordingHooks('', ['Contexto: no Wi-Fi Casa.']);
+    const model = textModel(['Oi.']);
+    const messages: ChatMessage[] = [
+      { role: 'user', content: 'oi' },
+      { role: 'assistant', content: 'Oi.' },
+      { role: 'user', content: 'onde estou?' },
+    ];
+    await runAgent({ messages, settings, createModel: () => model, instructions: 'Base.', hooks, origin: { source: 'chat', conversationId: 1 }, now: () => 0 });
+    const prompt = model.doStreamCalls[0].prompt;
+    const text = (m: (typeof prompt)[number]) => (m.content as { text: string }[]).map((p) => p.text).join('\n');
+    expect(prompt[0]).toEqual({ role: 'system', content: 'Base.' });
+    expect(text(prompt[1])).toBe('oi');
+    expect(text(prompt[3])).toBe(`${nowLine(0)}\nContexto: no Wi-Fi Casa.\n\nonde estou?`);
+    expect(messages[2].content).toBe('onde estou?');
+  });
+
+  it('ends the instructions of a routine with the context lines after the clock', async () => {
+    const { hooks } = recordingHooks('', ['Contexto: no Wi-Fi Casa.']);
+    const model = textModel(['Feito.']);
+    await runAgent({ messages: ask('anota'), settings, createModel: () => model, instructions: 'Base.', hooks, origin, now: () => 0 });
+    expect(model.doStreamCalls[0].prompt[0]).toEqual({ role: 'system', content: `Base.\n\n${nowLine(0)}\nContexto: no Wi-Fi Casa.` });
   });
 
   it('reports a failed turn to turn.end', async () => {
@@ -464,7 +488,7 @@ describe('hooks', () => {
 
   it('stops waiting for a turn.start handler when the turn is cancelled, and never calls the model', async () => {
     const { hooks, emitted } = recordingHooks();
-    hooks.turnStart = jest.fn(() => new Promise<string>(() => {})); // a handler that never ends
+    hooks.turnStart = jest.fn(() => new Promise<never>(() => {})); // a handler that never ends
     const controller = new AbortController();
     const model = textModel(['nunca']);
     const pending = runAgent({ messages: ask('oi'), settings, createModel: () => model, hooks, signal: controller.signal });

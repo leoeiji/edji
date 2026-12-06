@@ -74,6 +74,7 @@ export function memoryTools(deps: MemoryDeps = DEFAULT_DEPS): Tool<any>[] {
 
   const search: Tool<{ query?: unknown; kind?: unknown }> = {
     name: 'memory.search',
+    readOnly: true,
     label: 'Buscar',
     description:
       'Busca nas memórias por palavra e por sentido: fatos antigos que não estão no perfil e acontecimentos. Use poucas palavras do assunto ("restaurante japonês", "médico"). Responde uma linha por memória, com id.',
@@ -100,6 +101,7 @@ export function memoryTools(deps: MemoryDeps = DEFAULT_DEPS): Tool<any>[] {
 
   const events: Tool<{ from?: unknown; to?: unknown; person?: unknown }> = {
     name: 'memory.events',
+    readOnly: true,
     label: 'Ver acontecimentos',
     description:
       'Lista os acontecimentos de um período, do mais antigo ao mais novo ("semana passada", "em outubro"): from e to em AAAA-MM-DD, calculados a partir de hoje; person filtra por nome. Não usa a rede.',

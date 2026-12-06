@@ -28,8 +28,18 @@ export type PluginContext = {
  * reminder "o jantar ainda está vazio"); ignored anywhere else. [surface]:
  * a screen for the chat (ADR 0016), already valid (`validateSurface`); the
  * model still reads only [reply], and the voice session ignores it.
+ * [undo]: how to take the change back (ADR 0020); the chat shows a
+ * "Desfazer" button that runs that tool directly, without the model.
  */
-export type ToolResult = { ok: boolean; reply: string; notify?: string; surface?: Surface };
+export type ToolResult = { ok: boolean; reply: string; notify?: string; surface?: Surface; undo?: ToolUndo };
+
+/**
+ * A tool call that takes back what another one did (ADR 0020): [tool] is a
+ * `<pluginId>.<action>` of the same plugin, run with [input]; [label] names
+ * the change for the chat ("Dentista, sexta, 14:00"); [until] (epoch ms):
+ * the chat stops offering it then.
+ */
+export type ToolUndo = { tool: string; input: Record<string, unknown>; label: string; until?: number };
 
 /** Subset of JSON Schema for one value. Nested objects and lists describe richer inputs, like a routine. */
 export type ValueSchema =
@@ -71,6 +81,18 @@ export type Tool<P = Record<string, unknown>> = {
    * extraction, whatever else was said in it.
    */
   keepOutOfMemory?: boolean;
+  /**
+   * Only reads data on the device, with no network and no change: the only
+   * tools a turn where the Edji speaks on its own gets (ADR 0019), since nobody
+   * is there to check what it does.
+   */
+  readOnly?: boolean;
+  /**
+   * Whether this call waits for the person first (ADR 0020): checked before it
+   * runs. In the chat the turn pauses on the approval card (ADR 0013); where
+   * nobody can answer (an unsaved voice session), the call refuses to run.
+   */
+  needsApproval?(params: P, ctx: PluginContext): Promise<boolean>;
 };
 
 /**

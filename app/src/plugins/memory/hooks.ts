@@ -20,15 +20,17 @@ export async function profileCutoff(event: Pick<TurnStartEvent, 'origin'>, ctx: 
 }
 
 /**
- * The memory's hooks (ADR 0011, 0012). `turn.start` adds the profile to chat
- * and voice turns only: never to a routine (a notification must not see the
- * person's data) nor to the light model. `turn.end` reads the finished turn
+ * The memory's hooks (ADR 0011, 0012). `turn.start` adds the profile to chat,
+ * voice and the Edji's own turns (ADR 0019): never to a routine (a
+ * notification must not see the person's data) nor to the light model. `turn.end` reads the finished turn
  * for new memories, after the reply.
  */
 export function memoryHooks(deps: MemoryDeps = DEFAULT_DEPS): PluginHooks {
   return {
     async 'turn.start'(event, ctx) {
-      if (event.origin.source !== 'chat' && event.origin.source !== 'voice') return;
+      // A turn where the Edji speaks on its own (ADR 0019) reads the profile too; it never writes memories.
+      const s = event.origin.source;
+      if (s !== 'chat' && s !== 'voice' && s !== 'proactive') return;
       const now = deps.now();
       const { facts, total } = await factsBefore(ctx.db, await profileCutoff(event, ctx, now), MAX_PROFILE_FACTS);
       const text = profileText(facts, total);

@@ -16,6 +16,7 @@ object RoutineJson {
     private const val MAX_ACTIONS = 5
     private const val MAX_EXAMPLES = 10
     private const val MAX_TOOL_INPUTS = 10
+    const val MAX_MINUTES_BEFORE = 120
     private val BLOCKED_SCHEMES = setOf("http", "intent", "file", "content", "javascript", "data", "about", "android-app", "blob")
     private val MAC = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
     private val TIME = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
@@ -31,7 +32,7 @@ object RoutineJson {
     fun validate(draft: JSONObject, placeIds: Set<String>, runExamples: Boolean = true): JSONObject {
         val name = text(draft, "name", 60, "A rotina precisa de um nome.")
         val trigger = trigger(draft.optJSONObject("trigger") ?: fail("Não conheço esse tipo de gatilho."), placeIds)
-        val (steps, refs) = RoutinePipeline.validateSteps(draft.optJSONArray("steps"), RoutinePipeline.inputRefs(trigger.getString("kind")))
+        val (steps, refs) = RoutinePipeline.validateSteps(draft.optJSONArray("steps"), RoutinePipeline.inputRefs(trigger.getString("kind")), placeIds)
         val actions = draft.optJSONArray("actions")
         if (actions == null || actions.length() == 0) fail("A rotina precisa de pelo menos uma ação.")
         if (actions.length() > MAX_ACTIONS) fail("Uma rotina pode ter no máximo $MAX_ACTIONS ações.")
@@ -73,6 +74,12 @@ object RoutineJson {
             // Filtering by text is a `match` step since schema 2.
             "notification" -> JSONObject().put("kind", "notification").put("packageName", packageName(t))
                 .put("appLabel", text(t, "appLabel", 60, "Falta o app."))
+            // Before each event of the phone's calendar (ADR 0019); all-day events never fire.
+            "calendar" -> {
+                val before = t.optDouble("minutesBefore", Double.NaN)
+                if (before.isNaN() || before % 1.0 != 0.0 || before < 1 || before > MAX_MINUTES_BEFORE) fail("Use de 1 a $MAX_MINUTES_BEFORE minutos antes do evento.")
+                JSONObject().put("kind", "calendar").put("minutesBefore", before.toInt())
+            }
             else -> fail("Não conheço esse tipo de gatilho.")
         }
 
@@ -93,7 +100,7 @@ object RoutineJson {
             "sound_mode" -> JSONObject().put("kind", "sound_mode").put("mode", oneOf(a, "mode", setOf("normal", "vibrate", "silent", "dnd")))
             "ask_agent" -> JSONObject().put("kind", "ask_agent")
                 .put("prompt", RoutinePipeline.template(text(a, "prompt", 500, "Falta o pedido para o agente."), refs, "o pedido ao agente"))
-                .put("reply", oneOf(a, "reply", setOf("silent", "notify")))
+                .put("reply", oneOf(a, "reply", setOf("silent", "notify", "conversation")))
             "run_tool" -> {
                 val tool = a.optString("tool").trim()
                 if (!TOOL.matches(tool) || tool.startsWith("routines.")) fail("Esse tool não pode ser usado por uma rotina.")
@@ -191,6 +198,7 @@ object RoutineJson {
                 is PipelineResult.Completed -> mapOf(
                     "label" to label,
                     "outcome" to "run",
+                    "unchecked" to r.unchecked,
                     "values" to r.values.filterKeys { !it.startsWith("input.") },
                     "actions" to (0 until actions.length()).map { i -> resolvedAction(actions.getJSONObject(i), r.values) },
                 )
@@ -258,6 +266,9 @@ object RoutineJson {
         }
         return Triple(newTrigger, newSteps, newActions)
     }
+
+    /** `createdBy` of the Edji's own routines, its moments (ADR 0019). */
+    const val EDJI = "edji"
 
     // Bridge helpers
 

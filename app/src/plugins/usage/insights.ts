@@ -45,6 +45,7 @@ export const SOURCE_LABEL: Record<UsageSource, string> = {
   chat: 'Chat',
   voice: 'Voz',
   routine: 'Rotinas · perguntar ao agente',
+  proactive: 'Edji falando sozinho',
   title: 'Títulos · modelo leve',
   memory: 'Memória · modelo leve',
 };

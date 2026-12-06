@@ -3,6 +3,7 @@ import { describeMissing, missingPermissions, type PermissionId } from '@/core/p
 import type { ObjectSchema, Tool, ToolResult, ValueSchema } from '@/core/plugin';
 import type { PluginContext } from '@/core/plugin';
 import { describeRoutine } from './describe';
+import { parseOccurredAt } from '@/core/dates';
 import { formatWhen } from '@/core/when';
 import { requiredPermissions, usesNetwork } from './requirements';
 import { parseRoutineDraft, type DraftResult } from './schema';
@@ -71,6 +72,13 @@ const TRIGGER_SCHEMA: ValueSchema = {
       },
       ['kind', 'packageName', 'appLabel'],
     ),
+    obj(
+      {
+        kind: s('calendar', { enum: ['calendar'] }),
+        minutesBefore: { type: 'integer', description: 'Minutos antes de cada evento da agenda do aparelho (1 a 120)' },
+      },
+      ['kind', 'minutesBefore'],
+    ),
   ],
 };
 
@@ -110,6 +118,34 @@ const STEP_SCHEMA: ValueSchema = {
       },
       ['id', 'kind', 'input', 'format'],
     ),
+    obj(
+      {
+        id: s('snake_case, único'),
+        kind: s('', { enum: ['when'] }),
+        all: {
+          type: 'array',
+          maxItems: 5,
+          description:
+            'Todas precisam valer: {"is":"weekday"|"weekend"|"charging"}, {"is":"after"|"before","time":"HH:mm"}, ' +
+            '{"is":"at_place","placeId"}, {"is":"bluetooth","address","name"}, {"is":"wifi","ssid"}; "not": true inverte',
+          items: obj({ is: s('', { enum: ['weekday', 'weekend', 'charging', 'after', 'before', 'at_place', 'bluetooth', 'wifi'] }) }, ['is']),
+        },
+      },
+      ['id', 'kind', 'all'],
+    ),
+    obj(
+      {
+        id: s('snake_case, único'),
+        kind: s('', { enum: ['after'] }),
+        signal: s('Sinal que precisa ter acontecido', {
+          enum: ['bluetooth.connected', 'bluetooth.disconnected', 'wifi.connected', 'wifi.disconnected', 'place.enter', 'place.exit', 'app.opened'],
+        }),
+        subject: s('Endereço do aparelho, nome da rede, id do lugar ou pacote do app'),
+        label: s('Nome para a frase, ex.: Trabalho'),
+        withinMin: { type: 'integer', description: 'Nos últimos N minutos (1 a 240). Precisa do plugin Contexto ligado' },
+      },
+      ['id', 'kind', 'signal', 'subject', 'label', 'withinMin'],
+    ),
   ],
 };
 
@@ -136,7 +172,9 @@ const ACTION_SCHEMA: ValueSchema = {
       {
         kind: s('', { enum: ['ask_agent'] }),
         prompt: s('Pedido ao agente; pode usar referências, como {input.notification_message}. Usa a rede'),
-        reply: s('silent: só registra; notify: mostra a resposta numa notificação', { enum: ['silent', 'notify'] }),
+        reply: s('silent: só registra; notify: mostra a resposta numa notificação; conversation: manda na conversa Edji e avisa', {
+          enum: ['silent', 'notify', 'conversation'],
+        }),
       },
       ['kind', 'prompt', 'reply'],
     ),
@@ -167,6 +205,7 @@ const STEPS_GUIDE =
   'Etapas transformam o que o gatilho entrega antes das ações. Saídas do gatilho: input.<nome> ' +
   '(notificação: app_name, notification_title, notification_message, notification_id, posted_at). ' +
   'Cada etapa tem id e saídas <id>.output.<nome>; use {"ref": ...} para passar um valor e {"template": "..."} para montar texto. ' +
+  'Condições ("só em dia útil", "se eu estiver em casa") são uma etapa when; "depois de sair do trabalho" é uma etapa after. ' +
   'Nunca invente o formato de uma notificação; teste com routines.test antes de salvar. O passo a passo está na skill routines.create_routine.';
 
 /** Everything the tools need from the device; the native module in the app, a fake in tests. */
@@ -421,7 +460,9 @@ export function describeTestCase(r: TestCaseResult): string {
     if (a.kind === 'ask_agent') return `perguntar ${JSON.stringify(a.prompt)}`;
     return a.kind;
   });
-  return `${r.label}: passou · ${[...values, ...actions].join(' · ')}`;
+  // Conditions depend on the moment, so a test can't tell whether they hold (ADR 0019).
+  const unchecked = r.unchecked?.length ? [`condições não avaliadas no teste: ${r.unchecked.join(', ')}`] : [];
+  return `${r.label}: passou · ${[...values, ...actions, ...unchecked].join(' · ')}`;
 }
 
 export function describeRetry(r: RetryResult): ToolResult {
@@ -469,4 +510,48 @@ function fold(text: string): string {
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .trim();
+}
+
+/** What the wake-up tool needs from the device (ADR 0019); the native module in the app, a fake in tests. */
+export type WakeBackend = Pick<NonNullable<typeof EdjiAssistant>, 'scheduleWake' | 'isProactiveAllowed'>;
+
+export const WAKE_REPLIES = {
+  optInOff: 'Para eu te chamar sozinho, ligue "O Edji pode falar sozinho" em Configurações.',
+  badTime: 'Não entendi quando. Use data e hora locais, como 2026-12-05T09:00.',
+} as const;
+
+/**
+ * `routines.wake_at` (ADR 0019): the agent marks a time to come back on its
+ * own, in the conversation where it was asked. Never given to a proactive
+ * turn or a routine, so the Edji can't keep waking itself.
+ */
+export function wakeTool(backend: () => WakeBackend | null = () => EdjiAssistant, now: () => number = Date.now): Tool<{ at?: unknown; request?: unknown }> {
+  return {
+    name: 'routines.wake_at',
+    label: 'Marcar lembrete',
+    description:
+      'Marca um horário para o Edji voltar sozinho com um lembrete ("me lembra amanhã às 9h de ver a entrega"). ' +
+      'Na hora, o agente escreve o lembrete a partir do pedido e manda nesta conversa, com uma notificação. ' +
+      'Use data e hora locais (calcule com time.resolve). Precisa de "O Edji pode falar sozinho" ligado.',
+    parameters: obj(
+      {
+        at: s('Data e hora locais, AAAA-MM-DDTHH:mm, no futuro'),
+        request: s('O que lembrar, nas palavras da pessoa, curto'),
+      },
+      ['at', 'request'],
+    ),
+    async run(params, _ctx, call) {
+      const b = backend();
+      if (!b) return { ok: false, reply: TOOL_REPLIES.unavailable };
+      if (!b.isProactiveAllowed()) return { ok: false, reply: WAKE_REPLIES.optInOff };
+      const at = typeof params.at === 'string' ? parseOccurredAt(params.at) : null;
+      if (at === null || at <= now()) return { ok: false, reply: WAKE_REPLIES.badTime };
+      const request = typeof params.request === 'string' ? params.request.trim().slice(0, 300) : '';
+      if (!request) return { ok: false, reply: 'Falta o que lembrar.' };
+      const conversationId = call?.origin.conversationId ?? null;
+      const problem = await b.scheduleWake(at, request, conversationId);
+      if (problem) return { ok: false, reply: problem };
+      return { ok: true, reply: `Lembrete marcado para ${formatWhen(at).toLowerCase()}: ${request}` };
+    },
+  };
 }

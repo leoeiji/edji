@@ -24,7 +24,8 @@ export function RoutineDetail({ routine: r, data, onBack }: { routine: Routine; 
       <Row>
         <EnabledTag enabled={r.enabled} />
         <Text variant="caption" color="muted" grow>
-          Criada {r.createdBy === 'agent' ? 'pelo Edji ' : ''}em {formatWhen(r.createdAt).toLowerCase()}
+          {r.createdBy === 'edji' ? 'Momento do Edji, criado ' : `Criada ${r.createdBy === 'agent' ? 'pelo Edji ' : ''}`}em{' '}
+          {formatWhen(r.createdAt).toLowerCase()}
         </Text>
       </Row>
 
@@ -36,7 +37,7 @@ export function RoutineDetail({ routine: r, data, onBack }: { routine: Routine; 
         <Section title="Etapas">
           {r.steps.map((s, i) => (
             <Text key={s.id}>
-              {i + 1}. {capitalize(describeStep(s))}
+              {i + 1}. {capitalize(describeStep(s, { placeName: placeNameIn(data) }))}
             </Text>
           ))}
         </Section>

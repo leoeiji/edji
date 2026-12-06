@@ -20,7 +20,7 @@ import { resumePersistedTurn, runPersistedTurn, titleConversation } from '@/core
 import type { LiveTurn } from '@/core/chatView';
 import { getDb } from '@/core/db';
 import { onChanged } from '@/core/events';
-import { agentInstructions, conversationTools, ensureReady, loadHooks } from '@/core/runtime';
+import { agentInstructions, conversationTools, ensureReady, loadHooks, undoToolCall } from '@/core/runtime';
 import { USAGE_TOPIC, conversationSteps, type UsageStep } from '@/core/usage';
 
 /** What every chat turn needs, new or resumed: settings, hooks, instructions and tools (MCP included, ADR 0013). */
@@ -181,6 +181,17 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
 
   const stop = useCallback(() => controller.current?.abort(), []);
 
+  /** "Desfazer" on a tool's card (ADR 0020): runs the undo directly, no model; the conversation reloads by its change event. */
+  const undo = useCallback(
+    async (messageId: number, toolCallId: string) => {
+      const id = shown.current;
+      if (id === null || controller.current) return;
+      await undoToolCall(id, messageId, toolCallId);
+      await reload();
+    },
+    [reload],
+  );
+
   /** A button tapped on a screen (ADR 0016): the person's next turn, shown as the button's label. */
   const tap = useCallback(
     (action: Omit<ActionPart, 'type'>) => send('', [], { type: 'action', ...action }),
@@ -195,6 +206,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
     send,
     tap,
     decide,
+    undo,
     stop,
   };
 }

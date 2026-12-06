@@ -24,17 +24,21 @@ export function createDispatcher(entries: HookEntry[], log: (line: string) => vo
   return {
     async turnStart(event) {
       let instructions = event.instructions;
+      const context: string[] = [];
       for (const { pluginId, hooks, ctx } of active) {
         const handler = hooks['turn.start'];
         if (!handler) continue;
         try {
-          const added = (await handler({ ...event, instructions }, ctx))?.addInstructions?.trim();
+          const result = await handler({ ...event, instructions }, ctx);
+          const added = result?.addInstructions?.trim();
           if (added) instructions = `${instructions}\n\n${added}`;
+          const line = result?.addContext?.trim();
+          if (line) context.push(line);
         } catch {
           failed(pluginId, 'turn.start');
         }
       }
-      return instructions;
+      return { instructions, context };
     },
 
     async toolBefore(event) {

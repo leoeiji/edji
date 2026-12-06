@@ -29,6 +29,7 @@ const TRIGGER_SAMPLES: Record<TriggerKind, Trigger> = {
   place: { kind: 'place', event: 'enter', placeId: 'x' },
   time: { kind: 'time', at: '08:00', days: [] },
   notification: { kind: 'notification', packageName: 'x', appLabel: 'x' },
+  calendar: { kind: 'calendar', minutesBefore: 15 },
 };
 
 const ACTION_SAMPLES: Record<ActionKind, Action[]> = {
@@ -39,6 +40,7 @@ const ACTION_SAMPLES: Record<ActionKind, Action[]> = {
   ask_agent: [
     { kind: 'ask_agent', prompt: 'x', reply: 'silent' },
     { kind: 'ask_agent', prompt: 'x', reply: 'notify' },
+    { kind: 'ask_agent', prompt: 'x', reply: 'conversation' },
   ],
   run_tool: [{ kind: 'run_tool', tool: 'x.y', input: {} }],
 };
@@ -82,6 +84,12 @@ export const TRIGGER_CATALOG: TriggerEntry[] = [
     summary: 'Quando um app específico posta uma notificação, com filtro opcional de texto.',
     note: 'O texto fica no aparelho. Só sai pela ação “Perguntar ao agente” ou quando você pede ao Edji para ver ou consertar uma rotina.',
   }),
+  trigger({
+    kind: 'calendar',
+    title: 'Agenda',
+    summary: 'Alguns minutos antes de cada evento da agenda do aparelho, com o título, a hora e o local.',
+    note: 'Lida no aparelho. Eventos de dia inteiro não disparam.',
+  }),
 ];
 
 /** Steps in the order the catalog shows them. They need no permission. */
@@ -106,6 +114,20 @@ export const STEP_CATALOG: StepEntry[] = [
     summary: 'Transforma “R$ 1.234,56” em número para outras etapas e ações.',
     permissions: [],
   },
+  {
+    kind: 'when',
+    title: 'Condições',
+    summary: 'Segue só se tudo valer agora: dia útil ou fim de semana, antes ou depois de uma hora, num lugar, conectado num aparelho, num Wi-Fi ou carregando.',
+    note: 'Se alguma não valer, a rotina para em silêncio. Nos testes, as condições não são avaliadas.',
+    permissions: [],
+  },
+  {
+    kind: 'after',
+    title: 'Depois de',
+    summary: 'Segue só se outro sinal aconteceu há pouco, como “saiu do Trabalho há menos de 15 min”.',
+    note: 'Precisa do plugin Contexto ligado; sem ele, a rotina para em silêncio.',
+    permissions: [],
+  },
 ];
 
 /** Actions in the order the catalog shows them. */
@@ -128,7 +150,7 @@ export const ACTION_CATALOG: ActionEntry[] = [
   action({
     kind: 'ask_agent',
     title: 'Perguntar ao agente',
-    summary: 'Manda um texto ao agente sem ninguém presente e, se quiser, avisa a resposta.',
+    summary: 'Manda um texto ao agente sem ninguém presente e, se quiser, avisa a resposta ou a manda na conversa Edji.',
     note: 'Única ação que usa a rede. Só roda com a opção de rotinas com agente ligada em Configurações.',
   }),
 ];
