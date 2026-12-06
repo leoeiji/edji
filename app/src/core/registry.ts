@@ -94,6 +94,16 @@ export function validatePlugins(plugins: Plugin[]): void {
  * How a tool call reads on the chat card: "Finanças · Registrar gasto". A
  * tool that no longer exists (plugin removed) shows its technical name.
  */
+/** What the Edji says while [name] runs: the tool's `doing`, else its label. */
+export function toolDoing(plugins: Plugin[], name: string): string {
+  if (name === 'skills.load') return 'Lendo uma skill';
+  for (const p of plugins) {
+    const t = p.tools?.find((x) => x.name === name);
+    if (t?.doing) return t.doing;
+  }
+  return toolLabel(plugins, name);
+}
+
 export function toolLabel(plugins: Plugin[], name: string): string {
   const skill = skillToolLabel(name) ?? uiToolLabel(name) ?? mcpToolLabel(name);
   if (skill) return skill;

@@ -16,7 +16,7 @@ import { useVoice } from './useVoice';
 
 type Props = { plugins: Plugin[]; states: PluginStates; onStatesChanged(): void; update: AppUpdate };
 
-/** Providers and models (ADR 0022), light or dark, conversations, the routines opt-in, the voice: speaking (ADR 0024) and listening (ADR 0026), plugin switches and updates. Device permissions live in `PermissionsScreen`. */
+/** Providers and models (ADR 0022), light or dark, conversations, the routines opt-in, the voice: speaking (ADR 0024) and listening (ADR 0027), plugin switches and updates. Device permissions live in `PermissionsScreen`. */
 export function SettingsScreen({ plugins, states, onStatesChanged, update }: Props) {
   const providers = useProviders();
   const voice = useVoice();

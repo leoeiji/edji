@@ -107,6 +107,7 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
   return [
     {
       name: 'finance.add',
+      doing: 'Anotando o gasto',
       label: 'Registrar gasto',
       description:
         'Registra um gasto ou uma entrada de dinheiro. Rotinas podem chamar com dados de notificações do banco; ' +
@@ -140,6 +141,7 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'finance.summary',
+      doing: 'Somando os gastos',
       readOnly: true,
       label: 'Resumo do mês',
       description: 'Soma os gastos e as entradas de um mês, com os gastos por categoria.',
@@ -164,6 +166,7 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'finance.recent',
+      doing: 'Lendo os gastos',
       readOnly: true,
       label: 'Registros recentes',
       description:
@@ -228,6 +231,7 @@ export function financeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'finance.categorize',
+      doing: 'Arrumando as categorias',
       label: 'Categorizar',
       description:
         'Põe gastos e entradas em categorias, em lote. Por descrição, vale para todos os registros com ela e para os próximos; ' +

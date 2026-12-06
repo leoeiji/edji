@@ -18,7 +18,7 @@ export type SttState = {
 const EMPTY: SttConfig = { engine: '', cloudModel: '' };
 
 /**
- * Who listens in the voice session (ADR 0026): the automatic choice of
+ * Who listens in the voice session (ADR 0027): the automatic choice of
  * before, one recognizer of the phone, or a transcription model on
  * OpenRouter with the phone as fallback. Saved on the native side at once.
  */

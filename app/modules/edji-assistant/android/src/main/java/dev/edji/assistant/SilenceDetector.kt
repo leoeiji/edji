@@ -4,7 +4,7 @@ import kotlin.math.log10
 import kotlin.math.sqrt
 
 /**
- * Decides when a cloud capture ends (ADR 0026): the system recognizer does
+ * Decides when a cloud capture ends (ADR 0027): the system recognizer does
  * this itself, but recording raw audio needs its own end of speech. Speech
  * starts after [SPEECH_MS] above [threshold]; the capture ends after
  * [SILENCE_MS] of quiet following speech, after [NO_SPEECH_MS] without any,

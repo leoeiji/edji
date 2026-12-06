@@ -5,7 +5,7 @@ import android.content.Intent
 import android.speech.RecognitionService
 
 /**
- * Which recognizer listens in the voice session (ADR 0026): "" is the
+ * Which recognizer listens in the voice session (ADR 0027): "" is the
  * automatic choice of before (on-device, then another app's service), a
  * flattened component is one service picked by the person, and [CLOUD] is a
  * transcription model on OpenRouter, with the on-device recognizer as fallback.

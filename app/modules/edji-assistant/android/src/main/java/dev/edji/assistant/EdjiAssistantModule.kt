@@ -407,7 +407,7 @@ class EdjiAssistantModule : Module() {
             CalendarSource.revertException(context, exceptionId.toLong(), begin.toLong(), end.toLong())
         }
 
-        // Recognizer of the voice session (ADR 0026).
+        // Recognizer of the voice session (ADR 0027).
 
         Function("getSttConfig") {
             val c = SttSettings.config(context)

@@ -1,5 +1,5 @@
 /**
- * Cloud recognizer of the voice session (ADR 0026): any transcription model
+ * Cloud recognizer of the voice session (ADR 0027): any transcription model
  * on OpenRouter, with the key already connected. The session records 16 kHz
  * mono 16-bit PCM; this wraps it as WAV, sends it as base64 JSON and returns
  * the text. On any failure the session transcribes the same audio on the

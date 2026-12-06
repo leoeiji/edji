@@ -23,7 +23,7 @@ import java.io.File
  * recognizer when available, otherwise another app's service chosen
  * explicitly, and logs which one ran.
  *
- * [preferred] (ADR 0026) is a recognition service the person picked; if it
+ * [preferred] (ADR 0027) is a recognition service the person picked; if it
  * fails, the automatic choice above takes over. [audio] transcribes a
  * recording (16 kHz mono 16-bit PCM) with the on-device recognizer instead of
  * the microphone: the fallback of the cloud recognizer, Android 13+.
@@ -156,7 +156,7 @@ class VoiceCapture(
         override fun onError(error: Int) {
             val name = errorName(error)
             AssistantLog.log("stt: erro $error $name ($engine)")
-            // The service the person picked failed to start: the automatic choice takes over (ADR 0026).
+            // The service the person picked failed to start: the automatic choice takes over (ADR 0027).
             if (preferred.isNotEmpty() && engine == preferred && !triedFallback && error in setOf(2, 4, 5, 8, 11, 12, 13, 14, 15)) {
                 triedFallback = true
                 AssistantLog.log("stt: ${preferred} falhou; voltando ao automático")

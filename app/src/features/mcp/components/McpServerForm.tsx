@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Actions, Button, Stack, Text, TextField } from '@/ui';
+import { Actions, Button, Stack, Text, TextField, useBackHandler } from '@/ui';
 
 export type ServerDraft = { name: string; url: string; token: string };
 
@@ -16,6 +16,7 @@ type Props = {
 
 /** Name, https URL and token of an MCP server (ADR 0013). The token goes to the secure store, never to `edji.db`. */
 export function McpServerForm({ initial, tokenHint, editing, onSave, onCancel }: Props) {
+  useBackHandler(onCancel); // Android's back is Cancelar
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

@@ -245,7 +245,7 @@ async function run(): Promise<number> {
 }
 
 /**
- * Transcribes a recorded command with the cloud model (ADR 0026). Null when it
+ * Transcribes a recorded command with the cloud model (ADR 0027). Null when it
  * failed (the session then transcribes the same audio on the device) or when
  * the session no longer waits. The recording belongs to the session.
  */

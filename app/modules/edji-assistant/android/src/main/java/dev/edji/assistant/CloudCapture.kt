@@ -13,7 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Records one turn for the cloud recognizer (ADR 0026): 16 kHz mono 16-bit
+ * Records one turn for the cloud recognizer (ADR 0027): 16 kHz mono 16-bit
  * PCM to a file in the cache, until [SilenceDetector] says the person
  * stopped. No text while speaking: the transcription comes at the end. The
  * file is the session's: it deletes it after the transcription or the fallback.

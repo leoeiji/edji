@@ -109,7 +109,7 @@ describe('processPendingCommands', () => {
   });
 });
 
-describe('recorded commands (ADR 0026)', () => {
+describe('recorded commands (ADR 0027)', () => {
   const recorded = (id: number): PendingCommand => ({ ...command(id, ''), audioPath: '/cache/stt-1.pcm' });
   const mockedTranscribe = transcribe as jest.MockedFunction<typeof transcribe>;
 

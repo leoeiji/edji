@@ -24,7 +24,7 @@ export type Turn = { role: 'user' | 'assistant'; content: string };
  * `history` holds the earlier turns of the same session, oldest first;
  * `sessionId` ties the session to its saved conversation (ADR 0006).
  */
-/** [audioPath]: a recording for the cloud recognizer (ADR 0026); [text] is empty until it's transcribed. */
+/** [audioPath]: a recording for the cloud recognizer (ADR 0027); [text] is empty until it's transcribed. */
 export type PendingCommand = { id: number; text: string; createdAt: number; sessionId: string | null; audioPath: string | null; history: Turn[] };
 
 /** Progress of a tool call, as the session's chip shows it. */
@@ -282,7 +282,7 @@ type RoutinesNative = {
    * as a notification when the routine asked for it, opening [link] (`edji://...`) on tap.
    */
   completeRoutineRun(id: number, outcome: RunOutcome | 'retry', detail: string, notifyText: string | null, link: string | null): Promise<boolean>;
-  /** Recognizer of the voice session (ADR 0026). `engine`: "" automatic, a recognition service, or `cloud`. */
+  /** Recognizer of the voice session (ADR 0027). `engine`: "" automatic, a recognition service, or `cloud`. */
   getSttConfig(): SttConfig;
   setSttConfig(engine: string, cloudModel: string): void;
   /** Recognition services of other apps installed on the device. */

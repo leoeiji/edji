@@ -29,7 +29,7 @@ type Open = 'speak' | 'speakCloud' | 'listen' | 'listenOptIn' | 'listenCloud' | 
 
 /**
  * The voice of the Edji, in its own group apart from the text models: how it
- * speaks (ADR 0024) and who listens in the voice session (ADR 0026). Each row
+ * speaks (ADR 0024) and who listens in the voice session (ADR 0027). Each row
  * opens its own sheet, so the list stays short.
  */
 export function VoiceSettings({ voice, stt, openRouter }: Props) {

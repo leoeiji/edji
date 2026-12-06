@@ -12,7 +12,7 @@ data class Command(
     val text: String,
     val createdAt: Long,
     val sessionId: String?,
-    /** A recording for the cloud recognizer (ADR 0026); the text is empty until JS transcribes it. */
+    /** A recording for the cloud recognizer (ADR 0027); the text is empty until JS transcribes it. */
     val audioPath: String? = null,
 )
 
@@ -43,7 +43,7 @@ class CommandInbox private constructor(context: Context) :
         val onDone: (status: String, reply: String) -> Unit,
         val onTool: (toolCallId: String, label: String, state: String, kind: String) -> Unit = { _, _, _, _ -> },
         val onSaved: () -> Unit = {},
-        /** The cloud transcription of a recorded command arrived (ADR 0026). */
+        /** The cloud transcription of a recorded command arrived (ADR 0027). */
         val onTranscript: (String) -> Unit = {},
         /** The cloud transcription failed; the session falls back to the device. */
         val onTranscriptFailed: (String) -> Unit = {},
@@ -88,7 +88,7 @@ class CommandInbox private constructor(context: Context) :
             },
         )
 
-    /** Stores a recording of [sessionId] for the cloud recognizer (ADR 0026); JS fills the text in. */
+    /** Stores a recording of [sessionId] for the cloud recognizer (ADR 0027); JS fills the text in. */
     fun addAudio(path: String, sessionId: String, now: Long = System.currentTimeMillis()): Long =
         writableDatabase.insertOrThrow(
             "command_inbox",

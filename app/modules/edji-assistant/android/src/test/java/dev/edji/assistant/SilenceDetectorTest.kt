@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** End of speech of the cloud capture (ADR 0026), on 20 ms frames. */
+/** End of speech of the cloud capture (ADR 0027), on 20 ms frames. */
 class SilenceDetectorTest {
 
     private val loud = ShortArray(320) { if (it % 2 == 0) 8000 else -8000 }

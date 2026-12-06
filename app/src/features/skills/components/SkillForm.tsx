@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { cleanInput, validateSkillInput } from '@/core/skills/store';
 import { MAX_SKILL_INSTRUCTIONS, MAX_SKILL_NAME, MAX_SKILL_WHEN } from '@/core/skills/types';
-import { Actions, Button, SwitchItem, Text, TextField } from '@/ui';
+import { Actions, Button, SwitchItem, Text, TextField, useBackHandler } from '@/ui';
 
 export type SkillDraft = { name: string; when: string; instructions: string; enabled: boolean };
 
@@ -15,6 +15,7 @@ type Props = {
 
 /** Create or edit a user skill: name, when to use, instructions and the on switch. */
 export function SkillForm({ initial, title, onCancel, onSave }: Props) {
+  useBackHandler(onCancel); // Android's back is Cancelar
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

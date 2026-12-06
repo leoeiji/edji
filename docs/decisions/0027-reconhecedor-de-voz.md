@@ -1,4 +1,4 @@
-# 0026: Reconhecedor de voz: aparelho, app escolhido ou nuvem pela OpenRouter
+# 0027: Reconhecedor de voz: aparelho, app escolhido ou nuvem pela OpenRouter
 
 - **Status:** aceita; implementada, nada verificado em aparelho
 - **Data:** 2026-12-06

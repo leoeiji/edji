@@ -101,6 +101,7 @@ export function timeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'time.between',
+      doing: 'Contando os dias',
       readOnly: true,
       label: 'Contar tempo',
       description:
@@ -162,6 +163,7 @@ export function timeTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'time.calendar',
+      doing: 'Fazendo as contas da data',
       readOnly: true,
       label: 'Ver calendário',
       description: 'Sobre um dia: dia da semana, semana do ano, dia do ano, último dia do mês e se é feriado nacional.',

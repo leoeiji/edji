@@ -146,6 +146,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
   const tools: Tool<Record<string, unknown>>[] = [
     {
       name: 'nutrition.find_foods',
+      doing: 'Procurando na tabela TACO',
       label: 'Buscar alimentos',
       description:
         'Busca alimentos na tabela TACO e nos alimentos da pessoa, para anotar. Um termo por alimento, como a pessoa falou ("arroz", "ovo mexido"). ' +
@@ -168,6 +169,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'nutrition.log',
+      doing: 'Anotando a refeição',
       label: 'Anotar refeição',
       description:
         'Anota o que a pessoa comeu numa refeição. Cada item com ref (de nutrition__find_foods) e gramas (ou units para alimentos por unidade); ' +
@@ -289,6 +291,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
     },
     {
       name: 'nutrition.day',
+      doing: 'Somando o dia',
       label: 'Ver o dia',
       description: 'O que foi anotado num dia, por refeição, com os itens (#id), o total, as metas do plano e quanto falta. Use para "quanto falta" e antes de corrigir.',
       parameters: { type: 'object', properties: { day: { type: 'string', description: 'Opcional: AAAA-MM-DD; padrão hoje' } } },

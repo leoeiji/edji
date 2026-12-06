@@ -41,7 +41,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     private val main = Handler(Looper.getMainLooper())
     private var capture: VoiceCapture? = null
-    /** The cloud recognizer's recording (ADR 0026), kept until transcribed, for the device fallback. */
+    /** The cloud recognizer's recording (ADR 0027), kept until transcribed, for the device fallback. */
     private var cloudCapture: CloudCapture? = null
     private var recording: File? = null
     private var transcribeTimeout = Runnable {}
@@ -274,7 +274,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         }
     }
 
-    // --- Turn: cloud recognizer (ADR 0026) ---
+    // --- Turn: cloud recognizer (ADR 0027) ---
 
     override fun onRecorded(file: File?) {
         cloudCapture = null
@@ -700,7 +700,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         /** Waits this long for the model's first words after the transcript is stored. */
         const val FIRST_TEXT_TIMEOUT_MS = 20_000L
 
-        /** Waits this long for the cloud transcription before transcribing on the device (ADR 0026). */
+        /** Waits this long for the cloud transcription before transcribing on the device (ADR 0027). */
         const val TRANSCRIBE_TIMEOUT_MS = 8_000L
 
         /** Gives up if the reply stops for this long mid-stream. */

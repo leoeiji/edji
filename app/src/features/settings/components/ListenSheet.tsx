@@ -8,7 +8,7 @@ const MAX_SHOWN = 40;
 const mark = (on: boolean) => (on ? <Mark state="done" /> : undefined);
 
 /**
- * Who transcribes the voice session (ADR 0026): the automatic choice of
+ * Who transcribes the voice session (ADR 0027): the automatic choice of
  * before, one recognizer of the phone, or a model on OpenRouter that falls
  * back to the phone on any failure.
  */
