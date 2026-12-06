@@ -2,7 +2,8 @@ import { View, type ViewStyle } from 'react-native';
 import { useTheme, type ColorRole } from '@/theme';
 
 export type IconName =
-  | 'plus' | 'send' | 'stop' | 'right' | 'left' | 'down' | 'up' | 'close' | 'menu' | 'camera' | 'gallery' | 'file' | 'book' | 'check' | 'minus';
+  | 'plus' | 'send' | 'stop' | 'right' | 'left' | 'down' | 'up' | 'close' | 'menu' | 'camera' | 'gallery' | 'file' | 'book' | 'check' | 'minus'
+  | 'chat' | 'apple' | 'wallet' | 'clock' | 'memory' | 'bars' | 'mic' | 'drag' | 'context' | 'grid' | 'plug';
 
 type Props = { name: IconName; size?: number; color?: ColorRole };
 
@@ -21,10 +22,10 @@ export function Icon({ name, size = 24, color = 'text' }: Props) {
   );
 }
 
-/** A line between two points, a box outline, or a filled box; coordinates on the 24 grid. */
+/** A line between two points, a box outline (`open` leaves its top out: a cup), or a filled box; coordinates on the 24 grid. */
 type Part =
   | { line: [number, number, number, number] }
-  | { box: [number, number, number, number]; r?: number }
+  | { box: [number, number, number, number]; r?: number; open?: boolean }
   | { fill: [number, number, number, number]; r?: number };
 
 const PARTS: Record<IconName, Part[]> = {
@@ -43,6 +44,18 @@ const PARTS: Record<IconName, Part[]> = {
   book: [{ box: [3, 5, 10, 14], r: 2 }, { box: [11, 5, 10, 14], r: 2 }],
   check: [{ line: [5, 12.5, 10, 17.5] }, { line: [10, 17.5, 19, 7] }],
   minus: [{ line: [5, 12, 19, 12] }],
+  // The bottom bar's icons (ADR 0023), from the Figma's "Ícones novos".
+  chat: [{ box: [3.5, 4.5, 17, 14], r: 5 }, { line: [9.5, 10.5, 9.5, 12.5] }, { line: [14.5, 10.5, 14.5, 12.5] }],
+  apple: [{ box: [4, 7.5, 16, 12.5], r: 6 }, { line: [12, 7.5, 13.5, 3.5] }],
+  wallet: [{ box: [3, 6, 18, 13], r: 3 }, { line: [4, 10.5, 20, 10.5] }, { line: [15, 15, 17, 15] }],
+  clock: [{ box: [3.5, 3.5, 17, 17], r: 8.5 }, { line: [12, 8, 12, 12] }, { line: [12, 12, 15, 14] }],
+  memory: [{ box: [3, 5, 18, 14], r: 3 }, { line: [12, 5.5, 12, 18.5] }],
+  bars: [{ line: [6, 19, 6, 15] }, { line: [10, 19, 10, 12] }, { line: [14, 19, 14, 9] }, { line: [18.5, 19, 18.5, 5.5] }],
+  mic: [{ box: [9, 3.5, 6, 11], r: 3 }, { box: [5.5, 9, 13, 8.5], r: 6, open: true }, { line: [12, 17.5, 12, 20.5] }],
+  drag: [{ line: [5, 8, 19, 8] }, { line: [5, 12, 19, 12] }, { line: [5, 16, 19, 16] }],
+  context: [{ box: [3.5, 3.5, 17, 17], r: 8.5 }, { fill: [9.5, 9.5, 5, 5], r: 2.5 }],
+  grid: [{ box: [4, 4, 7, 7], r: 2 }, { box: [13, 4, 7, 7], r: 2 }, { box: [4, 13, 7, 7], r: 2 }, { box: [13, 13, 7, 7], r: 2 }],
+  plug: [{ line: [9, 3.5, 9, 7.5] }, { line: [15, 3.5, 15, 7.5] }, { box: [5.5, 8, 13, 8], r: 4 }, { line: [12, 16, 12, 20.5] }],
 };
 
 function draw(part: Part, k: number, color: string): ViewStyle {
@@ -62,5 +75,7 @@ function draw(part: Part, k: number, color: string): ViewStyle {
   }
   const [x, y, w, h] = 'box' in part ? part.box : part.fill;
   const base: ViewStyle = { position: 'absolute', left: x * k, top: y * k, width: w * k, height: h * k, borderRadius: (part.r ?? 0) * k };
-  return 'box' in part ? { ...base, borderWidth: STROKE * 0.9 * k, borderColor: color } : { ...base, backgroundColor: color };
+  if (!('box' in part)) return { ...base, backgroundColor: color };
+  const outline: ViewStyle = { ...base, borderWidth: STROKE * 0.9 * k, borderColor: color };
+  return part.open ? { ...outline, borderTopWidth: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 } : outline;
 }

@@ -18,6 +18,8 @@ export const typography = {
   label: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 22 },
   caption: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
   mono: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 20 },
+  /** The bottom bar's labels (ADR 0023): five fit side by side on a narrow phone. */
+  tab: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16 },
 } as const satisfies Record<string, TextStyle>;
 
 export type TextVariant = keyof typeof typography;
