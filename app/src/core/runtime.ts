@@ -43,7 +43,8 @@ import type { PluginContext, Tool, ToolResult } from './plugin';
 import { availableTools, enabledPlugins, toolLabel, validatePlugins } from './registry';
 import { loadConnections, loadModelSettings, type ModelSettings } from '@/agent/settings';
 import { runRoutineSpeech } from './speech';
-import { saveSpeechAudio } from './speechFiles';
+import { transcribe } from './transcription';
+import { readRecording, saveSpeechAudio } from './speechFiles';
 
 let ready: Promise<void> | null = null;
 
@@ -226,7 +227,10 @@ async function run(): Promise<number> {
   for (;;) {
     const commands = await EdjiAssistant.pendingCommands();
     if (commands.length === 0) break;
-    for (const c of commands) {
+    for (const pending of commands) {
+      const c = pending.audioPath && !pending.text ? await transcribeCommand(pending) : pending;
+      // A failed or abandoned transcription is the session's to handle: it falls back on the device.
+      if (!c) continue;
       const { result, afterReply, hooks } = await answer(c);
       // Only a saved turn can pause for approval, and [answer] turns that into a reply; never `approval` here.
       await EdjiAssistant.completeCommand(c.id, result.status === 'approval' ? 'done' : result.status, result.reply);
@@ -238,6 +242,25 @@ async function run(): Promise<number> {
   }
   await Promise.all(afterReplies);
   return total;
+}
+
+/**
+ * Transcribes a recorded command with the cloud model (ADR 0026). Null when it
+ * failed (the session then transcribes the same audio on the device) or when
+ * the session no longer waits. The recording belongs to the session.
+ */
+async function transcribeCommand(c: PendingCommand): Promise<PendingCommand | null> {
+  const assistant = EdjiAssistant!;
+  const [{ openrouterKey }, config] = await Promise.all([loadConnections(), assistant.getSttConfig()]);
+  const deps = { fetch: expoFetch as unknown as typeof globalThis.fetch, key: openrouterKey, read: readRecording };
+  const got = await transcribe(deps, config.cloudModel, c.audioPath!);
+  if (!got.ok) {
+    assistantLog(`agente: transcrição do comando ${c.id} falhou: ${got.reason}`);
+    await assistant.failCommandTranscript(c.id, got.reason);
+    return null;
+  }
+  if (!(await assistant.setCommandTranscript(c.id, got.text))) return null;
+  return { ...c, text: got.text };
 }
 
 type Answer = { result: AgentResult; afterReply?: () => Promise<void>; hooks?: HookDispatcher };

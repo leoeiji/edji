@@ -24,7 +24,8 @@ export type Turn = { role: 'user' | 'assistant'; content: string };
  * `history` holds the earlier turns of the same session, oldest first;
  * `sessionId` ties the session to its saved conversation (ADR 0006).
  */
-export type PendingCommand = { id: number; text: string; createdAt: number; sessionId: string | null; history: Turn[] };
+/** [audioPath]: a recording for the cloud recognizer (ADR 0026); [text] is empty until it's transcribed. */
+export type PendingCommand = { id: number; text: string; createdAt: number; sessionId: string | null; audioPath: string | null; history: Turn[] };
 
 /** Progress of a tool call, as the session's chip shows it. */
 /** `approval`: the call waits for the person, who answers in the chat (ADR 0013). */
@@ -281,6 +282,15 @@ type RoutinesNative = {
    * as a notification when the routine asked for it, opening [link] (`edji://...`) on tap.
    */
   completeRoutineRun(id: number, outcome: RunOutcome | 'retry', detail: string, notifyText: string | null, link: string | null): Promise<boolean>;
+  /** Recognizer of the voice session (ADR 0026). `engine`: "" automatic, a recognition service, or `cloud`. */
+  getSttConfig(): SttConfig;
+  setSttConfig(engine: string, cloudModel: string): void;
+  /** Recognition services of other apps installed on the device. */
+  speechRecognizers(): Promise<{ name: string; label: string }[]>;
+  /** The cloud transcription of a recorded command. False when the session already fell back: stop then. */
+  setCommandTranscript(id: number, text: string): Promise<boolean>;
+  /** The cloud transcription failed: the session transcribes the same audio on the device. */
+  failCommandTranscript(id: number, reason: string): Promise<void>;
   /** Voice of the `speak` action (ADR 0024). `engine`: a device engine's package, "" for the system default, or `cloud`. */
   getSpeechConfig(): SpeechConfig;
   setSpeechConfig(engine: string, fallback: string, cloudModel: string, cloudVoice: string): void;
@@ -329,6 +339,8 @@ export type RoutineToolRun = { id: number; routineId: string; kind: 'run_tool'; 
 export type RoutineSpeechRun = { id: number; routineId: string; kind: 'speak'; speechId: string; text: string; route: string; firedAt: number };
 
 export type PendingRoutineRun = AgentRoutineRun | RoutineToolRun | RoutineSpeechRun;
+
+export type SttConfig = { engine: string; cloudModel: string };
 
 export type SpeechConfig = { engine: string; fallback: string; cloudModel: string; cloudVoice: string };
 

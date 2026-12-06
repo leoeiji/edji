@@ -96,6 +96,7 @@ class EdjiAssistantModule : Module() {
                     "text" to c.text,
                     "createdAt" to c.createdAt.toDouble(),
                     "sessionId" to c.sessionId,
+                    "audioPath" to c.audioPath,
                     "history" to history,
                 )
             }
@@ -405,6 +406,23 @@ class EdjiAssistantModule : Module() {
         AsyncFunction("calendarRevertException") { exceptionId: Double, begin: Double, end: Double ->
             CalendarSource.revertException(context, exceptionId.toLong(), begin.toLong(), end.toLong())
         }
+
+        // Recognizer of the voice session (ADR 0026).
+
+        Function("getSttConfig") {
+            val c = SttSettings.config(context)
+            mapOf("engine" to c.engine, "cloudModel" to c.cloudModel)
+        }
+
+        Function("setSttConfig") { engine: String, cloudModel: String -> SttSettings.setConfig(context, engine, cloudModel) }
+
+        AsyncFunction("speechRecognizers") { SttSettings.recognizers(context) }
+
+        /** Cloud transcription of a recorded command; false when the session already fell back (stop then). */
+        AsyncFunction("setCommandTranscript") { id: Double, text: String -> CommandInbox.get(context).transcribed(id.toLong(), text) }
+
+        /** The cloud transcription failed: the session transcribes the same audio on the device. */
+        AsyncFunction("failCommandTranscript") { id: Double, reason: String -> CommandInbox.get(context).transcriptFailed(id.toLong(), reason) }
 
         // Voice of the `speak` action (ADR 0024).
 

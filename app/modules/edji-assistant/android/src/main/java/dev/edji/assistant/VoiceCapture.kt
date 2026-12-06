@@ -3,12 +3,16 @@ package dev.edji.assistant
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.media.AudioFormat
+import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import java.io.File
 
 /**
  * One speech-to-text capture in pt-BR, preferring on-device recognition.
@@ -19,9 +23,19 @@ import android.speech.SpeechRecognizer
  * recognizer when available, otherwise another app's service chosen
  * explicitly, and logs which one ran.
  *
+ * [preferred] (ADR 0026) is a recognition service the person picked; if it
+ * fails, the automatic choice above takes over. [audio] transcribes a
+ * recording (16 kHz mono 16-bit PCM) with the on-device recognizer instead of
+ * the microphone: the fallback of the cloud recognizer, Android 13+.
+ *
  * Must be created and used on the main thread. Call [destroy] when done.
  */
-class VoiceCapture(private val context: Context, private val listener: Listener) {
+class VoiceCapture(
+    private val context: Context,
+    private val listener: Listener,
+    private val preferred: String = "",
+    private val audio: File? = null,
+) {
 
     /** Callbacks, all on the main thread. */
     interface Listener {
@@ -37,6 +51,7 @@ class VoiceCapture(private val context: Context, private val listener: Listener)
     private var startedAt = 0L
     private var endOfSpeechAt = 0L
     private var triedFallback = false
+    private var audioFd: ParcelFileDescriptor? = null
 
     /** Which recognizer is in use: "on-device", a component name, or "padrão do sistema". */
     var engine: String = ""
@@ -46,7 +61,7 @@ class VoiceCapture(private val context: Context, private val listener: Listener)
     fun start() {
         startedAt = SystemClock.elapsedRealtime()
         triedFallback = false
-        begin(preferOnDevice = true)
+        begin(preferOnDevice = true, usePreferred = preferred.isNotEmpty())
     }
 
     /** Stops listening and waits for the final result. */
@@ -58,11 +73,13 @@ class VoiceCapture(private val context: Context, private val listener: Listener)
     fun destroy() {
         recognizer?.destroy()
         recognizer = null
+        audioFd?.close()
+        audioFd = null
     }
 
-    private fun begin(preferOnDevice: Boolean) {
+    private fun begin(preferOnDevice: Boolean, usePreferred: Boolean = false) {
         destroy()
-        val r = create(preferOnDevice)
+        val r = create(preferOnDevice, usePreferred)
         recognizer = r
         r.setRecognitionListener(callbacks)
         AssistantLog.log("stt: usando $engine")
@@ -73,11 +90,26 @@ class VoiceCapture(private val context: Context, private val listener: Listener)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+                if (audio != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val fd = ParcelFileDescriptor.open(audio, ParcelFileDescriptor.MODE_READ_ONLY)
+                    audioFd = fd
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, fd)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                    putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, CloudCapture.SAMPLE_RATE)
+                }
             },
         )
     }
 
-    private fun create(preferOnDevice: Boolean): SpeechRecognizer {
+    private fun create(preferOnDevice: Boolean, usePreferred: Boolean): SpeechRecognizer {
+        if (usePreferred && audio == null) {
+            val component = ComponentName.unflattenFromString(preferred)
+            if (component != null) {
+                engine = preferred
+                return SpeechRecognizer.createSpeechRecognizer(context, component)
+            }
+        }
         if (preferOnDevice && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
             engine = "on-device"
             return SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -124,8 +156,15 @@ class VoiceCapture(private val context: Context, private val listener: Listener)
         override fun onError(error: Int) {
             val name = errorName(error)
             AssistantLog.log("stt: erro $error $name ($engine)")
+            // The service the person picked failed to start: the automatic choice takes over (ADR 0026).
+            if (preferred.isNotEmpty() && engine == preferred && !triedFallback && error in setOf(2, 4, 5, 8, 11, 12, 13, 14, 15)) {
+                triedFallback = true
+                AssistantLog.log("stt: ${preferred} falhou; voltando ao automático")
+                begin(preferOnDevice = true)
+                return
+            }
             // On-device model missing for pt-BR, or support check failed: retry once elsewhere.
-            if (engine == "on-device" && !triedFallback && error in setOf(5, 12, 13, 14, 15)) {
+            if (engine == "on-device" && audio == null && !triedFallback && error in setOf(5, 12, 13, 14, 15)) {
                 triedFallback = true
                 AssistantLog.log("stt: tentando outro serviço")
                 begin(preferOnDevice = false)

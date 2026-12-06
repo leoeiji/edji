@@ -16,6 +16,7 @@ import {
   voiceChip,
   WAITING_POLL_MS,
 } from '../runtime';
+import { transcribe } from '../transcription';
 
 const mockDb: Record<string, jest.Mock> = {
   execAsync: jest.fn(),
@@ -27,7 +28,9 @@ const mockDb: Record<string, jest.Mock> = {
 };
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn(async () => mockDb) }));
 jest.mock('@/agent/openrouter', () => ({ openRouterModel: jest.fn() }));
-jest.mock('@/agent/settings', () => ({ loadModelSettings: jest.fn(async () => ({ connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo' })) }));
+jest.mock('@/agent/settings', () => ({ loadModelSettings: jest.fn(async () => ({ connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo' })), loadConnections: jest.fn(async () => ({ openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null })) }));
+jest.mock('../speechFiles', () => ({ saveSpeechAudio: jest.fn(), readRecording: jest.fn() }));
+jest.mock('../transcription', () => ({ transcribe: jest.fn() }));
 jest.mock('@/agent/agent', () => ({ ...jest.requireActual('@/agent/agent'), runAgent: jest.fn() }));
 
 const mockNative = {
@@ -43,6 +46,9 @@ const mockNative = {
   completeRoutineRun: jest.fn(async () => true),
   permissionStatus: jest.fn(() => ({ calendar: 'granted' })),
   calendarInstance: jest.fn(async () => ({ id: 1, begin: 1, end: 2, organizer: true, guests: 3, writable: true })),
+  getSttConfig: jest.fn(() => ({ engine: 'cloud', cloudModel: 'openai/whisper-1' })),
+  setCommandTranscript: jest.fn(async () => true),
+  failCommandTranscript: jest.fn(async () => {}),
 };
 jest.mock('../../../modules/edji-assistant', () => ({
   get EdjiAssistant() {
@@ -51,7 +57,7 @@ jest.mock('../../../modules/edji-assistant', () => ({
   assistantLog: jest.fn(),
 }));
 
-const command = (id: number, text: string): PendingCommand => ({ id, text, createdAt: 0, sessionId: null, history: [] });
+const command = (id: number, text: string): PendingCommand => ({ id, text, createdAt: 0, sessionId: null, history: [], audioPath: null });
 const mockedRunAgent = runAgent as jest.MockedFunction<typeof runAgent>;
 
 beforeEach(() => {
@@ -100,6 +106,42 @@ describe('processPendingCommands', () => {
     });
     await processPendingCommands();
     expect(aborted).toBe(true);
+  });
+});
+
+describe('recorded commands (ADR 0026)', () => {
+  const recorded = (id: number): PendingCommand => ({ ...command(id, ''), audioPath: '/cache/stt-1.pcm' });
+  const mockedTranscribe = transcribe as jest.MockedFunction<typeof transcribe>;
+
+  it('transcribes in the cloud, hands the text to the session and answers it', async () => {
+    mockNative.pendingCommands.mockResolvedValueOnce([recorded(7)]).mockResolvedValueOnce([]);
+    mockedTranscribe.mockResolvedValueOnce({ ok: true, text: 'que horas são' });
+    mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Meio-dia.' });
+
+    expect(await processPendingCommands()).toBe(1);
+    expect(mockedTranscribe.mock.calls[0][1]).toBe('openai/whisper-1');
+    expect(mockNative.setCommandTranscript).toHaveBeenCalledWith(7, 'que horas são');
+    expect(JSON.stringify(mockedRunAgent.mock.calls[0])).toContain('que horas são');
+    expect(mockNative.completeCommand).toHaveBeenCalledWith(7, 'done', 'Meio-dia.');
+  });
+
+  it('leaves a failed transcription to the session, which falls back on the device', async () => {
+    mockNative.pendingCommands.mockResolvedValueOnce([recorded(8)]).mockResolvedValueOnce([]);
+    mockedTranscribe.mockResolvedValueOnce({ ok: false, reason: 'A transcrição demorou' });
+
+    expect(await processPendingCommands()).toBe(0);
+    expect(mockNative.failCommandTranscript).toHaveBeenCalledWith(8, 'A transcrição demorou');
+    expect(mockedRunAgent).not.toHaveBeenCalled();
+    expect(mockNative.completeCommand).not.toHaveBeenCalled();
+  });
+
+  it('drops the text when the session stopped waiting for it', async () => {
+    mockNative.pendingCommands.mockResolvedValueOnce([recorded(9)]).mockResolvedValueOnce([]);
+    mockedTranscribe.mockResolvedValueOnce({ ok: true, text: 'oi' });
+    mockNative.setCommandTranscript.mockResolvedValueOnce(false);
+
+    expect(await processPendingCommands()).toBe(0);
+    expect(mockedRunAgent).not.toHaveBeenCalled();
   });
 });
 

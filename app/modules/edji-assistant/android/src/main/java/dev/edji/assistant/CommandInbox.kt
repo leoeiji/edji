@@ -12,6 +12,8 @@ data class Command(
     val text: String,
     val createdAt: Long,
     val sessionId: String?,
+    /** A recording for the cloud recognizer (ADR 0026); the text is empty until JS transcribes it. */
+    val audioPath: String? = null,
 )
 
 /** A finished turn of a voice session: what the user said and what the agent answered. */
@@ -32,7 +34,7 @@ data class Turn(val text: String, val reply: String)
  * copies in one process must not open the same file (ADR 0003).
  */
 class CommandInbox private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "edji-inbox.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "edji-inbox.db", null, 3) {
 
     /** Callbacks of the session waiting for a command, called on the JS thread. */
     class Waiter(
@@ -41,6 +43,10 @@ class CommandInbox private constructor(context: Context) :
         val onDone: (status: String, reply: String) -> Unit,
         val onTool: (toolCallId: String, label: String, state: String, kind: String) -> Unit = { _, _, _, _ -> },
         val onSaved: () -> Unit = {},
+        /** The cloud transcription of a recorded command arrived (ADR 0026). */
+        val onTranscript: (String) -> Unit = {},
+        /** The cloud transcription failed; the session falls back to the device. */
+        val onTranscriptFailed: (String) -> Unit = {},
     )
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -57,7 +63,8 @@ class CommandInbox private constructor(context: Context) :
                 status TEXT NOT NULL DEFAULT 'pending',
                 reply TEXT,
                 done_at INTEGER,
-                session_id TEXT
+                session_id TEXT,
+                audio_path TEXT
             )
             """.trimIndent(),
         )
@@ -66,6 +73,7 @@ class CommandInbox private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Never drop data: each version adds to the previous one.
         if (oldVersion < 2) db.execSQL("ALTER TABLE command_inbox ADD COLUMN session_id TEXT")
+        if (oldVersion < 3) db.execSQL("ALTER TABLE command_inbox ADD COLUMN audio_path TEXT")
     }
 
     /** Stores [text] as a pending command of [sessionId] and returns its id. */
@@ -80,18 +88,57 @@ class CommandInbox private constructor(context: Context) :
             },
         )
 
+    /** Stores a recording of [sessionId] for the cloud recognizer (ADR 0026); JS fills the text in. */
+    fun addAudio(path: String, sessionId: String, now: Long = System.currentTimeMillis()): Long =
+        writableDatabase.insertOrThrow(
+            "command_inbox",
+            null,
+            ContentValues().apply {
+                put("text", "")
+                put("created_at", now)
+                put("session_id", sessionId)
+                put("audio_path", path)
+            },
+        )
+
     /** Pending commands, oldest first. */
     fun pending(): List<Command> =
         readableDatabase.rawQuery(
-            "SELECT id, text, created_at, session_id FROM command_inbox WHERE status = 'pending' ORDER BY id",
+            "SELECT id, text, created_at, session_id, audio_path FROM command_inbox WHERE status = 'pending' ORDER BY id",
             null,
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
-                    add(Command(c.getLong(0), c.getString(1), c.getLong(2), c.getString(3)))
+                    add(Command(c.getLong(0), c.getString(1), c.getLong(2), c.getString(3), c.getString(4)))
                 }
             }
         }
+
+    /**
+     * The cloud transcription of [id]: stored as its text, so it becomes the
+     * turn's question. False when the session gave up on it (it fell back to
+     * the device): JS must then stop.
+     */
+    fun transcribed(id: Long, text: String): Boolean {
+        val waiter = waiters[id] ?: return false
+        val changed = writableDatabase.update(
+            "command_inbox",
+            ContentValues().apply {
+                put("text", text)
+                putNull("audio_path")
+            },
+            "id = ? AND status = 'pending'",
+            arrayOf(id.toString()),
+        )
+        if (changed == 0) return false
+        waiter.onTranscript(text)
+        return true
+    }
+
+    /** The cloud transcription of [id] failed: the waiting session falls back. */
+    fun transcriptFailed(id: Long, reason: String) {
+        waiters[id]?.onTranscriptFailed?.invoke(reason)
+    }
 
     /** Answered turns of [sessionId] before command [beforeId], oldest first: the chat history. */
     fun history(sessionId: String, beforeId: Long): List<Turn> =

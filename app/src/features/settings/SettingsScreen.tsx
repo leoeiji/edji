@@ -11,14 +11,16 @@ import { RoutinesSettings } from './components/RoutinesSettings';
 import { UpdateSettings } from './components/UpdateSettings';
 import { VoiceSettings } from './components/VoiceSettings';
 import { useProviders } from './useProviders';
+import { useStt } from './useStt';
 import { useVoice } from './useVoice';
 
 type Props = { plugins: Plugin[]; states: PluginStates; onStatesChanged(): void; update: AppUpdate };
 
-/** Providers and models (ADR 0022), light or dark, conversations, the routines opt-in, the notices' voice (ADR 0024), plugin switches and updates. Device permissions live in `PermissionsScreen`. */
+/** Providers and models (ADR 0022), light or dark, conversations, the routines opt-in, the voice: speaking (ADR 0024) and listening (ADR 0026), plugin switches and updates. Device permissions live in `PermissionsScreen`. */
 export function SettingsScreen({ plugins, states, onStatesChanged, update }: Props) {
   const providers = useProviders();
   const voice = useVoice();
+  const stt = useStt();
   return (
     <Screen>
       <ProviderSettings providers={providers} />
@@ -26,7 +28,7 @@ export function SettingsScreen({ plugins, states, onStatesChanged, update }: Pro
       <AppearanceSettings />
       <ConversationSettings />
       <RoutinesSettings />
-      <VoiceSettings voice={voice} openRouter={!!providers.state.connections.openrouterKey} />
+      <VoiceSettings voice={voice} stt={stt} openRouter={!!providers.state.connections.openrouterKey} />
       {plugins.length > 0 && <PluginSettings plugins={plugins} states={states} onStatesChanged={onStatesChanged} />}
       <UpdateSettings update={update} />
     </Screen>
