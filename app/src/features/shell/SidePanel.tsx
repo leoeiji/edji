@@ -39,7 +39,7 @@ export function SidePanel(props: Props) {
   const plugins = props.destinations.filter((d) => !d.group && !isFixed(d));
   const fixed = props.destinations.filter(isFixed);
   const [agentOpen, setAgentOpen] = useState(agent.some((d) => d.key === props.activeKey));
-  const [healthOpen, setHealthOpen] = useState(true);
+  const [healthOpen, setHealthOpen] = useState(health.some((d) => d.key === props.activeKey));
   const groups = groupConversations(props.conversations, Date.now());
 
   const barTag = (key: string) => (props.onBar.includes(key) ? <Tag label="na barra" tone="outline" /> : null);
