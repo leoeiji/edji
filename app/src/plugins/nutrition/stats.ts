@@ -108,3 +108,27 @@ export function remaining(total: Nutrients, goals: Goals | null): string {
   }
   return parts.length ? `${parts.join('; ')}.` : 'O plano não tem metas.';
 }
+
+/** A meal row of the diary (Figma 5i · A1): logged, the next one the plan expects, or still empty. */
+export type DiaryRow = MealRow & { state: 'logged' | 'next' | 'empty' };
+
+/**
+ * The meals the diary lists: the plan's meals in order, plus "Fora do plano"
+ * only when something is in it. On today, the first empty meal after the
+ * last one logged is the next one; other days have none.
+ */
+export function diaryRows(view: DayView, isToday: boolean): DiaryRow[] {
+  const rows = view.rows.filter((r) => r.meal !== OUTSIDE_PLAN || r.entries.length > 0);
+  const lastLogged = rows.reduce((at, r, i) => (r.entries.length ? i : at), -1);
+  const next = isToday ? rows.findIndex((r, i) => i > lastLogged && !r.entries.length && r.meal !== OUTSIDE_PLAN) : -1;
+  return rows.map((r, i) => ({ ...r, state: r.entries.length ? 'logged' : i === next ? 'next' : 'empty' }));
+}
+
+/** "1.860 kcal · 5 refeições · desde 10 nov": the plan in one line, for the diary's plan row. */
+export function planLine(plan: { goals: Goals; meals: PlanMeal[]; startsOn: string | null }): string {
+  const fmt = (v: number) => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const months = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const since = plan.startsOn ? `desde ${Number(plan.startsOn.slice(8, 10))} ${months[Number(plan.startsOn.slice(5, 7)) - 1]}` : null;
+  const meals = plan.meals.length ? `${plan.meals.length} ${plan.meals.length === 1 ? 'refeição' : 'refeições'}` : null;
+  return [plan.goals.kcal !== null ? `${fmt(plan.goals.kcal)} kcal` : 'sem meta de kcal', meals, since].filter(Boolean).join(' · ');
+}

@@ -1,7 +1,8 @@
 /** The Edji design system (ADR 0014): what every screen is built from. It knows nothing about the app's data. */
+export { AskBar } from './AskBar';
 export { Button, type ButtonRole } from './Button';
 export { Card, Speech } from './Card';
-export { DivergingBar, GoalBar, Legend, ShareBar, SplitBar, StackBar, ValueRow } from './charts';
+export { DivergingBar, GoalBar, Legend, ShareBar, SplitBar, StackBar, ThinBar, ValueRow } from './charts';
 export { Ring } from './Ring';
 export { Confirm } from './Confirm';
 export { Dial, type DialMark } from './Dial';

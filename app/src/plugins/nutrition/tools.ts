@@ -369,7 +369,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
       parameters: { type: 'object', properties: {} },
       run: async (_p, ctx) => {
         const plan = await planOn(ctx.db, dayKey(now()));
-        if (!plan) return { ok: true, reply: 'Nenhum plano em uso. A pessoa pode mandar o PDF da nutri ou escrever metas na aba Plano.' };
+        if (!plan) return { ok: true, reply: 'Nenhum plano em uso. A pessoa pode mandar o PDF da nutri ou escrever metas no Plano da Nutrição.' };
         const meals = plan.meals.map((m) => `${m.name}${m.time ? ` (${m.time})` : ''}: ${m.description ?? 'sem descrição'}`);
         return { ok: true, reply: [`${plan.label}. ${goalsLine(plan.goals)}`, ...meals, ...plan.notes.map((x) => `Recado: ${x}`)].join('\n') };
       },
@@ -379,7 +379,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
       label: 'Montar rascunho do plano',
       description:
         'Guarda o rascunho do plano lido do PDF da nutri: metas do dia, refeições (nome, horário, o que comer e kcal estimada) e recados, copiados do PDF. ' +
-        'Não salva o plano: a pessoa confere e salva na aba Plano. Nunca invente meta que o PDF não traz; deixe de fora.',
+        'Não salva o plano: a pessoa confere e salva no Plano da Nutrição. Nunca invente meta que o PDF não traz; deixe de fora.',
       parameters: {
         type: 'object',
         properties: {
@@ -423,7 +423,7 @@ export function nutritionTools(now: () => number = Date.now): Tool<any>[] {
         const notes = (Array.isArray(p.notes) ? p.notes : []).map((x) => text(x, 200)).filter((x): x is string => !!x).slice(0, 20);
         await saveDraft(ctx.db, { label, goals: nutrientsOf(p, MAX_GOAL), meals, notes }, now());
         ctx.notifyChanged();
-        return { ok: true, reply: 'Rascunho guardado. Diga à pessoa para conferir na aba Plano da Nutrição e tocar em Salvar plano; por voz ou chat não dá para salvar.' };
+        return { ok: true, reply: 'Rascunho guardado. Diga à pessoa para conferir no Plano da Nutrição (a linha do plano na tela Hoje) e tocar em Salvar plano; por voz ou chat não dá para salvar.' };
       },
     },
     ...foodTools(now),
