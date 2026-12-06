@@ -559,8 +559,11 @@ describe('tools that wait for a skill', () => {
       step([{ type: 'tool-call', toolCallId: 's1', toolName: 'skills__load', input: '{"id":"routines.create_routine"}' }], 'tool-calls'),
       step([{ type: 'text-start', id: 't' }, { type: 'text-delta', id: 't', delta: 'Pronto.' }, { type: 'text-end', id: 't' }], 'stop'),
     ]);
-    await runAgent({ messages: ask('cria uma rotina'), settings, createModel: () => model, tools });
+    const sent: (number | undefined)[] = [];
+    await runAgent({ messages: ask('cria uma rotina'), settings, createModel: () => model, tools, onStep: (m) => sent.push(m.composition?.toolsActive) });
     expect(names(model, 0)).toEqual(['finance__add', 'skills__load']);
+    // The usage metrics count only the tools on offer in each step (ADR 0027).
+    expect(sent).toEqual([2, 3]);
     expect(names(model, 1)).toEqual(['finance__add', 'routines__create', 'skills__load']);
   });
 

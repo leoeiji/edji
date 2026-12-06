@@ -22,6 +22,15 @@ describe.each([
   ])('%s reads at 4.5:1', (_what, fg, bg) => {
     expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
+
+  const { series, ...named } = t.category;
+  it.each([...Object.entries(named), ...series.map((c, i) => [`series ${i}`, c])])('category %s reads at 3:1 as a graphic', (_what, color) => {
+    expect(contrast(color, t.bg)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps red for errors only', () => {
+    for (const c of [...Object.values(named), ...series]) expect(c).not.toBe(t.danger);
+  });
 });
 
 it('mixes colors into an opaque hex', () => {

@@ -75,6 +75,18 @@ export const USAGE_MIGRATIONS: Migration[] = [
       CREATE INDEX usage_steps_message ON usage_steps(message_id);
     `,
   },
+  {
+    // What each step sent, by part, in characters (ADR 0027). Sizes only, never the text.
+    version: 2,
+    sql: `
+      ALTER TABLE usage_steps ADD COLUMN system_chars INTEGER;
+      ALTER TABLE usage_steps ADD COLUMN tools_chars INTEGER;
+      ALTER TABLE usage_steps ADD COLUMN tools_active INTEGER;
+      ALTER TABLE usage_steps ADD COLUMN tools_total INTEGER;
+      ALTER TABLE usage_steps ADD COLUMN history_chars INTEGER;
+      ALTER TABLE usage_steps ADD COLUMN file_parts INTEGER;
+    `,
+  },
 ];
 
 /** What a step belongs to. Only `source` is required: an unsaved voice session or a routine has no conversation. */
@@ -89,6 +101,7 @@ export type UsageStep = StepMetrics & UsageOrigin & { id: number; createdAt: num
 
 export async function recordStep(db: SQLiteDatabase, origin: UsageOrigin, m: StepMetrics, now = Date.now()): Promise<void> {
   const gap = m.chunkGapMs;
+  const c = m.composition;
   await db.runAsync(
     `INSERT INTO usage_steps (
       created_at, source, conversation_id, message_id, voice_session_id, call_id, step_number, provider, model,
@@ -97,8 +110,9 @@ export async function recordStep(db: SQLiteDatabase, origin: UsageOrigin, m: Ste
       output_tokens, output_text_tokens, reasoning_tokens, total_tokens, cost, upstream_cost,
       step_ms, response_ms, first_output_ms, output_tps, input_tps, effective_output_tps, effective_total_tps,
       chunk_gap_min_ms, chunk_gap_p10_ms, chunk_gap_median_ms, chunk_gap_avg_ms, chunk_gap_p90_ms, chunk_gap_max_ms,
-      tool_ms_json, warnings_json, usage_raw_json, provider_metadata_json, error
-    ) VALUES (${Array(42).fill('?').join(', ')})`,
+      tool_ms_json, warnings_json, usage_raw_json, provider_metadata_json, error,
+      system_chars, tools_chars, tools_active, tools_total, history_chars, file_parts
+    ) VALUES (${Array(48).fill('?').join(', ')})`,
     now,
     origin.source,
     origin.conversationId ?? null,
@@ -141,6 +155,12 @@ export async function recordStep(db: SQLiteDatabase, origin: UsageOrigin, m: Ste
     m.usageRaw === null || m.usageRaw === undefined ? null : JSON.stringify(m.usageRaw),
     m.providerMetadata === null || m.providerMetadata === undefined ? null : JSON.stringify(m.providerMetadata),
     m.error,
+    c?.systemChars ?? null,
+    c?.toolsChars ?? null,
+    c?.toolsActive ?? null,
+    c?.toolsTotal ?? null,
+    c?.historyChars ?? null,
+    c?.fileParts ?? null,
   );
   emitChanged(USAGE_TOPIC);
 }
@@ -205,6 +225,12 @@ type StepRow = {
   usage_raw_json: string | null;
   provider_metadata_json: string | null;
   error: string | null;
+  system_chars?: number | null;
+  tools_chars?: number | null;
+  tools_active?: number | null;
+  tools_total?: number | null;
+  history_chars?: number | null;
+  file_parts?: number | null;
 };
 
 function toStep(r: StepRow): UsageStep {
@@ -258,6 +284,17 @@ function toStep(r: StepRow): UsageStep {
     usageRaw: parse(r.usage_raw_json, null),
     providerMetadata: parse(r.provider_metadata_json, null),
     error: r.error,
+    composition:
+      r.system_chars === null || r.system_chars === undefined
+        ? null
+        : {
+            systemChars: r.system_chars,
+            toolsChars: r.tools_chars ?? 0,
+            toolsActive: r.tools_active ?? 0,
+            toolsTotal: r.tools_total ?? 0,
+            historyChars: r.history_chars ?? 0,
+            fileParts: r.file_parts ?? 0,
+          },
   };
 }
 

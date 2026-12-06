@@ -3,19 +3,19 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import type { SharedContent } from '../../../modules/edji-assistant';
 import { chatRows, type ChatRow } from '@/core/chatView';
 import { shareDraft } from '@/core/share';
-import { byMessage, summarize } from '@/core/usage';
+import { fetchOpenRouterModels } from '@/agent/openrouter';
+import { contextNow, contextWindow, conversationUsage, lastChatStep, replies, type ContextNow } from '@/core/usageView';
 import type { AppUpdate } from '@/hooks/useAppUpdate';
 import { space } from '@/theme';
 import { Edji, Text, useKeyboardInset } from '@/ui';
 import { Composer } from './components/Composer';
+import { ConversationSheet } from './components/ConversationSheet';
 import { ErrorMessage, NoteMessage, ReplyMessage, ThinkingMessage, UserMessage } from './components/Message';
-import { SessionUsage } from './components/SessionUsage';
 import { Surface } from './components/Surface';
 import { Receipt } from './components/Receipt';
 import { ToolCall } from './components/ToolCall';
 import { Trail } from './components/Trail';
 import { UpdateBanner } from './components/UpdateBanner';
-import { UsageLine } from './components/UsageLine';
 import { UsageSheet } from './components/UsageSheet';
 import { useAttachments } from './useAttachments';
 import { useChat } from './useChat';
@@ -30,14 +30,18 @@ type Props = {
   /** What another app shared (ADR 0025): it fills the composer once, then [onIncomingTaken] clears it. */
   incoming?: { id: number; shared: SharedContent } | null;
   onIncomingTaken?(): void;
+  /** The context now, for the header's ring (ADR 0027); `null` before the first reply. */
+  onContext?(context: ContextNow | null): void;
+  /** Each new value opens "Esta conversa": the header's ring tapped. */
+  openUsage?: number;
 };
 
 /**
  * The home screen: a text chat with the agent, tool calls in the stream, and
- * a notice when an update is out. Each finished reply shows its tokens; the
- * conversation's total sits on top (ADR 0008).
+ * a notice when an update is out. Tokens stay out of the chat: the header's
+ * ring opens them (ADR 0027), and each reply's own sheet opens from there.
  */
-export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd, incoming, onIncomingTaken }: Props) {
+export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd, incoming, onIncomingTaken, onContext, openUsage }: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
@@ -56,11 +60,25 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
     // Inverted: the newest message is at offset 0.
     if (scrollToEnd) list.current?.scrollToOffset({ offset: 0, animated: true });
   }, [scrollToEnd]);
-  const stepsByMessage = useMemo(() => byMessage(steps), [steps]);
-  const usage = useMemo(() => new Map([...stepsByMessage].map(([id, list]) => [id, summarize(list)])), [stepsByMessage]);
-  const session = useMemo(() => (steps.length ? summarize(steps) : null), [steps]);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  useEffect(() => {
+    if (openUsage) setSheetOpen(true);
+  }, [openUsage]);
+  const last = useMemo(() => lastChatStep(steps), [steps]);
+  const [modelWindow, setModelWindow] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    contextWindow(last, fetchOpenRouterModels).then((n) => alive && setModelWindow(n));
+    return () => {
+      alive = false;
+    };
+  }, [last?.provider, last?.model]);
+  const context = useMemo(() => contextNow(steps, modelWindow), [steps, modelWindow]);
+  useEffect(() => onContext?.(context), [context]);
+  useEffect(() => () => onContext?.(null), []);
+  const stepsByReply = useMemo(() => new Map(replies(steps).map((r) => [r.messageId, r.steps])), [steps]);
   // Inverted list: newest at the bottom, and it stays there as the reply grows.
-  const rows = useMemo(() => chatRows(messages, live, usage).reverse(), [messages, live, usage]);
+  const rows = useMemo(() => chatRows(messages, live).reverse(), [messages, live]);
   const toolNames = useMemo(() => {
     const names: Record<string, string> = {};
     for (const m of messages) for (const p of m.parts) if (p.type === 'tool') names[p.id] = p.name;
@@ -104,15 +122,12 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
         return <ThinkingMessage steps={item.steps} />;
       case 'stopped':
         return <NoteMessage text="Interrompida." />;
-      case 'usage':
-        return <UsageLine usage={item.usage} onPress={() => setDetail(item.messageId)} />;
     }
   };
 
   return (
     <View style={[styles.root, { paddingBottom: keyboard }]}>
       <UpdateBanner update={update} />
-      {session && session.totalTokens > 0 && <SessionUsage usage={session} />}
       {rows.length === 0 ? (
         <View style={styles.empty}>
           {keyboard === 0 && <Edji mood="idle" size={180} />}
@@ -135,9 +150,10 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
         />
       )}
       <Composer busy={busy} attachments={attachments} draft={draft} onSend={send} onStop={stop} onOpenSettings={onOpenSettings} />
-      {detail !== null && stepsByMessage.get(detail) && (
-        <UsageSheet steps={stepsByMessage.get(detail)!} toolNames={toolNames} onClose={() => setDetail(null)} />
+      {sheetOpen && detail === null && (
+        <ConversationSheet context={context} usage={conversationUsage(steps)} onReply={setDetail} onClose={() => setSheetOpen(false)} />
       )}
+      {detail !== null && stepsByReply.get(detail) && <UsageSheet steps={stepsByReply.get(detail)!} toolNames={toolNames} onClose={() => setDetail(null)} />}
     </View>
   );
 }

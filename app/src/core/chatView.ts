@@ -2,7 +2,6 @@ import type { AssistantPart, ToolPart } from '@/agent/agent';
 import type { Surface } from './a2ui/types';
 import type { Attachment } from '@/agent/attachments';
 import { messageAttachments, type ChatPart, type Conversation, type MessageStatus, type StoredMessage } from './chatStore';
-import type { UsageSummary } from './usage';
 
 /**
  * One row of the chat list. A reply is split into rows in stream order: each
@@ -28,8 +27,7 @@ export type ChatRow =
   | { kind: 'error'; key: string; text: string; setup: boolean }
   /** The Edji at work. [steps]: the calls of this stretch so far; the newest running one is what it says it is doing. */
   | { kind: 'thinking'; key: string; steps: ToolPart[] }
-  | { kind: 'stopped'; key: string }
-  | { kind: 'usage'; key: string; messageId: number; usage: UsageSummary };
+  | { kind: 'stopped'; key: string };
 
 /**
  * The turn streaming now, as the screen shows it. The turn is stored as it
@@ -46,13 +44,12 @@ export type LiveTurn = {
 };
 
 /**
- * Rows oldest first; the screen's inverted list reverses them. A finished
- * reply with counted tokens in [usage] (by message id) ends with its usage line.
+ * Rows oldest first; the screen's inverted list reverses them. Tokens are not
+ * a row: they live in the header's context ring and its sheet (ADR 0027).
  */
 export function chatRows(
   messages: StoredMessage[],
   live: LiveTurn | null,
-  usage: Map<number, UsageSummary> = new Map(),
   now: number = Date.now(),
 ): ChatRow[] {
   const rows: ChatRow[] = [];
@@ -65,8 +62,6 @@ export function chatRows(
       rows.push({ kind: 'user', key: `m${m.id}`, text: partsText(m.parts), attachments: messageAttachments(m.parts) });
     } else {
       rows.push(...replyRows(`m${m.id}`, m.parts.filter(isAssistantPart), m.status, m.id, m.id === activeId, now));
-      const u = usage.get(m.id);
-      if (u && u.totalTokens > 0 && m.status !== 'streaming') rows.push({ kind: 'usage', key: `m${m.id}-usage`, messageId: m.id, usage: u });
     }
   }
   if (live) {

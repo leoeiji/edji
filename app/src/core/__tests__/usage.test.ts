@@ -130,7 +130,7 @@ describe('usage of a chat turn', () => {
     execute: async () => ({ ok: true, reply: 'R$ 2.418,90 no mês.' }),
   };
 
-  it('ties every step to the reply it produced, and shows the line under it', async () => {
+  it('ties every step to the reply it produced, with what each step sent', async () => {
     const c = await createConversation(db, { title: 'Quanto gastei', origin: 'app' });
     const model = scripted([
       step([{ type: 'tool-call', toolCallId: 'c1', toolName: 'finance__summary', input: '{}' }], 'tool-calls'),
@@ -146,9 +146,15 @@ describe('usage of a chat turn', () => {
     ]);
     expect(Object.keys(steps[0].toolMs)).toEqual(['c1']);
 
-    const perMessage = new Map([...byMessage(steps)].map(([id, list]) => [id, summarize(list)]));
-    const rows = chatRows(await loadMessages(db, c.id), null, perMessage);
-    expect(rows.at(-1)).toMatchObject({ kind: 'usage', messageId: result.messageId, usage: { inputTokens: 5800, outputTokens: 80 } });
+    expect(summarize(byMessage(steps).get(result.messageId!)!)).toMatchObject({ inputTokens: 5800, outputTokens: 80 });
+    // What each step sent is stored by part; the second step carries the tool result too.
+    const [first, second] = steps.map((s) => s.composition!);
+    expect(first).toMatchObject({ toolsActive: 1, toolsTotal: 1, fileParts: 0 });
+    expect(first.systemChars).toBeGreaterThan(0);
+    expect(first.toolsChars).toBeGreaterThan(0);
+    expect(second.historyChars).toBeGreaterThan(first.historyChars);
+    // Tokens are not a row under the reply any more (ADR 0027).
+    expect(chatRows(await loadMessages(db, c.id), null).map((r) => r.kind)).not.toContain('usage');
   });
 
   it('counts a voice turn with its session id', async () => {

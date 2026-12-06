@@ -21,6 +21,8 @@ import { useTheme } from '@/theme';
 import { TabBar, useBackHandler, useKeyboardInset } from '@/ui';
 import { GroupSheet } from './GroupSheet';
 import { Header } from './Header';
+import { ContextMeter } from '@/features/chat/components/ContextMeter';
+import type { ContextNow } from '@/core/usageView';
 import { ShortcutsSheet } from './ShortcutsSheet';
 import { SidePanel } from './SidePanel';
 import { useConversations } from './useConversations';
@@ -41,6 +43,8 @@ export function Shell({ onReady }: Props) {
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [skillId, setSkillId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [chatContext, setChatContext] = useState<ContextNow | null>(null);
+  const [openUsage, setOpenUsage] = useState(0);
   const [incoming, setIncoming] = useState<{ id: number; shared: SharedContent } | null>(null);
 
   const keyboard = useKeyboardInset();
@@ -115,6 +119,8 @@ export function Shell({ onReady }: Props) {
           scrollToEnd={bar.chatScroll}
           incoming={incoming}
           onIncomingTaken={() => setIncoming(null)}
+          onContext={setChatContext}
+          openUsage={openUsage}
         />
       );
     }
@@ -138,6 +144,7 @@ export function Shell({ onReady }: Props) {
         onMenu={() => setPanelOpen(true)}
         onNew={onChat && conversationId !== null ? () => openConversation(null) : undefined}
         onTitlePress={bar.openGroup}
+        accessory={onChat && chatContext ? <ContextMeter context={chatContext} onPress={() => setOpenUsage((n) => n + 1)} /> : undefined}
       />
       <View key={`${active.key}:${bar.epoch}`} style={{ flex: 1 }} onTouchStart={bar.markTouched}>
         {screen()}

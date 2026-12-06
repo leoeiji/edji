@@ -17,3 +17,18 @@ export const palette = {
   nightMoss: '#A3C2AF',
   nightRed: '#FF9A8C',
 } as const;
+
+/**
+ * Hues for charts that separate categories (ADR 0014, Dec 2026 amendment):
+ * parts of the context, the cache, providers. Never red, which stays for
+ * errors. `colors.ts` shades them per theme so each reads at 3:1 as a graphic.
+ */
+export const hues = {
+  blue: '#3B6FE0',
+  amber: '#E0A030',
+  violet: '#9B5DE5',
+  teal: '#2AA198',
+  sky: '#4BB4E6',
+  indigo: '#6B5CE7',
+  orange: '#E07A3B',
+} as const;

@@ -4,6 +4,7 @@ import type { Surface } from '@/core/a2ui/types';
 import type { ParameterSchema, ToolResult, ToolUndo } from '@/core/plugin';
 import { omittedNote, type ModelAttachment } from './attachments';
 import { NO_HOOKS, unlessAborted, type HookDispatcher, type HookOrigin, type ToolCall } from './hooks';
+import { measureStep, type Composition } from './composition';
 import { failedStepMetrics, stepMetrics, type StepMetrics } from './metrics';
 import { parseModelRef, readiness, type Connections, type CreateModel } from './providers';
 import type { ModelSettings } from './settings';
@@ -308,6 +309,16 @@ async function streamTurn(
   // Skills read so far in the conversation: they unlock the tools that wait for them (ADR 0027).
   const skillsRead = loadedSkills(messages);
   const gate = toolGate(tools ?? [], skillsRead);
+  // What each step sent, by step number, for the usage metrics (ADR 0027).
+  const sent = new Map<number, Composition>();
+  const measure = (stepNumber: number, stepMessages: ModelMessage[], active?: string[]) => {
+    try {
+      const offered = (tools ?? []).filter((t) => !active || active.includes(t.modelName ?? modelToolName(t.name)));
+      sent.set(stepNumber, measureStep(system, offered, tools?.length ?? 0, stepMessages));
+    } catch {
+      // Metrics are best effort.
+    }
+  };
   for (const m of messages) {
     if (m.role === 'assistant') for (const p of m.parts ?? []) if (p.type === 'tool' && p.state === 'approval') inputs.set(p.id, p.input);
   }
@@ -321,14 +332,23 @@ async function streamTurn(
         ? {
             tools: toToolSet(tools, outcomes, origin, surfaces, undos, loaded, skillsRead),
             stopWhen: isStepCount(MAX_STEPS),
-            prepareStep: ({ messages: sent }: { messages: ModelMessage[] }) => ({ ...withLoadedFiles(sent, loaded.splice(0)), ...gate() }),
+            prepareStep: ({ messages: stepMessages, stepNumber }: { messages: ModelMessage[]; stepNumber: number }) => {
+              const next = { ...withLoadedFiles(stepMessages, loaded.splice(0)), ...gate() };
+              measure(stepNumber, next.messages ?? stepMessages, next.activeTools);
+              return next;
+            },
           }
-        : {}),
+        : {
+            prepareStep: ({ messages: stepMessages, stepNumber }: { messages: ModelMessage[]; stepNumber: number }) => {
+              measure(stepNumber, stepMessages);
+              return {};
+            },
+          }),
       abortSignal: signal,
       maxRetries: 1,
       providerOptions: cacheOptions(model, origin),
       onError: () => {}, // errors are read from fullStream below; the default logs to console.error
-      ...stepCallbacks(withStepHook(onStep, hooks, origin)),
+      ...stepCallbacks(withStepHook(onStep, hooks, origin), (n) => sent.get(n) ?? null),
     });
     for await (const part of result.fullStream) {
       if (part.type === 'text-delta') {
@@ -432,7 +452,7 @@ export function withStepHook(
  * a reply, so both swallow their own errors. A failed step stores our short
  * message, never the provider's text, which could echo the request.
  */
-export function stepCallbacks(onStep: ((metrics: StepMetrics) => void) | undefined) {
+export function stepCallbacks(onStep: ((metrics: StepMetrics) => void) | undefined, compositionOf: (stepNumber: number) => Composition | null = () => null) {
   if (!onStep) return {};
   let startedAt = Date.now();
   return {
@@ -441,14 +461,14 @@ export function stepCallbacks(onStep: ((metrics: StepMetrics) => void) | undefin
     },
     onStepEnd: (step: Parameters<typeof stepMetrics>[0]) => {
       try {
-        onStep(stepMetrics(step));
+        onStep({ ...stepMetrics(step), composition: compositionOf(step.stepNumber) });
       } catch {
         // Metrics are best effort.
       }
     },
     onStepError: (event: { callId: string; stepNumber: number; provider: string; modelId: string; error: unknown }) => {
       try {
-        onStep(failedStepMetrics(event, describeError(event.error).reply, Date.now() - startedAt));
+        onStep({ ...failedStepMetrics(event, describeError(event.error).reply, Date.now() - startedAt), composition: compositionOf(event.stepNumber) });
       } catch {
         // Metrics are best effort.
       }
