@@ -4,7 +4,7 @@ import type { Conversation } from '@/core/chatStore';
 import { groupConversations } from '@/core/chatView';
 import { AGENT_GROUP_TITLE, HEALTH_GROUP_TITLE, isFixed, type Destination } from '@/navigation/destinations';
 import { radius, space, useTheme } from '@/theme';
-import { Button, Edji, Icon, Row, Stack, Tag, Text } from '@/ui';
+import { Button, Edji, Icon, Row, Stack, Tag, Text, useBackHandler } from '@/ui';
 import { ConversationItem } from './ConversationItem';
 import { PanelItem } from './PanelItem';
 
@@ -29,10 +29,11 @@ type Props = {
 /**
  * Side panel over the current screen, closed by tapping the scrim: new
  * conversation, the saved ones by day, then the plugin views and the fixed
- * screens.
+ * screens. Android's back closes it.
  */
 export function SidePanel(props: Props) {
   const t = useTheme();
+  useBackHandler(props.onClose);
   const agent = props.destinations.filter((d) => d.group === 'agent');
   const health = props.destinations.filter((d) => d.group === 'health');
   const plugins = props.destinations.filter((d) => !d.group && !isFixed(d));
