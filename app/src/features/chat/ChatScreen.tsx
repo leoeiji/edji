@@ -30,6 +30,9 @@ type Props = {
   /** What another app shared (ADR 0025): it fills the composer once, then [onIncomingTaken] clears it. */
   incoming?: { id: number; shared: SharedContent } | null;
   onIncomingTaken?(): void;
+  /** A request another screen sends for the person (ADR 0028): sent once, then [onOutgoingTaken] clears it. */
+  outgoing?: { id: number; text: string } | null;
+  onOutgoingTaken?(): void;
 };
 
 /**
@@ -37,7 +40,17 @@ type Props = {
  * a notice when an update is out. Each finished reply shows its tokens; the
  * conversation's total sits on top (ADR 0008).
  */
-export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, scrollToEnd, incoming, onIncomingTaken }: Props) {
+export function ChatScreen({
+  conversationId,
+  onCreated,
+  onOpenSettings,
+  update,
+  scrollToEnd,
+  incoming,
+  onIncomingTaken,
+  outgoing,
+  onOutgoingTaken,
+}: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
@@ -51,6 +64,14 @@ export function ChatScreen({ conversationId, onCreated, onOpenSettings, update, 
     attachments.addShared(next.files, next.error).catch(() => {});
     // Once per share: the id changes with each one.
   }, [incoming?.id]);
+  useEffect(() => {
+    if (!outgoing) return;
+    onOutgoingTaken?.();
+    // A reply still streaming can't take a new turn: the request waits in the composer instead.
+    if (busy) setDraft({ id: outgoing.id, text: outgoing.text });
+    else send(outgoing.text).catch(() => {});
+    // Once per request: the id changes with each one.
+  }, [outgoing?.id]);
   const list = useRef<FlatList<ChatRow>>(null);
   useEffect(() => {
     // Inverted: the newest message is at offset 0.

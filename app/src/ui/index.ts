@@ -10,6 +10,7 @@ export { FlowMap, type FlowStop } from './FlowMap';
 export { Mark, type MarkState } from './edji/Mark';
 export type { Mood } from './edji/moods';
 export { Icon, type IconName } from './Icon';
+export { IconTile } from './IconTile';
 export { IconButton } from './IconButton';
 export { Actions, Row, Stack } from './layout';
 export { Level } from './Level';

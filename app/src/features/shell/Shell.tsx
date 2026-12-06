@@ -26,6 +26,7 @@ import { SidePanel } from './SidePanel';
 import { useConversations } from './useConversations';
 import { useShortcutBar } from './useShortcutBar';
 import { useDeepLink } from './useDeepLink';
+import { useAsk, type Outgoing } from './useAsk';
 import { useShare } from './useShare';
 import { usePlugins } from './usePlugins';
 
@@ -42,6 +43,7 @@ export function Shell({ onReady }: Props) {
   const [skillId, setSkillId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [incoming, setIncoming] = useState<{ id: number; shared: SharedContent } | null>(null);
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
 
   const keyboard = useKeyboardInset();
   const destinations = useMemo(() => destinationsFor(views), [views]);
@@ -66,6 +68,9 @@ export function Shell({ onReady }: Props) {
   );
 
   useEffect(() => onChanged(OPEN_CHAT, () => openConversation(null)), [openConversation]);
+
+  // A ready routine's "Adicionar" (ADR 0028): a new conversation that sends the request on its own.
+  useAsk(openConversation, setOutgoing);
 
   // Android's back (ADR 0023): the side panel closes, then the previous screen, down to Conversa, where it leaves the app.
   // Mounted first, so a detail's `BackLink` and the panel's own listener run before this one.
@@ -115,6 +120,8 @@ export function Shell({ onReady }: Props) {
           scrollToEnd={bar.chatScroll}
           incoming={incoming}
           onIncomingTaken={() => setIncoming(null)}
+          outgoing={outgoing}
+          onOutgoingTaken={() => setOutgoing(null)}
         />
       );
     }
