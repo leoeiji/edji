@@ -3,7 +3,7 @@ import { CHAT_INSTRUCTIONS, type AssistantPart } from '@/agent/agent';
 import type { Attachment } from '@/agent/attachments';
 import type { ActionPart } from '@/core/a2ui/types';
 import { fallbackTitle } from '@/agent/light';
-import { openRouterModel } from '@/agent/openrouter';
+import { createModel } from '@/agent/models';
 import { loadModelSettings } from '@/agent/settings';
 import { attachmentReader } from '@/core/attachmentFiles';
 import {
@@ -30,7 +30,7 @@ async function turnDeps() {
   return {
     settings,
     hooks,
-    createModel: openRouterModel,
+    createModel,
     reader: attachmentReader,
     instructions: await agentInstructions(CHAT_INSTRUCTIONS),
     tools: await conversationTools(hooks, { approvals: true, screens: true }),
@@ -125,7 +125,7 @@ export function useChat(conversationId: number | null, onCreated: (id: number) =
         controller.current = null;
         if (shown.current === conversation.id) setMessages(await loadMessages(db, conversation.id));
         setLive(null);
-        await titleConversation(db, conversation, shownText || attachments[0]?.name || 'Anexo', result, { settings, createModel: openRouterModel, hooks });
+        await titleConversation(db, conversation, shownText || attachments[0]?.name || 'Anexo', result, { settings, createModel, hooks });
       } finally {
         controller.current = null;
         setLive(null);

@@ -27,7 +27,7 @@ const mockDb: Record<string, jest.Mock> = {
 };
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn(async () => mockDb) }));
 jest.mock('@/agent/openrouter', () => ({ openRouterModel: jest.fn() }));
-jest.mock('@/agent/settings', () => ({ loadModelSettings: jest.fn(async () => ({ apiKey: 'k', model: 'autor/modelo' })) }));
+jest.mock('@/agent/settings', () => ({ loadModelSettings: jest.fn(async () => ({ connections: { openrouterKey: 'k', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo' })) }));
 jest.mock('@/agent/agent', () => ({ ...jest.requireActual('@/agent/agent'), runAgent: jest.fn() }));
 
 const mockNative = {
@@ -303,7 +303,7 @@ describe('routineReport', () => {
   });
 
   it('blocks when the key or model is missing and fails on other errors', () => {
-    expect(routineReport({ reply: 'notify' }, { status: 'setup', reply: MESSAGES.noKey }).outcome).toBe('blocked');
+    expect(routineReport({ reply: 'notify' }, { status: 'setup', reply: MESSAGES.noProvider }).outcome).toBe('blocked');
     expect(routineReport({ reply: 'notify' }, { status: 'failed', reply: MESSAGES.noCredits }).outcome).toBe('failed');
   });
 });

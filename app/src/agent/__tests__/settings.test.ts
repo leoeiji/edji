@@ -1,39 +1,68 @@
 import * as SecureStore from 'expo-secure-store';
-import { loadModelSettings, saveApiKey, saveLightModel, saveModel } from '../settings';
+import { loadConnections, loadModelSettings, saveApiKey, saveLightModel, saveLocalServer, saveModel } from '../settings';
 
 jest.mock('expo-secure-store', () => {
-  const store = new Map<string, string>();
+  const mockStore = new Map<string, string>();
   return {
-    getItemAsync: jest.fn(async (k: string) => store.get(k) ?? null),
-    setItemAsync: jest.fn(async (k: string, v: string) => void store.set(k, v)),
-    deleteItemAsync: jest.fn(async (k: string) => void store.delete(k)),
+    mockStore,
+    getItemAsync: jest.fn(async (k: string) => mockStore.get(k) ?? null),
+    setItemAsync: jest.fn(async (k: string, v: string) => void mockStore.set(k, v)),
+    deleteItemAsync: jest.fn(async (k: string) => void mockStore.delete(k)),
   };
 });
+
+const store = (SecureStore as unknown as { mockStore: Map<string, string> }).mockStore;
+const NONE = { openrouterKey: null, chatgpt: false, localUrl: null, localKey: null };
+
+beforeEach(() => store.clear());
 
 describe('model settings', () => {
   it('saves trimmed values and reads them back', async () => {
     await saveApiKey('  sk-or-abc  ');
-    await saveModel(' autor/modelo ');
-    expect(await loadModelSettings()).toEqual({ apiKey: 'sk-or-abc', model: 'autor/modelo', lightModel: null });
+    await saveModel(' chatgpt:gpt-a ');
+    expect(await loadModelSettings()).toEqual({ connections: { ...NONE, openrouterKey: 'sk-or-abc' }, model: 'chatgpt:gpt-a', lightModel: null });
   });
 
-  it('an empty key deletes it, turning the network off again', async () => {
+  it('an empty key deletes it, disconnecting OpenRouter', async () => {
     await saveApiKey('sk-or-abc');
     await saveApiKey('   ');
     expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('openrouter_api_key');
-    expect((await loadModelSettings()).apiKey).toBeNull();
+    expect((await loadConnections()).openrouterKey).toBeNull();
   });
 
-  it('treats a blank stored value as missing', async () => {
-    (SecureStore.getItemAsync as jest.Mock).mockResolvedValueOnce('').mockResolvedValueOnce(' ').mockResolvedValueOnce('  ');
-    expect(await loadModelSettings()).toEqual({ apiKey: null, model: null, lightModel: null });
+  it('treats blank stored values as missing', async () => {
+    store.set('openrouter_api_key', ' ');
+    store.set('agent_model', '  ');
+    expect(await loadModelSettings()).toEqual({ connections: NONE, model: null, lightModel: null });
   });
 
-  it('keeps the light model apart and clears it when emptied', async () => {
-    await saveLightModel(' autor/modelo-leve ');
-    expect((await loadModelSettings()).lightModel).toBe('autor/modelo-leve');
+  it('reads models saved before providers as OpenRouter ids', async () => {
+    store.set('openrouter_model', 'autor/modelo');
+    store.set('openrouter_light_model', 'autor/leve');
+    expect(await loadModelSettings()).toMatchObject({ model: 'openrouter:autor/modelo', lightModel: 'openrouter:autor/leve' });
+    await saveModel('chatgpt:gpt-a');
+    expect((await loadModelSettings()).model).toBe('chatgpt:gpt-a');
+  });
+
+  it('clearing the light model also drops the old one, so it does not come back', async () => {
+    store.set('openrouter_light_model', 'autor/leve');
     await saveLightModel('');
-    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('openrouter_light_model');
     expect((await loadModelSettings()).lightModel).toBeNull();
+  });
+
+  it('counts ChatGPT as connected only with plan usage granted', async () => {
+    store.set('chatgpt_auth', JSON.stringify({ scopes: ['openid'] }));
+    expect((await loadConnections()).chatgpt).toBe(false);
+    store.set('chatgpt_auth', JSON.stringify({ scopes: ['openid', 'chatgpt.tokens.use.direct'] }));
+    expect((await loadConnections()).chatgpt).toBe(true);
+    store.set('chatgpt_auth', 'not json');
+    expect((await loadConnections()).chatgpt).toBe(false);
+  });
+
+  it('keeps the local key only with an address', async () => {
+    await saveLocalServer(' http://192.168.0.10:11434/v1 ', 'segredo');
+    expect(await loadConnections()).toMatchObject({ localUrl: 'http://192.168.0.10:11434/v1', localKey: 'segredo' });
+    await saveLocalServer('', 'segredo');
+    expect(await loadConnections()).toMatchObject({ localUrl: null, localKey: null });
   });
 });

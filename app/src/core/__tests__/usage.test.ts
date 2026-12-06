@@ -122,7 +122,7 @@ describe('usage of a chat turn', () => {
     let i = 0;
     return new MockLanguageModelV4({ doStream: async () => ({ stream: simulateReadableStream({ chunks: steps[i++] }) as never }) });
   }
-  const settings = { apiKey: 'sk-or-test', model: 'autor/modelo', lightModel: 'autor/leve' };
+  const settings = { connections: { openrouterKey: 'sk-or-test', chatgpt: false, localUrl: null, localKey: null }, model: 'autor/modelo', lightModel: 'autor/leve' };
   const summaryTool = {
     name: 'finance.summary',
     description: 'Resumo do mês.',
