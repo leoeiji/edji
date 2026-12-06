@@ -498,52 +498,76 @@ const TOOL_FAILED = 'Algo falhou ao executar essa ação.';
  */
 export function toModelMessages(history: ChatMessage[], { withTools = true }: { withTools?: boolean } = {}): ModelMessage[] {
   const out: ModelMessage[] = [];
-  for (const m of history) {
-    if (m.role === 'user') {
-      const plain: ModelMessage = m.attachments?.length ? { role: 'user', content: userContent(m.content, m.attachments) } : { role: 'user', content: m.content };
-      out.push(m.stamp ? stampLastUser([plain], m.stamp)[0] : plain);
-      continue;
-    }
-    if (!withTools || !m.parts?.some((p) => p.type === 'tool')) {
-      if (m.content) out.push({ role: 'assistant', content: m.content });
-      continue;
-    }
-    type Content = Exclude<Extract<ModelMessage, { role: 'assistant' }>['content'], string>;
-    type Results = Extract<ModelMessage, { role: 'tool' }>['content'];
-    let content: Content = [];
-    let results: Results = [];
-    const flush = () => {
-      if (content.length) out.push({ role: 'assistant', content });
-      if (results.length) out.push({ role: 'tool', content: results });
-      content = [];
-      results = [];
-    };
-    for (const p of m.parts) {
-      if (p.type === 'text') {
-        if (results.length) flush(); // text after a tool call belongs to the next step
-        if (p.text) content.push({ type: 'text', text: p.text });
+  // User turns after each message: tool results older than the window go out short (ADR 0027).
+  let users = 0;
+  const seen = history.map((m) => (m.role === 'user' ? ++users : users));
+  history.forEach((m, i) => toModelMessage(m, users - seen[i] > KEEP_TOOL_TURNS, withTools, out));
+  return out;
+}
+
+/**
+ * Turns after which a long tool result goes to the model cut (ADR 0027): the
+ * answer that used it is in the history already, and the tool can run again.
+ * Counted in whole turns, so a result is cut once and then stays the same,
+ * and the prompt cache keeps working past it.
+ */
+export const KEEP_TOOL_TURNS = 2;
+export const OLD_TOOL_OUTPUT_MAX = 600;
+const OLD_TOOL_OUTPUT_KEEP = 400;
+/** Tools whose results stay whole: the text of a skill is how to go on. */
+const KEEP_TOOL_OUTPUT = new Set(['skills.load']);
+
+/** A long result of an old turn: its start and how to get the rest. */
+export function shortToolOutput(name: string, value: string): string {
+  if (value.length <= OLD_TOOL_OUTPUT_MAX || KEEP_TOOL_OUTPUT.has(name)) return value;
+  return `${value.slice(0, OLD_TOOL_OUTPUT_KEEP).trimEnd()}… [Resultado de uma resposta antiga, cortado: tinha ${value.length} caracteres. Se precisar do resto, chame a tool de novo.]`;
+}
+
+function toModelMessage(m: ChatMessage, old: boolean, withTools: boolean, out: ModelMessage[]): void {
+  if (m.role === 'user') {
+    const plain: ModelMessage = m.attachments?.length ? { role: 'user', content: userContent(m.content, m.attachments) } : { role: 'user', content: m.content };
+    out.push(m.stamp ? stampLastUser([plain], m.stamp)[0] : plain);
+    return;
+  }
+  if (!withTools || !m.parts?.some((p) => p.type === 'tool')) {
+    if (m.content) out.push({ role: 'assistant', content: m.content });
+    return;
+  }
+  type Content = Exclude<Extract<ModelMessage, { role: 'assistant' }>['content'], string>;
+  type Results = Extract<ModelMessage, { role: 'tool' }>['content'];
+  let content: Content = [];
+  let results: Results = [];
+  const flush = () => {
+    if (content.length) out.push({ role: 'assistant', content });
+    if (results.length) out.push({ role: 'tool', content: results });
+    content = [];
+    results = [];
+  };
+  for (const p of m.parts) {
+    if (p.type === 'text') {
+      if (results.length) flush(); // text after a tool call belongs to the next step
+      if (p.text) content.push({ type: 'text', text: p.text });
+    } else {
+      const toolName = modelToolName(p.name);
+      content.push({ type: 'tool-call', toolCallId: p.id, toolName, input: p.input });
+      const decision = p.state === 'approval' ? p.approval?.decision : undefined;
+      if (p.approval && decision) {
+        // Answered and about to resume: the SDK runs (or refuses) the call from this pair.
+        content.push({ type: 'tool-approval-request', approvalId: p.approval.id, toolCallId: p.id });
+        results.push({
+          type: 'tool-approval-response',
+          approvalId: p.approval.id,
+          approved: decision === 'approved',
+          ...(decision === 'denied' ? { reason: DENIED_TOOL } : {}),
+        });
       } else {
-        const toolName = modelToolName(p.name);
-        content.push({ type: 'tool-call', toolCallId: p.id, toolName, input: p.input });
-        const decision = p.state === 'approval' ? p.approval?.decision : undefined;
-        if (p.approval && decision) {
-          // Answered and about to resume: the SDK runs (or refuses) the call from this pair.
-          content.push({ type: 'tool-approval-request', approvalId: p.approval.id, toolCallId: p.id });
-          results.push({
-            type: 'tool-approval-response',
-            approvalId: p.approval.id,
-            approved: decision === 'approved',
-            ...(decision === 'denied' ? { reason: DENIED_TOOL } : {}),
-          });
-        } else {
-          const value = p.output ?? (p.state === 'approval' ? UNANSWERED_TOOL : INTERRUPTED_TOOL);
-          results.push({ type: 'tool-result', toolCallId: p.id, toolName, output: { type: 'text', value } });
-        }
+        const full = p.output ?? (p.state === 'approval' ? UNANSWERED_TOOL : INTERRUPTED_TOOL);
+        const value = old ? shortToolOutput(p.name, full) : full;
+        results.push({ type: 'tool-result', toolCallId: p.id, toolName, output: { type: 'text', value } });
       }
     }
-    flush();
   }
-  return out;
+  flush();
 }
 
 /** The core tool that reads a skill (ADR 0010). */
