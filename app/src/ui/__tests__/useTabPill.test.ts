@@ -1,4 +1,4 @@
-import { pillMove } from '../TabBar';
+import { pillMove } from '../useTabPill';
 
 describe('pillMove', () => {
   it('slides from one lit item to another', () => {
