@@ -35,3 +35,4 @@ export { Bars } from './Bars';
 export { Checkbox } from './Checkbox';
 export { Picture } from './Picture';
 export { Dot } from './Dot';
+export { ZoomView } from './ZoomView';

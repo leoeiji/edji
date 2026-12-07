@@ -461,18 +461,20 @@ export const FEED_MAX_STEPS = 16;
 
 /** Added to a feed firing's instructions (ADR 0030). */
 export const FEED_INSTRUCTIONS = [
-  'Desta vez a resposta é um post no Feed do Edji, que a pessoa lê depois, como um artigo curto.',
+  'Desta vez a resposta é um post no Feed do Edji, que a pessoa lê depois, como um artigo.',
   'Junte os dados com as ferramentas e publique exatamente um post com feed__publish; depois responda só "Publicado.".',
   'Veja antes com feed__recent o que já saiu e não repita: sem novidade, publique um post curto dizendo isso.',
   // ADR 0031: explain, don't list. The deep search is there only when the person turned on Pesquisa and put in the key.
   'Para notícias e assuntos, se research__deep estiver entre as ferramentas, use-o (quick por item de um resumo, standard para o assunto principal) em vez de só manchetes;',
   'sem ele, use feed__news e diga só o que as manchetes permitem.',
-  'Explique, não liste: comece pelo que aconteceu e por que importa para a pessoa, depois como funciona e o que vem depois; defina termos difíceis.',
-  'Nunca escreva só "segundo fulano" ou uma lista de links: cada parágrafo conta o fato com as próprias palavras.',
-  'Quando houver um processo, uma causa e efeito, uma estrutura ou uma comparação, mostre num bloco diagram (flow, cycle, tree ou compare), com caixas curtas.',
+  // ADR 0032: short or long by the subject; a long post explains from zero.
+  'Escolha o tamanho pelo assunto: curto (3 a 8 blocos) para notícia simples; longo (15 a 40 blocos, como um post de blog) para assunto difícil ou quando o pedido disser "explica" ou "a fundo".',
+  'No longo, escreva para quem nunca ouviu falar, com um heading por seção: o problema do zero com um exemplo, por que importa, a ideia da solução (intuição, depois o mecanismo), o que mudou e o que ainda falta; a linha do tempo é só apoio.',
+  'Explique, não liste: defina termos difíceis na primeira vez; cada parágrafo conta o fato com as próprias palavras, nunca "segundo fulano" ou uma lista de links.',
+  'Quando houver um processo, uma causa e efeito, uma estrutura, uma comparação ou um sistema, mostre num bloco diagram: mande só a estrutura (caixas curtas, setas, zonas) e o app desenha.',
   'Em sources, ponha as fontes que você usou, na ordem do dossiê; cada bloco text com fatos leva cite com os números delas.',
   'O título diz a novidade; o resumo cabe em duas frases; use a imagem que a fonte trouxe na miniatura, ou um número.',
-  'Use só o que as ferramentas trouxeram; nunca invente números, notícias nem links. Se feed__publish recusar, corrija o que ele disse e publique de novo.',
+  'Respeite os tamanhos de cada campo do schema. Use só o que as ferramentas trouxeram; nunca invente números, notícias nem links. Se feed__publish recusar, ele lista todos os problemas: corrija todos e publique de novo, sem trocar o tipo do bloco.',
 ].join(' ');
 
 /** A wake-up carries the person's own request; the model writes the reminder from it. */

@@ -4,7 +4,7 @@ import { EdjiAssistant } from '../../../../modules/edji-assistant';
 import { askEdji } from '@/core/events';
 import type { PluginContext } from '@/core/plugin';
 import { BackLink, Screen, Section, Stack, Text, Touchable } from '@/ui';
-import { dayLabel, kicker } from '../format';
+import { dayLabel, kicker, readingMinutes } from '../format';
 import { postText } from '../post';
 import { markRead, setFeedback, setSaved } from '../store';
 import type { Post } from '../types';
@@ -31,6 +31,7 @@ export function PostView({ ctx, post: initial, onBack }: Props) {
   };
 
   const text = postText(post);
+  const minutes = readingMinutes(text);
   const footer = (
     <PostBar
       text={text}
@@ -47,7 +48,7 @@ export function PostView({ ctx, post: initial, onBack }: Props) {
       <BackLink label="Feed" onPress={onBack} />
       <Stack gap="sm">
         <Text variant="tab" color="muted">
-          {`${dayLabel(post.createdAt, Date.now()).toUpperCase()} · ${kicker(post)}`}
+          {`${dayLabel(post.createdAt, Date.now()).toUpperCase()} · ${kicker(post)}${minutes >= 2 ? ` · ${minutes} MIN DE LEITURA` : ''}`}
         </Text>
         <Text variant="title">{post.title}</Text>
         <Text color="muted">{post.summary}</Text>

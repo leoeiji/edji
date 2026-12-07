@@ -1,91 +1,39 @@
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { radius, space, speakerCorners, useTheme } from '@/theme';
-import { Row, Stack, Text } from '@/ui';
-import { layoutDiagram, type Diagram } from '../diagram';
-import { toneColor } from '../format';
-import type { DiagramNode } from '../types';
+import { Button, Stack, Text, ZoomView } from '@/ui';
+import { diagramText, type Diagram } from '../diagram';
+import { layoutDiagram } from '../diagramLayout';
+import { DiagramSvg } from './DiagramSvg';
 
-/** One box: the Edji's corner, the tone on the left edge. */
-function Box({ node }: { node: DiagramNode }) {
-  const t = useTheme();
-  return (
-    <View
-      style={[
-        { flex: 1, backgroundColor: t.surface, paddingVertical: space.sm, paddingHorizontal: space.md, gap: space.xs, borderLeftWidth: 3, borderLeftColor: t[node.tone ? toneColor(node.tone) : 'muted'] },
-        speakerCorners('edji', radius.corner * 2),
-      ]}
-    >
-      <Text variant="label" color={node.tone === 'bad' ? 'danger' : 'text'}>
-        {node.label}
-      </Text>
-      {node.detail && (
-        <Text variant="caption" color="muted">
-          {node.detail}
-        </Text>
-      )}
-    </View>
-  );
-}
-
-/** The arrow between two rows, with what the arrows into the row below say. */
-function Arrow({ labels }: { labels: string[] }) {
-  return (
-    <Row gap="sm" justify="center" accessible={false}>
-      <Text variant="label" color="muted">
-        ↓
-      </Text>
-      {labels.length > 0 && (
-        <Text variant="caption" color="muted">
-          {labels.join(' · ')}
-        </Text>
-      )}
-    </Row>
-  );
-}
+/** Taller than this on the phone (in the diagram's units), or with this many boxes, it gets "Ampliar". */
+const BIG_HEIGHT = 420;
+const BIG_NODES = 6;
 
 /**
- * The `diagram` block (ADR 0031), drawn with Views from the rows of
- * `layoutDiagram`: boxes side by side in a row, arrows between rows, a line
- * back to the start in a cycle, and columns in a comparison.
+ * The `diagram` block (ADR 0031, 0032): the title, the diagram drawn in SVG
+ * at the width of the post, the caption, and, for a big one, "Ampliar", which
+ * opens it over the whole screen with zoom.
  */
 export function DiagramBlock({ block }: { block: Diagram }) {
-  const layout = layoutDiagram(block);
+  const scene = useMemo(() => layoutDiagram(block), [block]);
+  const label = useMemo(() => diagramText(block), [block]);
+  const [width, setWidth] = useState(0);
+  const [open, setOpen] = useState(false);
+  const big = scene.height > BIG_HEIGHT || block.nodes.length >= BIG_NODES;
   return (
     <Stack gap="sm">
       {block.title && <Text variant="label">{block.title}</Text>}
-      {layout.kind === 'columns' ? (
-        <Row gap="sm" align="stretch">
-          {layout.columns.map((col, i) => (
-            <Stack key={i} gap="sm" grow>
-              {col.map((n) => (
-                <Box key={n.id} node={n} />
-              ))}
-            </Stack>
-          ))}
-        </Row>
-      ) : (
-        <Stack gap="xs">
-          {layout.rows.map((row, i) => (
-            <Stack key={i} gap="xs">
-              {i > 0 && <Arrow labels={row.arrowLabels} />}
-              <Row gap="sm" align="stretch">
-                {row.nodes.map((n) => (
-                  <Box key={n.id} node={n} />
-                ))}
-              </Row>
-            </Stack>
-          ))}
-          {layout.loopsTo && (
-            <Text variant="caption" color="muted" align="center">
-              {`↺ volta para ${layout.loopsTo}`}
-            </Text>
-          )}
-        </Stack>
-      )}
+      <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>{width > 0 && <DiagramSvg scene={scene} width={width} label={label} />}</View>
       {block.caption && (
         <Text variant="caption" color="muted">
           {block.caption}
         </Text>
+      )}
+      {big && <Button label="Ampliar" role="text" size="sm" onPress={() => setOpen(true)} accessibilityHint="Abre o diagrama na tela toda, com zoom" />}
+      {open && (
+        <ZoomView title={block.title} onClose={() => setOpen(false)}>
+          {(w) => <DiagramSvg scene={scene} width={w} label={label} />}
+        </ZoomView>
       )}
     </Stack>
   );

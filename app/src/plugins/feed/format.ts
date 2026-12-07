@@ -34,6 +34,11 @@ export function kicker(post: Pick<Post, 'topic' | 'createdAt'>): string {
   return `${post.topic.toUpperCase()} · ${clock(post.createdAt)}`;
 }
 
+/** Minutes to read a text, at 200 words a minute; at least 1. */
+export function readingMinutes(text: string): number {
+  return Math.max(1, Math.round(text.split(/\s+/).filter(Boolean).length / 200));
+}
+
 /** A post that warns: its thumbnail or one of its callouts is bad news. Its unread dot is red. */
 export function isAlert(post: Pick<Post, 'thumb' | 'blocks'>): boolean {
   if (post.thumb && post.thumb.kind !== 'image' && post.thumb.tone === 'bad') return true;
