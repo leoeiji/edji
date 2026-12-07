@@ -1,4 +1,4 @@
-import { dayLabel, feedSections, isAlert, kicker, listenMinutes, speechChunks } from '../format';
+import { dayLabel, feedSections, isAlert, kicker } from '../format';
 import type { Post } from '../types';
 
 const NOW = new Date(2026, 11, 6, 9, 0).getTime();
@@ -45,14 +45,5 @@ describe('feed format', () => {
     expect(isAlert(post(1, NOW, { blocks: [{ kind: 'callout', title: 'Queda', text: 't', tone: 'bad' }] }))).toBe(true);
     expect(isAlert(post(1, NOW, { thumb: { kind: 'number', value: '−4%', tone: 'bad' } }))).toBe(true);
     expect(isAlert(post(1, NOW))).toBe(false);
-  });
-
-  it('cuts what to listen to between sentences, under the voice limit', () => {
-    const text = Array.from({ length: 20 }, (_, i) => `Frase número ${i} com algumas palavras.`).join(' ');
-    const chunks = speechChunks(text, 120);
-    expect(chunks.every((c) => c.length <= 120 && c.endsWith('.'))).toBe(true);
-    expect(chunks.join(' ')).toBe(text);
-    expect(speechChunks('a'.repeat(10) + ' ' + 'b'.repeat(10), 12)).toEqual(['aaaaaaaaaa', 'bbbbbbbbbb']);
-    expect(listenMinutes('palavra '.repeat(400))).toBe(3);
   });
 });

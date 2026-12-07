@@ -4,7 +4,8 @@ import { useTheme, type ColorRole } from '@/theme';
 export type IconName =
   | 'plus' | 'send' | 'stop' | 'right' | 'left' | 'down' | 'up' | 'close' | 'menu' | 'camera' | 'gallery' | 'file' | 'book' | 'check' | 'minus'
   | 'chat' | 'apple' | 'wallet' | 'clock' | 'memory' | 'bars' | 'mic' | 'drag' | 'context' | 'grid' | 'plug'
-  | 'car' | 'home' | 'card' | 'calendar' | 'sun' | 'bell' | 'phone' | 'wave' | 'note' | 'income';
+  | 'car' | 'home' | 'card' | 'calendar' | 'sun' | 'bell' | 'phone' | 'wave' | 'note' | 'income'
+  | 'bookmark' | 'bookmarked';
 
 type Props = { name: IconName; size?: number; color?: ColorRole };
 
@@ -28,6 +29,14 @@ type Part =
   | { line: [number, number, number, number] }
   | { box: [number, number, number, number]; r?: number; open?: boolean }
   | { fill: [number, number, number, number]; r?: number };
+
+const BOOKMARK: Part[] = [
+  { line: [7, 4.5, 17, 4.5] },
+  { line: [7, 4.5, 7, 19.5] },
+  { line: [17, 4.5, 17, 19.5] },
+  { line: [7, 19.5, 12, 15.5] },
+  { line: [17, 19.5, 12, 15.5] },
+];
 
 const PARTS: Record<IconName, Part[]> = {
   plus: [{ line: [5, 12, 19, 12] }, { line: [12, 5, 12, 19] }],
@@ -78,6 +87,9 @@ const PARTS: Record<IconName, Part[]> = {
   wave: [{ line: [4, 10.5, 4, 13.5] }, { line: [8, 8, 8, 16] }, { line: [12, 4.5, 12, 19.5] }, { line: [16, 8, 16, 16] }, { line: [20, 10.5, 20, 13.5] }],
   note: [{ box: [5, 3, 14, 18], r: 3 }, { line: [9, 8.5, 15, 8.5] }, { line: [9, 12.5, 15, 12.5] }, { line: [9, 16.5, 12, 16.5] }],
   income: [{ box: [5, 5, 14, 14], r: 3 }, { line: [9, 12, 15, 12] }, { line: [12, 9, 12, 15] }],
+  // Save a post (Figma 05, seção 5l): a ribbon with a notch; full when it is saved.
+  bookmark: BOOKMARK,
+  bookmarked: [{ fill: [7, 4.5, 10, 11.5], r: 1 }, ...BOOKMARK],
 };
 
 function draw(part: Part, k: number, color: string): ViewStyle {

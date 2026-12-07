@@ -319,6 +319,18 @@ describe('processPendingRoutineRuns', () => {
       expect(mockNative.completeRoutineRun).toHaveBeenCalledWith(14, 'done', 'Agente respondeu', 'Chuva às 17h', 'edji://feed/5');
     });
 
+    it('tells a feed firing what the person found useful in recent posts', async () => {
+      mockDb.getAllAsync.mockImplementation(async (sql: string) =>
+        sql.includes('feedback != 0') ? [{ topic: 'Mercado', title: 'IVVB11 caiu 3,2%', feedback: 1 }] : feedOn(sql),
+      );
+      mockNative.pendingRoutineRuns.mockResolvedValueOnce([{ ...run(17, 'feed'), proactive: true }]);
+      mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Publicado.' });
+      await processPendingRoutineRuns();
+      const { instructions } = mockedRunAgent.mock.calls[0][0];
+      expect(instructions).toContain(`${PROACTIVE_INSTRUCTIONS} ${FEED_INSTRUCTIONS} O que a pessoa achou`);
+      expect(instructions).toContain('foram úteis "IVVB11 caiu 3,2%" (Mercado).');
+    });
+
     it('answers in the Edji conversation when the Feed is off', async () => {
       mockNative.pendingRoutineRuns.mockResolvedValueOnce([{ ...run(15, 'feed'), proactive: true }]);
       mockedRunAgent.mockResolvedValue({ status: 'done', reply: 'Bom dia.' });

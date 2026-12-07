@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Pressable, View, type ViewStyle } from 'react-native';
 import { radius, space, speakerCorners, TOUCH, useTheme, type ColorRole, type Theme } from '@/theme';
+import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 
 /**
@@ -15,6 +16,8 @@ export type ButtonRole = 'primary' | 'secondary' | 'text' | 'danger' | 'speech' 
 type Props = {
   label: string;
   onPress(): void;
+  /** Before the label, when a word alone would be less clear. */
+  icon?: IconName;
   role?: ButtonRole;
   size?: 'md' | 'sm';
   disabled?: boolean;
@@ -47,7 +50,7 @@ function look(t: Theme, role: ButtonRole, onCard: boolean, pressed: boolean): { 
 }
 
 /** The app's only button. What the person says to the Edji: the straight corner is on the right. */
-export function Button({ label, onPress, role = 'primary', size = 'md', disabled, loading, full, onCard = false, accessibilityLabel, accessibilityHint }: Props) {
+export function Button({ label, onPress, icon, role = 'primary', size = 'md', disabled, loading, full, onCard = false, accessibilityLabel, accessibilityHint }: Props) {
   const t = useTheme();
   const off = disabled || loading;
   const height = HEIGHT[size];
@@ -77,6 +80,7 @@ export function Button({ label, onPress, role = 'primary', size = 'md', disabled
       ]}
     >
       {loading && <LoadingEyes color={t[look(t, role, onCard, false).text] as string} />}
+      {icon && !loading && <Icon name={icon} size={18} color={look(t, role, onCard, false).text} />}
       <Text variant="label" color={look(t, role, onCard, false).text}>
         {label}
       </Text>

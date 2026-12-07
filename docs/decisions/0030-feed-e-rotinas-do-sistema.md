@@ -51,7 +51,8 @@ Tool que lê uma página pública mandando só a consulta (uma cidade, uma busca
 ### Telas (Figma 5i)
 
 - **Feed:** filtros Todos / Não lidos (com a contagem) / Salvos; o destaque do dia no topo (imagem larga de 200 com o primeiro número numa pílula); o resto agrupado por dia (Hoje, Ontem, "qui, 03/12"); cada linha com o assunto e a hora (ponto de não lido, vermelho quando o post traz má notícia), título, duas linhas e a miniatura de 76 (a imagem da fonte, um número grande ou barras com o número). Embaixo, o campo "Pedir um post, ou descreva…", que abre o chat com o pedido (`askEdji`).
-- **Post:** dia, assunto e hora; título; resumo; a faixa de números; os blocos; as fontes; e a barra fixa com "Ouvir · N min" (a voz do aparelho, em pedaços de até 300 caracteres), salvar, útil, não útil e "Perguntar" (abre o chat com o texto do post). Abrir marca como lido.
+- **Post:** dia, assunto e hora; título; resumo; a faixa de números; os blocos; as fontes; no fim, o cartão "Esse post foi útil?" (Foi útil / Não muito; respondido, vira uma linha com Desfazer); e a barra fixa com "Salvar" (marcador; "Salvo" quando está) e "Perguntar" (abre o chat com o texto do post). Abrir marca como lido.
+- **Emenda (Figma 05, seção 5l):** a barra antiga (Ouvir · N min, livro, seta para cima, seta para baixo, Perguntar) não dizia o que fazia e quebrava "Perguntar" em duas linhas. O "Ouvir" saiu; salvar ganhou nome; o voto foi para o fim do post e ganhou uso: uma execução com `reply: 'feed'` recebe, depois das `FEED_INSTRUCTIONS`, os posts votados nos últimos 30 dias (`votesSince` e `tasteText`, até 8 por lado), com a ordem de trazer mais do assunto, ângulo e tamanho dos úteis e menos dos outros. Antes o voto só aparecia no `feed.recent`, que serve para não repetir.
 - `ui/` ganhou `Picture` (imagem da internet com o canto do Edji e fundo quieto se falhar) e `Bars` (barras verticais de `View`).
 - O link `edji://feed/<id>` vira o tipo `post`: a `Shell` deixa o id em `openTarget('feed', id)` (`core/events`) e vai ao Feed, que pega com `takeTarget`.
 
@@ -60,5 +61,4 @@ Tool que lê uma página pública mandando só a consulta (uma cidade, uma busca
 - Rede nova, só com o Feed ligado: `geocoding-api.open-meteo.com`, `api.open-meteo.com`, `news.google.com`, `query1.finance.yahoo.com`, `medium.com` e os feeds que a pessoa ou o agente indicar. Vai só a consulta e o IP do aparelho; as imagens dos posts são carregadas das fontes ao abrir o Feed.
 - Os turnos do Feed vão ao provedor do modelo como os da ADR 0019 (pró-ativos) ou da 0005 (rotinas da pessoa, com o opt-in delas), mais o que as fontes devolveram. Posts ficam só no aparelho.
 - A Yahoo e o Google Notícias não têm contrato público estável: se mudarem, o tool responde que não conseguiu ler e o post sai sem aquele dado. O formato foi escrito pela documentação e por exemplos, **sem conferir as respostas reais** (a rede do ambiente de desenvolvimento bloqueia esses domínios).
-- "Ouvir" não tem parar ainda; a voz do aparelho fala os pedaços em fila.
 - Fora: overlay automático na tela de bloqueio (só a notificação, que já abre o post), autores e stories, e editar ou apagar post pela tela.
