@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -18,6 +20,14 @@ import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.WindowInsetsController
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,17 +35,17 @@ import java.io.File
 import java.util.UUID
 
 /**
- * The voice session shown when the side button is held: a short chat.
+ * The quick access shown when the side button is held: a bottom sheet (ADR 0034)
+ * over the dimmed app, for a short chat by voice or text.
  *
- * Each turn: open the mic natively (no JS), show the transcript as it comes,
- * write it to [CommandInbox] and wait while the JS agent streams the model's
- * reply, with a chip per tool call. Full screen: the question on top and the
- * Edji below ([BalloonView]), whose eyes follow the voice; when it answers, its
- * body grows into the [SpeechCard] that holds the reply. Tapping either starts
- * the next turn; the mic never reopens on its own. Media pauses for as long as
- * the session is shown ([VoiceAudioFocus]). Closing the session (the
- * button or going back) cancels whatever is pending; the conversation stays in the app's history
- * when the JS side saved it ("Abrir no Edji"), and is gone otherwise.
+ * Each turn: open the mic natively (no JS), show the transcript as it comes (or take
+ * what was typed), write it to [CommandInbox] and wait while the JS agent streams the
+ * model's reply, with a chip per tool call. The header's [BalloonView] eyes follow the
+ * voice; a chip says what was read from the screen (ADR 0025). Tapping the eyes or the
+ * mic starts the next voice turn; the mic never reopens on its own. Media pauses for as
+ * long as the session is shown ([VoiceAudioFocus]). Closing the session (the button,
+ * the dim area or going back) cancels whatever is pending; the conversation stays in the
+ * app's history when the JS side saved it ("Abrir no Edji"), and is gone otherwise.
  */
 class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCapture.Listener, CloudCapture.Listener {
 
@@ -58,6 +68,15 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     private var balloon: BalloonView? = null
     private var status: TextView? = null
     private var openInApp: TextView? = null
+    private var inputView: EditText? = null
+    private var actionView: ImageView? = null
+    private var expandView: ImageView? = null
+    private var screenChip: View? = null
+    private var screenSource: TextView? = null
+    private var screenSee: TextView? = null
+    private var screenPreview: TextView? = null
+    /** Whether the sheet is expanded (taller reply area). */
+    private var expanded = false
     /** Whether the JS side saved this session as a conversation (ADR 0006). */
     private var saved = false
     /** Whether a tool of the current turn waits for the person, who answers in the app (ADR 0013). */
@@ -69,7 +88,6 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     /** The current turn: the question, the reply and the space that keeps the reply at the bottom. */
     private var question: TextView? = null
     private var reply: SpeechCard? = null
-    private var spacer: View? = null
     /** What was on screen when the button was held (ADR 0025), only with the `screen` plugin on. */
     private var screen: ScreenContext.Snapshot? = null
     /** Bumped when a session ends, so a screen read late never lands in the next one. */
@@ -80,97 +98,336 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     // --- Layout ---
 
+    /** A scroll area whose height is capped: ~30% of the screen, or ~62% when the sheet is expanded. */
+    private inner class CappedScroll(ctx: Context) : ScrollView(ctx) {
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val cap = (resources.displayMetrics.heightPixels * (if (expanded) 0.62f else 0.30f)).toInt()
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
+        }
+        override fun getTopFadingEdgeStrength() = if (canScrollVertically(-1)) 1f else 0f
+        override fun getBottomFadingEdgeStrength() = 0f
+    }
+
+    private fun round(color: Int, dp: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = px(dp).toFloat()
+    }
+
+    private fun iconButton(kind: Glyph.Kind, fillColor: Int, glyph: Int, sizeDp: Int, description: String, onClick: () -> Unit) =
+        ImageView(context).apply {
+            setImageDrawable(Glyph(kind, glyph))
+            this.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fillColor) }
+            val pad = px(sizeDp / 4 + 1)
+            setPadding(pad, pad, pad, pad)
+            contentDescription = description
+            setOnClickListener { onClick() }
+        }
+
+    /**
+     * The quick access as a bottom sheet (ADR 0034): the window covers the screen but
+     * is transparent above the sheet, so the app stays in sight (dimmed) and the
+     * "Lendo a tela" chip can say what was captured. Tapping the dim area closes it.
+     */
     override fun onCreateContentView(): View {
         val ctx = context
         // Any touch counts as reading: the screen stays on a while longer (keepAwake).
-        val root = object : LinearLayout(ctx) {
+        val root = object : FrameLayout(ctx) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.actionMasked == MotionEvent.ACTION_DOWN && state == State.IDLE) keepAwake(State.IDLE)
                 return super.dispatchTouchEvent(ev)
             }
         }.apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(EdjiColors.MINT)
-            isClickable = true // nothing behind gets the touches
             setOnApplyWindowInsetsListener { v, insets ->
+                // With adjustResize the bottom inset already includes the keyboard.
                 @Suppress("DEPRECATION")
                 v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
                 insets
             }
         }
+        root.addView(View(ctx).apply {
+            setBackgroundColor(SCRIM)
+            contentDescription = "Fechar"
+            setOnClickListener { cancel("fora da gaveta") }
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        val close = textButton("Fechar") { cancel("botão") }
-        root.addView(close, LinearLayout.LayoutParams(WRAP, WRAP).apply {
-            gravity = Gravity.END
-            marginEnd = px(12)
-        })
-
-        val list = LinearLayout(ctx).apply {
+        val sheet = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(24), px(4), px(24), px(8))
+            isClickable = true // nothing behind gets the touches
+            setPadding(px(20), px(12), px(20), px(16))
+            background = GradientDrawable().apply {
+                setColor(EdjiColors.WHITE)
+                cornerRadii = floatArrayOf(px(36).toFloat(), px(36).toFloat(), px(36).toFloat(), px(36).toFloat(), 0f, 0f, 0f, 0f)
+            }
         }
-        val scrollView = object : ScrollView(ctx) {
-            override fun getTopFadingEdgeStrength() = if (canScrollVertically(-1)) 1f else 0f
-            override fun getBottomFadingEdgeStrength() = 0f
-        }.apply {
-            isFillViewport = true
-            isVerticalFadingEdgeEnabled = true
-            setFadingEdgeLength(px(48))
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(list, ViewGroup.LayoutParams(MATCH, WRAP))
-        }
-        root.addView(scrollView, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(sheet, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
 
+        // Handle: tapping it expands or collapses, like the chevron.
+        sheet.addView(View(ctx).apply {
+            background = round(EdjiColors.PINE and 0x00FFFFFF or 0x33000000, 2)
+            setOnClickListener { toggleExpanded() }
+        }, LinearLayout.LayoutParams(px(40), px(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = px(12) })
+
+        // Header: the Edji's eyes (follow the voice), name, expand, "Abrir no Edji", close.
+        val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val balloonView = BalloonView(ctx).apply {
             contentDescription = "Falar de novo"
             setOnClickListener { talkAgain() }
         }
-        root.addView(balloonView, LinearLayout.LayoutParams(px(300), px(300)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = px(24)
-        })
-
-        val bar = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(24), 0, px(12), px(16))
-        }
-        val statusView = TextView(ctx).apply {
+        header.addView(balloonView, LinearLayout.LayoutParams(px(44), px(44)))
+        header.addView(TextView(ctx).apply {
+            text = "Edji"
             textSize = 16f
+            typeface = EdjiFont.BOLD.get(ctx)
             includeFontPadding = false
             setTextColor(EdjiColors.PINE)
-            minHeight = px(48)
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = px(10) })
+        header.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        val openView = textButton("Abrir no Edji") { openConversation() }.apply { visibility = View.GONE }
+        header.addView(openView, LinearLayout.LayoutParams(WRAP, px(36)))
+        val expand = iconButton(Glyph.Kind.CHEVRON, EdjiColors.MIST, EdjiColors.PINE, 36, "Expandir") { toggleExpanded() }
+        header.addView(expand, LinearLayout.LayoutParams(px(36), px(36)).apply { marginStart = px(8) })
+        header.addView(iconButton(Glyph.Kind.CLOSE, EdjiColors.MIST, EdjiColors.PINE, 36, "Fechar") { cancel("botão") },
+            LinearLayout.LayoutParams(px(36), px(36)).apply { marginStart = px(8) })
+        sheet.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // "Lendo a tela" chip, only with a capture (ADR 0025); "Ver" opens the preview of the captured text.
+        val chip = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(EdjiColors.MIST, 20)
+            setPadding(px(14), px(8), px(14), px(8))
+            visibility = View.GONE
+            setOnClickListener { togglePreview() }
+        }
+        chip.addView(ImageView(ctx).apply { setImageDrawable(Glyph(Glyph.Kind.EYE, EdjiColors.PINE)) }, LinearLayout.LayoutParams(px(20), px(20)))
+        val chipText = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        chipText.addView(TextView(ctx).apply {
+            text = "Lendo a tela"
+            textSize = 15f
+            typeface = EdjiFont.BOLD.get(ctx)
+            includeFontPadding = false
+            setTextColor(EdjiColors.PINE)
+        })
+        val sourceText = TextView(ctx).apply {
+            textSize = 13f
+            includeFontPadding = false
+            setTextColor(EdjiColors.PINE and 0x00FFFFFF or 0xB3000000.toInt())
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        chipText.addView(sourceText, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = px(2) })
+        chip.addView(chipText, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = px(10) })
+        val seeText = TextView(ctx).apply {
+            text = "Ver"
+            textSize = 15f
+            typeface = EdjiFont.BOLD.get(ctx)
+            includeFontPadding = false
+            setTextColor(EdjiColors.PINE)
+        }
+        chip.addView(seeText, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = px(8) })
+        sheet.addView(chip, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(12) })
+        val preview = TextView(ctx).apply {
+            textSize = 13f
+            setLineSpacing(0f, 1.15f)
+            setTextColor(EdjiColors.PINE)
+            background = round(EdjiColors.MIST, 16)
+            setPadding(px(14), px(10), px(14), px(10))
+            maxLines = 8
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        sheet.addView(preview, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(8) })
+
+        val list = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, px(8), 0, px(4))
+        }
+        val scrollView = CappedScroll(ctx).apply {
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(px(32))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(list, ViewGroup.LayoutParams(MATCH, WRAP))
+        }
+        sheet.addView(scrollView, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val statusView = TextView(ctx).apply {
+            textSize = 15f
+            includeFontPadding = false
+            setTextColor(EdjiColors.PINE)
+            minHeight = px(32)
             gravity = Gravity.CENTER_VERTICAL
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setOnClickListener { talkAgain() }
         }
-        val openView = textButton("Abrir no Edji") { openConversation() }.apply { visibility = View.GONE }
-        bar.addView(statusView, LinearLayout.LayoutParams(0, WRAP, 1f))
-        bar.addView(openView, LinearLayout.LayoutParams(WRAP, WRAP))
-        root.addView(bar, LinearLayout.LayoutParams(MATCH, WRAP))
+        sheet.addView(statusView, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // Composer: write or talk. The round button is the mic, or "send" once there is text.
+        val composer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = round(EdjiColors.MIST, 28)
+            setPadding(px(18), px(6), px(6), px(6))
+        }
+        val input = EditText(ctx).apply {
+            background = null
+            hint = "Ou escreva aqui"
+            setHintTextColor(EdjiColors.PINE and 0x00FFFFFF or 0x99000000.toInt())
+            setTextColor(EdjiColors.PINE)
+            textSize = 16f
+            typeface = EdjiFont.REGULAR.get(ctx)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setHorizontallyScrolling(false)
+            maxLines = 4
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) { sendTyped(); true } else false
+            }
+            setOnFocusChangeListener { _, focused -> if (focused) onTypingStart() }
+            setOnClickListener { onTypingStart() }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) = updateComposer()
+            })
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, px(44), 1f))
+        val action = ImageView(ctx).apply {
+            val pad = px(11)
+            setPadding(pad, pad, pad, pad)
+            setOnClickListener { onActionTap() }
+        }
+        composer.addView(action, LinearLayout.LayoutParams(px(44), px(44)).apply { marginStart = px(8) })
+        sheet.addView(composer, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(4) })
 
         scroll = scrollView
         messages = list
         balloon = balloonView
         status = statusView
         openInApp = openView
+        expandView = expand
+        screenChip = chip
+        screenSource = sourceText
+        screenSee = seeText
+        screenPreview = preview
+        inputView = input
+        actionView = action
+        updateComposer()
         return root
     }
 
     private fun textButton(title: String, onClick: () -> Unit) = TextView(context).apply {
         text = title
-        textSize = 16f
+        textSize = 15f
         typeface = EdjiFont.BOLD.get(context)
         includeFontPadding = false
         setTextColor(EdjiColors.PINE)
         gravity = Gravity.CENTER
-        minHeight = px(48)
-        setPadding(px(12), 0, px(12), 0)
+        minHeight = px(36)
+        setPadding(px(10), 0, px(10), 0)
         setOnClickListener { onClick() }
     }
 
     private fun talkAgain() {
         if (state == State.IDLE) startListening()
+    }
+
+    // --- Writing (ADR 0034) ---
+
+    private fun hasTyped() = !inputView?.text.isNullOrBlank()
+
+    /** The round button: send with text, stop-and-write while listening, mic otherwise. */
+    private fun updateComposer() {
+        val button = actionView ?: return
+        val kind = SheetRules.action(state == State.LISTENING, hasTyped())
+        val (glyph, bg, fg, label) = when (kind) {
+            SheetRules.Action.SEND -> Quad(Glyph.Kind.UP, EdjiColors.PINE, EdjiColors.MINT, "Enviar")
+            SheetRules.Action.MIC_ACTIVE -> Quad(Glyph.Kind.MIC, EdjiColors.MINT, EdjiColors.PINE, "Ouvindo")
+            SheetRules.Action.MIC -> Quad(Glyph.Kind.MIC, EdjiColors.PINE, EdjiColors.MINT, "Falar")
+        }
+        button.setImageDrawable(Glyph(glyph, fg))
+        button.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bg)
+            if (kind == SheetRules.Action.MIC_ACTIVE) setStroke(px(2), EdjiColors.PINE)
+        }
+        button.contentDescription = label
+    }
+
+    private data class Quad(val glyph: Glyph.Kind, val bg: Int, val fg: Int, val label: String)
+
+    private fun onActionTap() {
+        when {
+            hasTyped() -> sendTyped()
+            state == State.LISTENING -> { stopListening(); setIdle("Escreva ou toque no microfone") }
+            state == State.IDLE -> { hideKeyboard(); startListening() }
+        }
+    }
+
+    /** Focusing the field means the person will write: the mic stops. */
+    private fun onTypingStart() {
+        if (state == State.LISTENING) {
+            stopListening()
+            setIdle("Escreva ou toque no microfone")
+        }
+    }
+
+    /** Sends what was typed as the next turn; only while the session is idle (one turn at a time). */
+    private fun sendTyped() {
+        val text = SheetRules.typed(inputView?.text?.toString().orEmpty()) ?: return
+        if (state == State.LISTENING) stopListening()
+        else if (state != State.IDLE) return
+        undoChip?.let(::dropUndo)
+        undoChip = null
+        closeTurn()
+        addQuestion().text = text
+        inputView?.setText("")
+        send(text)
+    }
+
+    /** Stops the mic (either recognizer) and drops the question that was filling in. */
+    private fun stopListening() {
+        capture?.destroy()
+        capture = null
+        cloudCapture?.destroy()
+        cloudCapture = null
+        dropRecording()
+        dropQuestion()
+        balloon?.setLevel(0f)
+    }
+
+    private fun hideKeyboard() {
+        val view = inputView ?: return
+        view.clearFocus()
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    private fun toggleExpanded() {
+        expanded = !expanded
+        expandView?.rotation = if (expanded) 180f else 0f
+        expandView?.contentDescription = if (expanded) "Recolher" else "Expandir"
+        scroll?.requestLayout()
+    }
+
+    private fun togglePreview() {
+        val view = screenPreview ?: return
+        val show = view.visibility != View.VISIBLE
+        view.visibility = if (show) View.VISIBLE else View.GONE
+        screenSee?.text = if (show) "Ocultar" else "Ver"
+    }
+
+    /** Shows or hides the "Lendo a tela" chip from the capture of this session (ADR 0025). */
+    private fun updateScreenChip() {
+        val snap = screen
+        val chip = screenChip ?: return
+        if (snap == null || snap.text.isBlank()) {
+            chip.visibility = View.GONE
+            screenPreview?.visibility = View.GONE
+            return
+        }
+        screenSource?.text = SheetRules.source(snap.app, snap.url) + " · " + SheetRules.count(snap.text.length)
+        screenPreview?.text = SheetRules.preview(snap.text)
+        screenSee?.text = if (screenPreview?.visibility == View.VISIBLE) "Ocultar" else "Ver"
+        chip.visibility = View.VISIBLE
     }
 
     // --- Lifecycle ---
@@ -183,18 +440,30 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         val leftovers = CommandInbox.get(context).cancelAllPending()
         if (leftovers > 0) AssistantLog.log("inbox: $leftovers comando(s) antigo(s) cancelado(s)")
         sessionId = UUID.randomUUID().toString().also { id -> screen?.let { ScreenContext.put(id, it) } }
-        paintSystemBars()
+        prepareWindow()
+        updateScreenChip()
         audioFocus.acquire() // before the mic, so the media is not picked up
         startListening()
         // Boot JS while the user speaks; the mic is already opening.
         EdjiCommandTaskService.start(context, "warmup")
     }
 
-    /** The session is mint up to the edges, so the system bars need dark icons. */
-    private fun paintSystemBars() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window?.window?.insetsController?.setSystemBarsAppearance(light, light)
+    /**
+     * A transparent, focusable window that resizes for the keyboard (ADR 0034): the
+     * sheet rides above it. Dark icons in the navigation bar, which sits on the white sheet.
+     */
+    private fun prepareWindow() {
+        val w = window?.window ?: return
+        w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        w.setLayout(MATCH, MATCH)
+        w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            w.insetsController?.setSystemBarsAppearance(
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        }
     }
 
     /**
@@ -213,6 +482,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
                 screen = snap
                 sessionId?.let { ScreenContext.put(it, snap) }
                 AssistantLog.log("tela: ${snap.text.length} caracteres de ${snap.packageName ?: "app desconhecido"}")
+                updateScreenChip()
             }
         }.start()
     }
@@ -231,6 +501,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     private fun endSession() {
         showing++
         screen = null
+        updateScreenChip()
         ScreenContext.clear()
         capture?.destroy()
         capture = null
@@ -252,11 +523,14 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         undoChip = null
         question = null
         reply = null
-        spacer = null
         chips.clear()
         saved = false
         asked = false
         openInApp?.visibility = View.GONE
+        inputView?.setText("")
+        screenPreview?.visibility = View.GONE
+        expanded = false
+        expandView?.rotation = 0f
         state = State.IDLE
     }
 
@@ -558,7 +832,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         }
         val list = messages ?: return chip
         // Above the space and the reply, when they are there.
-        val at = (spacer ?: reply)?.let { list.indexOfChild(it) }?.takeIf { it >= 0 } ?: list.childCount
+        val at = reply?.let { list.indexOfChild(it) }?.takeIf { it >= 0 } ?: list.childCount
         list.addView(chip, at, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = px(8) })
         return chip
     }
@@ -591,8 +865,8 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
             State.REPLYING -> Mood.REPLYING
             State.IDLE -> idle
         }
-        balloon?.visibility = if (reply == null) View.VISIBLE else View.GONE
         if (next == State.LISTENING) openInApp?.visibility = View.GONE
+        updateComposer()
     }
 
     private fun setIdle(label: String, mood: Mood = Mood.IDLE) = setState(State.IDLE, label, mood)
@@ -613,17 +887,25 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         window?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    /** The question of the current turn, large; it fills in as the person speaks. */
+    /** The question of the current turn: a pine bubble on the right; it fills in as the person speaks. */
     private fun addQuestion(): TextView {
         val view = TextView(context).apply {
-            textSize = 32f
-            typeface = EdjiFont.EXTRABOLD.get(context)
+            textSize = 16f
+            typeface = EdjiFont.REGULAR.get(context)
             includeFontPadding = false
-            letterSpacing = -0.03f
-            setLineSpacing(0f, 1.05f)
-            setTextColor(EdjiColors.PINE)
+            setLineSpacing(0f, 1.2f)
+            setTextColor(EdjiColors.WHITE)
+            setPadding(px(16), px(10), px(16), px(10))
+            maxWidth = (context.resources.displayMetrics.widthPixels * 0.78f).toInt()
+            background = GradientDrawable().apply {
+                setColor(EdjiColors.PINE)
+                cornerRadii = SpeechCard.corners(20 * density, br = 6 * density)
+            }
         }
-        messages?.addView(view, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(if ((messages?.childCount ?: 0) > 0) 20 else 0) })
+        messages?.addView(view, LinearLayout.LayoutParams(WRAP, WRAP).apply {
+            gravity = Gravity.END
+            topMargin = px(if ((messages?.childCount ?: 0) > 0) 16 else 4)
+        })
         question = view
         return view
     }
@@ -633,49 +915,22 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         question = null
     }
 
-    /** The Edji answering with its body, at the bottom of the screen. Takes the balloon's place. */
+    /** The Edji's reply: plain text under the question, and the eyes in the header show its mood. */
     private fun addReply(mood: Mood): SpeechCard {
-        question?.textSize = 24f
-        val space = View(context)
-        messages?.addView(space, LinearLayout.LayoutParams(MATCH, px(20), 1f))
-        spacer = space
         val card = SpeechCard(context).apply {
             this.mood = mood
-            setOnClickListener { talkAgain() }
+            asSheet()
         }
-        messages?.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        messages?.addView(card, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = px(8) })
         reply = card
-        balloon?.visibility = View.GONE
         return card
     }
 
-    /** Turns the last turn into lines of the conversation, above the one that starts. */
+    /** Closes the last turn: its reply stops being the current one, so the next turn starts below it. */
     private fun closeTurn() {
-        val maxWidth = (context.resources.displayMetrics.widthPixels * 0.72f).toInt()
-        question?.apply {
-            textSize = 16f
-            letterSpacing = 0f
-            typeface = EdjiFont.REGULAR.get(context)
-            setLineSpacing(0f, 1.2f)
-            setPadding(px(18), px(12), px(18), px(12))
-            this.maxWidth = maxWidth
-            background = GradientDrawable().apply {
-                setColor(EdjiColors.MIST)
-                cornerRadii = SpeechCard.corners(24 * density, br = 6 * density)
-            }
-            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
-                width = WRAP
-                gravity = Gravity.END
-            }
-        }
-        spacer?.let { messages?.removeView(it) }
-        reply?.apply {
-            compact(maxWidth)
-            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply { topMargin = px(8) }
-        }
+        reply?.compact(0)
         question = null
         reply = null
-        spacer = null
         chips.clear()
     }
 
@@ -734,6 +989,9 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
         /** How long the screen stays on after the session goes idle or after the last touch. */
         const val IDLE_AWAKE_MS = 60_000L
+
+        /** Dims the app behind the sheet. */
+        private const val SCRIM = 0x47000000
 
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT

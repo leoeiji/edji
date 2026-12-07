@@ -45,10 +45,30 @@ class SpeechCard(context: Context) : LinearLayout(context) {
             eyes.mood = value
         }
 
+    private var sheet = false
+
+    /**
+     * The quick-access sheet's reply (ADR 0034): plain pine text on the white sheet, no
+     * body and no eyes (the header's Edji shows the mood), the same size however long.
+     */
+    fun asSheet() {
+        sheet = true
+        eyes.visibility = GONE
+        for (i in 0 until childCount) if (getChildAt(i) !== label) getChildAt(i).visibility = GONE
+        minimumHeight = 0
+        setPadding(0, 0, 0, 0)
+        background = null
+        label.setTextColor(EdjiColors.PINE)
+        label.textSize = 17f
+        label.typeface = EdjiFont.REGULAR.get(context)
+        label.setLineSpacing(0f, 1.25f)
+        isClickable = false
+    }
+
     /** Shows [value]; long replies get smaller, and it never grows back while it streams. */
     fun text(value: String) {
         label.text = value
-        if (isCompact) return
+        if (isCompact || sheet) return
         val short = value.length <= SHORT_CHARS
         label.textSize = if (short) 30f else if (value.length <= MEDIUM_CHARS) 22f else 18f
         label.typeface = (if (value.length <= MEDIUM_CHARS) EdjiFont.EXTRABOLD else EdjiFont.REGULAR).get(context)
@@ -83,6 +103,10 @@ class SpeechCard(context: Context) : LinearLayout(context) {
     fun compact(maxWidth: Int) {
         if (isCompact) return
         isCompact = true
+        if (sheet) {
+            button?.visibility = GONE
+            return
+        }
         setOnClickListener(null)
         isClickable = false
         button?.visibility = GONE
