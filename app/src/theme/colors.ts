@@ -1,5 +1,5 @@
 import { mix } from './color';
-import { hues as h, palette as p } from './palette';
+import { christmas as x, hues as h, palette as p } from './palette';
 
 /** Color roles. A screen never asks for "pine": it asks for what the color does. */
 export type Theme = {
@@ -109,4 +109,42 @@ export const dark: Theme = {
   stage: p.night,
   scrim: SCRIM,
   category: categories(p.white),
+};
+
+/** Theme names the person can pick (ADR 0033); each one comes in light and dark. */
+export type ThemeName = 'edji' | 'christmas';
+
+const christmasLight: Theme = {
+  ...light,
+  bg: x.paper,
+  surface: x.kraft,
+  muted: x.ink,
+  accent: x.ribbon,
+  onAccent: x.paper,
+  speech: x.ribbon,
+  onSpeech: x.paper,
+  onSpeechStrong: x.goldPale,
+  pressed: mix(p.pine, x.kraft, 0.18),
+  dangerPressed: mix(p.red, x.paper, 0.12),
+  stage: x.paper,
+};
+
+const christmasDark: Theme = {
+  ...dark,
+  accent: x.gold,
+  onAccent: x.goldInk,
+  speech: x.ribbonLight,
+  onSpeech: x.paper,
+  onSpeechStrong: p.white,
+};
+
+export const themes: Record<ThemeName, { light: Theme; dark: Theme }> = {
+  edji: { light, dark },
+  christmas: { light: christmasLight, dark: christmasDark },
+};
+
+/** Three dots that say what a theme looks like, in the dropdown. */
+export const themeSwatches: Record<ThemeName, readonly [string, string, string]> = {
+  edji: [p.pine, p.mint, p.mist],
+  christmas: [x.ribbon, x.gold, x.paper],
 };

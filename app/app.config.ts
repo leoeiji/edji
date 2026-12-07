@@ -1,4 +1,6 @@
-import { withAppBuildGradle, type ConfigPlugin } from 'expo/config-plugins';
+import { withAndroidManifest, withAppBuildGradle, withDangerousMod, type ConfigPlugin } from 'expo/config-plugins';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ExpoConfig } from 'expo/config';
 import { version } from './package.json';
 
@@ -58,6 +60,71 @@ export function patchReleaseSigning(gradle: string): string {
     .replace('signingConfigs {', RELEASE_SIGNING)
     .replace(releaseUsesDebug, "$1signingConfig System.getenv('EDJI_KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug");
 }
+
+/** The Christmas theme's ribbon, same as `christmas.ribbon` in `src/theme/palette.ts`; a test keeps them equal. */
+export const CHRISTMAS_RIBBON = '#C8102E';
+
+const LAUNCHER_FILTER = { action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }], category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }] };
+
+/**
+ * One launcher icon per theme (ADR 0033): MainActivity stops being the launcher and two
+ * activity-aliases take its place, the default enabled and the Christmas one disabled.
+ * `LauncherIcon.kt` swaps them at runtime. Fails the prebuild if the template has no MainActivity.
+ */
+export function addLauncherAliases(manifest: { manifest: { application?: Record<string, any>[] } }): void {
+  const app = manifest.manifest.application?.[0];
+  const main = app?.activity?.find((a: any) => a.$['android:name'] === '.MainActivity');
+  if (!app || !main) throw new Error('withLauncherIcons: MainActivity not found in the manifest; update the plugin');
+  if (app['activity-alias']?.some((a: any) => a.$['android:name'] === '.MainActivityDefault')) return;
+  main['intent-filter'] = (main['intent-filter'] ?? []).filter(
+    (f: any) => !f.category?.some((c: any) => c.$['android:name'] === 'android.intent.category.LAUNCHER'),
+  );
+  const alias = (name: string, icon: string, enabled: boolean) => ({
+    $: {
+      'android:name': name,
+      'android:targetActivity': '.MainActivity',
+      'android:enabled': String(enabled) as 'true' | 'false',
+      'android:exported': 'true',
+      'android:label': '@string/app_name',
+      'android:icon': `@mipmap/${icon}`,
+      'android:roundIcon': `@mipmap/${icon}_round`,
+    },
+    'intent-filter': [LAUNCHER_FILTER],
+  });
+  app['activity-alias'] = [...(app['activity-alias'] ?? []), alias('.MainActivityDefault', 'ic_launcher', true), alias('.MainActivityChristmas', 'ic_launcher_christmas', false)];
+}
+
+/** Writes the Christmas icon's resources into the generated android/ project. */
+function writeChristmasIcon(projectRoot: string, resDir: string): void {
+  const assets = join(projectRoot, 'assets', 'christmas');
+  const put = (dir: string, name: string, from: string) => {
+    mkdirSync(join(resDir, dir), { recursive: true });
+    copyFileSync(join(assets, from), join(resDir, dir, name));
+  };
+  put('drawable-nodpi', 'ic_launcher_christmas_foreground.png', 'icon-foreground.png');
+  put('drawable-nodpi', 'ic_launcher_christmas_monochrome.png', 'icon-monochrome.png');
+  put('mipmap-xxxhdpi', 'ic_launcher_christmas.png', 'icon-legacy.png');
+  put('mipmap-xxxhdpi', 'ic_launcher_christmas_round.png', 'icon-round.png');
+  mkdirSync(join(resDir, 'values'), { recursive: true });
+  writeFileSync(join(resDir, 'values', 'christmas_icon.xml'), `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_christmas_background">${CHRISTMAS_RIBBON}</color>\n</resources>\n`);
+  mkdirSync(join(resDir, 'mipmap-anydpi-v26'), { recursive: true });
+  const adaptive = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_christmas_background"/>\n    <foreground android:drawable="@drawable/ic_launcher_christmas_foreground"/>\n    <monochrome android:drawable="@drawable/ic_launcher_christmas_monochrome"/>\n</adaptive-icon>\n`;
+  for (const name of ['ic_launcher_christmas', 'ic_launcher_christmas_round']) writeFileSync(join(resDir, 'mipmap-anydpi-v26', `${name}.xml`), adaptive);
+}
+
+export const withLauncherIcons: ConfigPlugin = (config) => {
+  config = withAndroidManifest(config, (c) => {
+    addLauncherAliases(c.modResults as any);
+    return c;
+  });
+  return withDangerousMod(config, [
+    'android',
+    (c) => {
+      writeChristmasIcon(c.modRequest.projectRoot, join(c.modRequest.platformProjectRoot, 'app', 'src', 'main', 'res'));
+      return c;
+    },
+  ]);
+};
 
 /** Same as `palette` in `src/theme` (Expo's config loader can't import local TypeScript); a test keeps them equal. */
 const PINE = '#073E2B';
@@ -132,4 +199,4 @@ const config: ExpoConfig = {
   ],
 };
 
-export default withReleaseSigning(config);
+export default withLauncherIcons(withReleaseSigning(config));

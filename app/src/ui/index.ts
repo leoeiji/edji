@@ -5,6 +5,7 @@ export { Card, Speech } from './Card';
 export { DivergingBar, GoalBar, Legend, ShareBar, SplitBar, StackBar, ThinBar, ValueRow } from './charts';
 export { Ring } from './Ring';
 export { Confirm } from './Confirm';
+export { Dropdown, type DropdownOption } from './Dropdown';
 export { Dial, type DialMark } from './Dial';
 export { Edji } from './edji/Edji';
 export { Eyes } from './edji/Eyes';

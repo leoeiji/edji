@@ -73,6 +73,8 @@ type EdjiAssistantNative = {
   /** What another app shared, once, or null (ADR 0025). Files are copies in the cache; `uri` null means not copied. */
   takeShared(): Promise<SharedContent | null>;
   /** Mirrors the `screen` plugin's switch for the voice session (ADR 0025). */
+  /** Shows the launcher icon of a theme (an activity-alias, ADR 0033). Idempotent. */
+  setLauncherIcon(icon: 'default' | 'christmas'): void;
   setScreenReading(on: boolean): void;
   isScreenReading(): boolean;
   /** What was on screen under voice session [sessionId], held in memory while it is open; null otherwise. */
