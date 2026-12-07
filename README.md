@@ -12,6 +12,7 @@ O Edji é um assistente pessoal para Android. Você segura o botão lateral do c
 - **O que tem na tela.** Desligado por padrão. Ligada a "Tela" (grupo Agente), segure o botão em cima de qualquer app e pergunte sobre ela: "resume isso", "salva esse endereço". O texto da tela fica na memória só enquanto a sessão de voz está aberta e vai ao modelo só quando o pedido fala da tela. Campos de senha e apps protegidos ficam de fora (ADR 0025).
 - **Rotinas.** Você pede por voz algo como "quando eu conectar no carro, abre o Spotify", e o agente cria a rotina. Os gatilhos possíveis são Bluetooth, Wi-Fi, lugar, horário, notificação e alguns minutos antes de um evento da agenda. Dá para pôr condições ("só em dia útil", "se eu estiver em casa") e sequências ("se eu saí do trabalho há menos de 15 min"). Notificações podem ser filtradas por remetente e lidas em voz alta, com a voz do celular e sem rede: "no carro, me fala as mensagens da Ana" (por padrão, só no fone ou no carro, nunca numa ligação; ADR 0021). Em Configurações → Voz → Fala você escolhe a voz: um motor do celular (Samsung, Google…) ou, se quiser, qualquer modelo de voz da OpenRouter, que manda o texto do aviso para a nuvem e cai na voz do celular se falhar (ADR 0024). As rotinas rodam em Kotlin, mesmo com o app fechado. A aba "Ao vivo" mostra o motor trabalhando: cada sinal do dia num relógio, o caminho que ele fez, o que o Porteiro decidiu e os próximos despertadores.
 - **Feed.** Desligado por padrão. Um feed de posts que os agentes do Edji escrevem para você, como artigos curtos: o resumo da manhã com clima, agenda e notícias, o fim do dia, e monitores que você pede ("todo dia às 10h me diz como está PETR4", "artigos novos de agentes no Medium"). Cada post tem título, resumo, números, gráficos, listas e as fontes; dá para ouvir, salvar, marcar se foi útil e perguntar sobre ele no chat. A notificação abre o post (ADR 0030).
+- **Pesquisa.** Desligada por padrão. Com a chave da Exa, peça no chat "pesquisa a fundo" ou "me explica" um assunto: o Edji busca em várias fontes, lê as páginas, anota os fatos de cada uma com o modelo leve e responde explicando, com as fontes numeradas (ADR 0031).
 - **O Edji falando sozinho.** Desligado por padrão. Ligado em Configurações, o Edji roda as rotinas do sistema, que vêm com o app e só ligam e desligam: o Resumo da manhã às 8h e o Fim do dia às 21h, que vão para o Feed (sem o Feed, para a conversa "Edji"), e os lembretes que você pedir ("me lembra amanhã às 9h de ver a entrega"), na conversa "Edji", no topo da aba lateral, com uma notificação. No máximo 5 vezes por dia e nunca entre 22h e 8h, a não ser num horário que você escolheu (ADR 0019).
 - **Agenda.** O agente lê, procura e marca eventos na agenda do celular, no próprio aparelho, com a sua permissão. Mudanças entram direto e podem ser desfeitas por 24 h; mudar ou cancelar um evento seu com convidados pede a sua aprovação antes, porque eles recebem e-mail.
 - **Finanças.** Um livro-caixa local. Os gastos podem ser registrados por rotina, a partir da notificação do banco. O app mostra o mês: uma barra por dia (tocar abre o dia), para onde foi o dinheiro e em que dias, as contas fixas, quando você gasta (dia da semana e horário) e as maiores compras.
@@ -53,6 +54,7 @@ Para receber as versões de teste pelo próprio app, ligue **Versões de teste**
 - **O áudio só sai do aparelho se você escolher transcrever na nuvem** (Configurações → Voz → Ouvir → OpenRouter, com aviso antes). Aí o áudio de cada pedido de voz vai ao OpenRouter e ao provedor do modelo; se a nuvem falhar, o celular transcreve o mesmo áudio. Por padrão, a transcrição é feita no aparelho.
 - **Servidores MCP que você ligar** recebem o que o agente manda nas chamadas às ferramentas que você liberou, junto com o seu token. A lista de ferramentas que o agente vê só muda quando você toca em "Atualizar"; numa conversa, o app relê a lista do servidor uma vez por sessão, antes da primeira chamada, porque o servidor exige. O token fica no armazenamento seguro do aparelho. As rotinas nunca usam MCP.
 - **Feed ligado:** para clima, notícias, feeds e cotações, vai só a consulta (a cidade, o assunto, o código do ativo) ao Open-Meteo, ao Google Notícias, ao Medium ou ao feed indicado e ao Yahoo Finance, e as imagens dos posts são baixadas das fontes. Os posts ficam no celular.
+- **Pesquisa ligada, com a chave da Exa:** vão à Exa a pesquisa, as consultas que o modelo leve planejou e os links a ler; o texto das páginas vai ao modelo leve para as notas. Nada seu além da pergunta. A chave fica no armazenamento seguro do aparelho.
 - **Rotinas que perguntam ao agente** usam o texto de uma notificação sem você estar presente. Por isso têm uma autorização própria, desligada por padrão.
 - **Ficam no celular:** conversas, memórias, finanças, refeições e planos alimentares, rotinas, a agenda, sinais do Contexto (por até 60 dias), o rastro da aba "Ao vivo" (24 horas, sem texto de notificação, só dos sinais que alguma rotina usou ou que o Contexto já guarda), métricas de uso e os tokens dos servidores MCP.
 - **Tabela de alimentos:** os valores vêm da Tabela Brasileira de Composição de Alimentos (TACO), 4ª edição, NEPA/Unicamp, que permite a reprodução citando a fonte.
@@ -98,7 +100,7 @@ app/
     features/           chat, configurações, permissões, skills, MCP
     agent/              agente (AI SDK), provedores (ChatGPT, OpenRouter, local), modelo leve, hooks
     core/               plugins, banco e migrações, datas, conversas, uso, atualização, MCP
-    plugins/            feed, routines, finance, usage, memory, tone, context, time, nutrition
+    plugins/            feed, routines, finance, usage, memory, tone, context, screen, research, time, calendar, nutrition
   scripts/              ícones e a tabela TACO (taco.py)
   modules/edji-assistant/
     android/            Kotlin: sessão de voz, STT, caixa de entrada, motor de rotinas
@@ -136,6 +138,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 | [0025](docs/decisions/0025-compartilhar-e-ler-a-tela.md) | Compartilhar com o Edji e o que tem na tela |
 | [0024](docs/decisions/0024-motor-de-voz.md) | Motor de voz dos avisos: aparelho ou nuvem |
 | [0030](docs/decisions/0030-feed-e-rotinas-do-sistema.md) | Feed de posts dos agentes e rotinas do sistema |
+| [0031](docs/decisions/0031-pesquisa-na-web.md) | Pesquisa na web: plugin `research` e o dossiê com fontes |
 
 ### Lançar uma versão
 

@@ -49,6 +49,7 @@ export const SOURCE_LABEL: Record<UsageSource, string> = {
   title: 'Títulos · modelo leve',
   memory: 'Memória · modelo leve',
   attachment: 'Notas de anexos · modelo leve',
+  research: 'Pesquisa · modelo leve',
 };
 
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
