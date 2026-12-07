@@ -205,7 +205,7 @@ describe('runAgent', () => {
 
 describe('describeError', () => {
   const api = (statusCode: number) =>
-    new APICallError({ message: 'x', url: 'u', requestBodyValues: {}, statusCode, isRetryable: false });
+    new APICallError({ message: statusCode === 404 ? 'The model `gpt-x` does not exist' : 'x', url: 'u', requestBodyValues: {}, statusCode, isRetryable: false });
 
   it.each([
     [401, 'setup', MESSAGES.badKey],
@@ -215,6 +215,11 @@ describe('describeError', () => {
     [500, 'failed', MESSAGES.failed],
   ])('HTTP %i → %s', (code, status, reply) => {
     expect(describeError(api(code))).toEqual({ status, reply });
+  });
+
+  it('does not call a 404 about a missing item an unknown model', () => {
+    const e = new APICallError({ message: "Item with id 'rs_1' not found.", url: 'u', requestBodyValues: {}, statusCode: 404, isRetryable: false });
+    expect(describeError(e)).toEqual({ status: 'failed', reply: MESSAGES.failed });
   });
 
   it('looks inside retry wrappers', () => {

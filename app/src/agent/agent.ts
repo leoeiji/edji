@@ -681,10 +681,21 @@ export function describeError(error: unknown): AgentResult {
   const status = statusCodeOf(error);
   if (status === 401 || status === 403) return { status: 'setup', reply: MESSAGES.badKey };
   if (status === 402) return { status: 'failed', reply: MESSAGES.noCredits };
-  if (status === 404) return { status: 'setup', reply: MESSAGES.unknownModel };
+  // A 404 is "unknown model" only when the provider says so: a stale item reference or a bad route also answers 404.
+  if (status === 404) return isUnknownModel(error) ? { status: 'setup', reply: MESSAGES.unknownModel } : { status: 'failed', reply: MESSAGES.failed };
   if (status === 429) return { status: 'failed', reply: MESSAGES.rateLimited };
   if (status === undefined && isNetworkError(error)) return { status: 'failed', reply: MESSAGES.offline };
   return { status: 'failed', reply: MESSAGES.failed };
+}
+
+function isUnknownModel(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== 'object' || depth > 4) return false;
+  if (APICallError.isInstance(error)) {
+    const text = `${error.message} ${error.responseBody ?? ''}`;
+    return /model/i.test(text) && !/\bitem\b|\brs_|response.*not found/i.test(text);
+  }
+  const e = error as { lastError?: unknown; cause?: unknown; errors?: unknown[] };
+  return [e.lastError, e.cause, ...(e.errors ?? [])].some((inner) => isUnknownModel(inner, depth + 1));
 }
 
 /** HTTP status of the first API error found, looking through retry and cause wrappers. */
