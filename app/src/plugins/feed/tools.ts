@@ -1,6 +1,6 @@
 import type { ObjectSchema, Tool, ValueSchema } from '@/core/plugin';
 import { DIAGRAM_LIMITS } from './diagram';
-import { LIMITS, parsePostDraft } from './post';
+import { BLOCK_LIMITS, LIMITS, parsePostDraft } from './post';
 import {
   type Fetch,
   feedUrl,
@@ -32,38 +32,76 @@ const TONE = s('neutral, good (boa notícia), bad (má notícia) ou accent', { e
 const FACT = obj({ label: s('Rótulo curto, ex.: "Máx"'), value: s('Valor curto, ex.: "27°"'), tone: TONE }, ['label', 'value']);
 const NUMBERS: ValueSchema = { type: 'array', items: { type: 'number' }, minItems: LIMITS.chartMin, maxItems: LIMITS.chartMax };
 
-/** One loose block: the kinds share fields, so the schema stays small; `parseBlock` checks each kind. */
+const L = BLOCK_LIMITS;
+const D = DIAGRAM_LIMITS;
+const num = (description: string): ValueSchema => ({ type: 'number', description });
+const bool = (description: string): ValueSchema => ({ type: 'boolean', description });
+
+/** One loose block: the kinds share fields, so the schema stays small; `readBlock` checks each kind and says what to fix. */
 const BLOCK = obj(
   {
     kind: s('', { enum: ['text', 'heading', 'numbers', 'table', 'list', 'callout', 'quote', 'timeline', 'chart', 'image', 'diagram'] }),
-    text: s('text, heading, callout e quote'),
-    title: s('callout'),
+    text: s(`text (até ${LIMITS.text}), heading (até ${L.heading}), callout (até ${L.callout}) e quote (até ${L.quote})`),
+    title: s(`callout: até ${LIMITS.short}; diagram: até ${D.title}`),
     by: s('quote: quem disse'),
     url: s('image: https'),
-    caption: s('chart e image'),
+    caption: s(`chart, image e diagram: até ${LIMITS.short}`),
     tone: TONE,
-    numbered: { type: 'boolean', description: 'list: numerada' },
+    numbered: bool('list: numerada'),
     values: { ...NUMBERS, description: 'chart: os números como são (preços, graus); o app põe na escala' } as ValueSchema,
     highlightFrom: n('chart: barras a partir deste índice ganham o tom'),
     items: arr(
       obj({ label: s(''), value: s(''), tone: TONE, title: s(''), detail: s(''), url: s(''), when: s(''), text: s('') }, []),
       LIMITS.items,
-      'numbers: {label, value, tone}; list: {title, detail, url}; timeline: {when, text}',
+      `numbers: {label até ${L.factLabel}, value até ${L.factValue}, tone}, de 1 a ${L.numbersMax} (faixas de até ${L.numbersStrip}; valor curto, ex.: "67,2%"); ` +
+        `list: {title, detail, url}; timeline: {when até ${L.when}, text até ${L.timelineText}}`,
     ),
-    rows: arr(obj({ label: s(''), detail: s(''), value: s(''), tone: TONE }, ['label', 'value']), LIMITS.items, 'table'),
+    rows: arr(
+      obj({ label: s(`até ${L.rowLabel}`), detail: s(`até ${L.rowDetail}: o que não cabe no value`), value: s(`até ${L.rowValue}, ex.: "R$ 38,20", "+3,2%"`), tone: TONE }, ['label', 'value']),
+      LIMITS.items,
+      'table: linhas de rótulo e valor',
+    ),
     cite: arr({ type: 'integer' }, LIMITS.cite, 'text e callout: números das fontes de onde veio o texto (1 é a primeira de sources)'),
-    layout: s('diagram: flow (etapas, causa e efeito), cycle (volta ao início), tree (estrutura, por parent) ou compare (colunas)', {
-      enum: ['flow', 'cycle', 'tree', 'compare'],
-    }),
+    layout: s(
+      'diagram: flow (etapas, causa e efeito), cycle (volta ao início), tree (estrutura, por parent), compare (colunas), ' +
+        'quadrant (itens em dois eixos), steps (sequência numerada), waterfall (como um número se forma) ou architecture (sistema, com zones e setas de volta)',
+      { enum: ['flow', 'cycle', 'tree', 'compare', 'quadrant', 'steps', 'waterfall', 'architecture'] },
+    ),
     nodes: arr(
       obj(
-        { id: s('curto, ex.: "juros"'), label: s(`até ${DIAGRAM_LIMITS.label} caracteres`), detail: s(''), tone: TONE, parent: s('tree: id do node de cima'), column: n('compare: 0, 1 ou 2') },
+        {
+          id: s('curto, ex.: "juros"'),
+          label: s(`até ${D.label} caracteres; o resto vai em detail`),
+          detail: s(`até ${D.detail}`),
+          kind: s('step (padrão), start, store (banco de dados), external (fora do sistema), optional ou hero (o centro do assunto)', {
+            enum: ['step', 'start', 'store', 'external', 'optional', 'hero'],
+          }),
+          focus: bool(`em destaque com a cor; no máximo ${D.focus} por diagrama`),
+          parent: s('tree: id do node de cima'),
+          column: n('compare: 0, 1 ou 2'),
+          zone: s('architecture: id da zone'),
+          tag: s(`architecture: tipo em até ${D.tag}, ex.: "API", "DB"`),
+          x: num('quadrant: 0 a 1, da esquerda para a direita'),
+          y: num('quadrant: 0 a 1, de baixo para cima'),
+          value: num('waterfall: o primeiro é o valor de partida; os outros, quanto somam ou tiram'),
+          total: bool('waterfall: a barra mostra a soma até aqui'),
+        },
         ['id', 'label'],
       ),
-      DIAGRAM_LIMITS.nodes,
-      'diagram: as caixas, na ordem',
+      D.nodes,
+      'diagram: as caixas, na ordem; o app desenha',
     ),
-    edges: arr(obj({ from: s('id'), to: s('id'), label: s('o que a seta diz, curto') }, ['from', 'to']), DIAGRAM_LIMITS.edges, 'diagram flow: as setas; sem edges, uma seta de cada node para o próximo'),
+    edges: arr(
+      obj({ from: s('id'), to: s('id'), label: s(`o que a seta diz, até ${D.edgeLabel}`), style: s('async (tracejada), net (pela rede) ou bad (falha)', { enum: ['async', 'net', 'bad'] }) }, [
+        'from',
+        'to',
+      ]),
+      D.edges,
+      'diagram flow e architecture: as setas (sem edges, o flow liga cada node ao próximo); cycle: só para dar label',
+    ),
+    zones: arr(obj({ id: s(''), label: s(`até ${D.zoneLabel}, ex.: "Aparelho", "Nuvem"`) }, ['id', 'label']), D.zones, 'diagram architecture: regiões; com zones, todo node tem zone'),
+    axes: obj({ x: arr(s(''), 2, '[baixo, alto]'), y: arr(s(''), 2, '[baixo, alto]') }, ['x', 'y'], `diagram quadrant: rótulos dos eixos, até ${D.axis} cada`),
+    note: s(`diagram: uma frase de leitura, até ${D.note}, desenhada embaixo em itálico`),
   },
   ['kind'],
 );
@@ -88,7 +126,7 @@ const POST_SCHEMA = obj(
     ),
     featured: { type: 'boolean', description: 'Destaque do dia (imagem larga no topo). Só com thumb image e no máximo um por dia.' },
     facts: arr(FACT, LIMITS.facts, 'Até 3 números no topo do post aberto'),
-    blocks: arr(BLOCK, LIMITS.blocks, 'Corpo do post, na ordem: de 1 a 12 blocos'),
+    blocks: arr(BLOCK, LIMITS.blocks, `Corpo do post, na ordem: de 1 a ${LIMITS.blocks} blocos (curto: até 8; longo e explicativo: 15 a 40)`),
     sources: arr(obj({ title: s(''), url: s('https') }, ['title', 'url']), LIMITS.sources, 'Links de onde veio cada fato'),
   },
   ['topic', 'title', 'summary', 'blocks'],
@@ -120,10 +158,12 @@ export function feedTools(fetch: Fetch = globalThis.fetch as unknown as Fetch, n
       label: 'Publicar post',
       doing: 'Publicando no Feed',
       description:
-        'Publica um post no Feed, que a pessoa lê depois, como um artigo curto. Na lista aparecem assunto, título, resumo e miniatura; ' +
+        'Publica um post no Feed, que a pessoa lê depois: curto para notícia simples, longo e explicativo como um post de blog para assunto difícil ' +
+        '(carregue a skill feed.write_post antes). Na lista aparecem assunto, título, resumo e miniatura; ' +
         'aberto, os números do topo e os blocos. Escreva com o que as ferramentas trouxeram, sem inventar, e cite as fontes. ' +
         'Blocos: text (parágrafo), heading, numbers, table (linhas com rótulo e valor), list (itens com link), callout (alerta ou dica), ' +
-        'quote, timeline (horário e texto), chart (números como são), image e diagram (caixas e setas: um processo, causa e efeito, uma estrutura ou uma comparação). ' +
+        'quote, timeline (horário e texto), chart (números como são), image e diagram (só a estrutura: caixas, setas e zonas; o app posiciona e desenha). ' +
+        'Respeite os tamanhos de cada campo: um texto longo demais é recusado com o motivo, e o post não sai. ' +
         'Com fontes, cada text com fatos leva cite com os números das fontes (1 é a primeira de sources).',
       parameters: obj({ post: POST_SCHEMA }, ['post']),
       run: async (params: { post?: unknown }, ctx, call) => {

@@ -6,9 +6,10 @@ export const LIMITS = {
   topic: 24,
   title: 120,
   summary: 240,
-  text: 1200,
+  text: 2000,
   short: 80,
-  blocks: 12,
+  /** A long, explanatory post (ADR 0032) is a blog post: up to ~10 minutes of reading. */
+  blocks: 40,
   items: 8,
   facts: 3,
   sources: 8,
@@ -127,85 +128,147 @@ export function parseThumb(v: unknown): Thumb | null {
   return null;
 }
 
-/** Reads one block; null when it doesn't fit its kind. */
-export function parseBlock(v: unknown): Block | null {
-  if (!isObj(v)) return null;
+/** How long each field of a block can be (ADR 0030); the schema of `feed.publish` says the same. */
+export const BLOCK_LIMITS = {
+  heading: 60,
+  factLabel: 24,
+  factValue: 24,
+  /** A `numbers` block is one strip of up to 4; more (up to 8) are split into strips. */
+  numbersStrip: 4,
+  numbersMax: 8,
+  rowLabel: 60,
+  rowValue: 24,
+  rowDetail: 80,
+  callout: 400,
+  quote: 300,
+  when: 24,
+  timelineText: 200,
+} as const;
+
+const NUMBER_TONE = (v: unknown) => (tone(v) ? { tone: tone(v) } : {});
+
+/** What is wrong with a text field, or null when it fits: missing, or how long it is against the limit. */
+function tooLong(v: unknown, name: string, max: number, required = true): string | null {
+  if (v === undefined || v === null || v === '') return required ? `falta ${name}` : null;
+  if (typeof v !== 'string') return `${name} precisa ser texto`;
+  const n = v.replace(/\s+/g, ' ').trim().length;
+  if (!n) return required ? `falta ${name}` : null;
+  return n > max ? `${name} tem ${n} caracteres, e o máximo é ${max}` : null;
+}
+
+/** Splits [n] items into strips of at most [size], as even as possible: 5 → 3 + 2, 7 → 4 + 3. */
+function strips<T>(items: T[], size: number): T[][] {
+  const count = Math.ceil(items.length / size);
+  const per = Math.ceil(items.length / count);
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += per) out.push(items.slice(i, i + per));
+  return out;
+}
+
+/** The problems of each item of a list block, as "item 2: ..." (empty when all fit). */
+function itemProblems(v: unknown, max: number, noun: string, check: (x: Record<string, unknown>) => (string | null)[]): string[] {
+  if (!Array.isArray(v) || v.length === 0) return [`falta ${noun === 'linha' ? 'rows' : 'items'} (de 1 a ${max})`];
+  if (v.length > max) return [`tem ${v.length} ${noun}s, e o máximo é ${max}`];
+  return v.flatMap((x, i) => (isObj(x) ? check(x) : ['não é um objeto']).filter((p): p is string => !!p).map((p) => `${noun} ${i + 1}: ${p}`));
+}
+
+/**
+ * Reads one block. Returns the block (a `numbers` block with more than 4
+ * items comes back as several strips) or every problem it has, in Portuguese,
+ * so the model fixes them all in one try instead of guessing.
+ */
+export function readBlock(v: unknown): { ok: true; value: Block[] } | { ok: false; problems: string[] } {
+  if (!isObj(v)) return { ok: false, problems: ['não é um objeto'] };
+  const fail = (problems: (string | null)[]) => ({ ok: false as const, problems: problems.filter((p): p is string => !!p) });
+  const one = (b: Block) => ({ ok: true as const, value: [b] });
   switch (v.kind) {
     case 'text': {
       const text = para(v.text, LIMITS.text);
       const cite = rawCite(v.cite);
-      return text ? { kind: 'text', text, ...(cite ? { cite } : {}) } : null;
+      return text ? one({ kind: 'text', text, ...(cite ? { cite } : {}) }) : fail([tooLong(v.text, 'text', LIMITS.text) ?? 'text inválido']);
     }
     case 'heading': {
-      const text = str(v.text, 40);
-      return text ? { kind: 'heading', text } : null;
+      const text = str(v.text, BLOCK_LIMITS.heading);
+      return text ? one({ kind: 'heading', text }) : fail([tooLong(v.text, 'text', BLOCK_LIMITS.heading)]);
     }
     case 'numbers': {
-      const items = list(v.items, 4, fact);
-      return items ? { kind: 'numbers', items } : null;
+      const problems = itemProblems(v.items, BLOCK_LIMITS.numbersMax, 'item', (x) => [
+        tooLong(x.label, 'label', BLOCK_LIMITS.factLabel),
+        tooLong(x.value, 'value', BLOCK_LIMITS.factValue),
+      ]);
+      if (problems.length) return fail(problems);
+      const items = (v.items as Record<string, unknown>[]).map((x) => ({ label: str(x.label, BLOCK_LIMITS.factLabel)!, value: str(x.value, BLOCK_LIMITS.factValue)!, ...NUMBER_TONE(x.tone) }));
+      return { ok: true, value: strips(items, BLOCK_LIMITS.numbersStrip).map((part) => ({ kind: 'numbers' as const, items: part })) };
     }
     case 'table': {
-      const rows = list(v.rows, LIMITS.items, (r) => {
-        if (!isObj(r)) return null;
-        const label = str(r.label, 40);
-        const value = str(r.value, 16);
-        if (!label || !value) return null;
-        return { label, value, ...(opt(r.detail, 24) ? { detail: opt(r.detail, 24) } : {}), ...(tone(r.tone) ? { tone: tone(r.tone) } : {}) };
+      const problems = itemProblems(v.rows, LIMITS.items, 'linha', (x) => [
+        tooLong(x.label, 'label', BLOCK_LIMITS.rowLabel),
+        tooLong(x.value, 'value', BLOCK_LIMITS.rowValue),
+        tooLong(x.detail, 'detail', BLOCK_LIMITS.rowDetail, false),
+      ]);
+      if (problems.length) return fail(problems);
+      const rows = (v.rows as Record<string, unknown>[]).map((r) => {
+        const detail = opt(r.detail, BLOCK_LIMITS.rowDetail);
+        return { label: str(r.label, BLOCK_LIMITS.rowLabel)!, value: str(r.value, BLOCK_LIMITS.rowValue)!, ...(detail ? { detail } : {}), ...NUMBER_TONE(r.tone) };
       });
-      return rows ? { kind: 'table', rows } : null;
+      return one({ kind: 'table', rows });
     }
     case 'list': {
-      const items = list(v.items, LIMITS.items, (r) => {
-        if (!isObj(r)) return null;
-        const title = str(r.title, LIMITS.title);
-        if (!title) return null;
+      const problems = itemProblems(v.items, LIMITS.items, 'item', (x) => [tooLong(x.title, 'title', LIMITS.title), tooLong(x.detail, 'detail', LIMITS.summary, false)]);
+      if (problems.length) return fail(problems);
+      const items = (v.items as Record<string, unknown>[]).map((r) => {
         const url = safeUrl(r.url);
-        return { title, ...(opt(r.detail, LIMITS.summary) ? { detail: opt(r.detail, LIMITS.summary) } : {}), ...(url ? { url } : {}) };
+        const detail = opt(r.detail, LIMITS.summary);
+        return { title: str(r.title, LIMITS.title)!, ...(detail ? { detail } : {}), ...(url ? { url } : {}) };
       });
-      return items ? { kind: 'list', items, ...(v.numbered === true ? { numbered: true } : {}) } : null;
+      return one({ kind: 'list', items, ...(v.numbered === true ? { numbered: true } : {}) });
     }
     case 'callout': {
       const title = str(v.title, LIMITS.short);
-      const text = para(v.text, 400);
+      const text = para(v.text, BLOCK_LIMITS.callout);
       const cite = rawCite(v.cite);
-      return title && text ? { kind: 'callout', title, text, ...(tone(v.tone) ? { tone: tone(v.tone) } : {}), ...(cite ? { cite } : {}) } : null;
+      if (!title || !text) return fail([tooLong(v.title, 'title', LIMITS.short), tooLong(v.text, 'text', BLOCK_LIMITS.callout)]);
+      return one({ kind: 'callout', title, text, ...NUMBER_TONE(v.tone), ...(cite ? { cite } : {}) });
     }
     case 'quote': {
-      const text = para(v.text, 300);
-      return text ? { kind: 'quote', text, ...(opt(v.by, LIMITS.short) ? { by: opt(v.by, LIMITS.short) } : {}) } : null;
+      const text = para(v.text, BLOCK_LIMITS.quote);
+      return text ? one({ kind: 'quote', text, ...(opt(v.by, LIMITS.short) ? { by: opt(v.by, LIMITS.short) } : {}) }) : fail([tooLong(v.text, 'text', BLOCK_LIMITS.quote)]);
     }
     case 'timeline': {
-      const items = list(v.items, LIMITS.items, (r) => {
-        if (!isObj(r)) return null;
-        const when = str(r.when, 20);
-        const text = str(r.text, 160);
-        return when && text ? { when, text } : null;
-      });
-      return items ? { kind: 'timeline', items } : null;
+      const problems = itemProblems(v.items, LIMITS.items, 'item', (x) => [tooLong(x.when, 'when', BLOCK_LIMITS.when), tooLong(x.text, 'text', BLOCK_LIMITS.timelineText)]);
+      if (problems.length) return fail(problems);
+      const items = (v.items as Record<string, unknown>[]).map((r) => ({ when: str(r.when, BLOCK_LIMITS.when)!, text: str(r.text, BLOCK_LIMITS.timelineText)! }));
+      return one({ kind: 'timeline', items });
     }
     case 'chart': {
       const values = scaleChart(v.values);
-      if (!values) return null;
+      if (!values) return fail([`values precisa de ${LIMITS.chartMin} a ${LIMITS.chartMax} números`]);
       const from = highlight(v.highlightFrom, values.length);
-      return {
+      return one({
         kind: 'chart',
         values,
         ...(opt(v.caption, LIMITS.short) ? { caption: opt(v.caption, LIMITS.short) } : {}),
-        ...(tone(v.tone) ? { tone: tone(v.tone) } : {}),
+        ...NUMBER_TONE(v.tone),
         ...(from !== undefined ? { highlightFrom: from } : {}),
-      };
+      });
     }
     case 'image': {
       const url = safeUrl(v.url);
-      return url ? { kind: 'image', url, ...(opt(v.caption, LIMITS.short) ? { caption: opt(v.caption, LIMITS.short) } : {}) } : null;
+      return url ? one({ kind: 'image', url, ...(opt(v.caption, LIMITS.short) ? { caption: opt(v.caption, LIMITS.short) } : {}) }) : fail(['url precisa ser um link https']);
     }
     case 'diagram': {
       const d = parseDiagram(v);
-      return d.ok ? d.value : null;
+      return d.ok ? one(d.value) : fail([d.reason]);
     }
     default:
-      return null;
+      return fail([`kind ${String(v.kind)} não existe; use text, heading, numbers, table, list, callout, quote, timeline, chart, image ou diagram`]);
   }
+}
+
+/** Reads one block; null when it doesn't fit its kind. */
+export function parseBlock(v: unknown): Block | null {
+  const r = readBlock(v);
+  return r.ok ? r.value[0] : null;
 }
 
 /**
@@ -253,19 +316,14 @@ export function parsePostDraft(input: unknown): Result<PostDraft> {
   const rawBlocks = input.blocks;
   if (!Array.isArray(rawBlocks) || rawBlocks.length === 0 || rawBlocks.length > LIMITS.blocks) return { ok: false, reason: POST_ERRORS.blocks };
   const blocks: Block[] = [];
-  for (let i = 0; i < rawBlocks.length; i++) {
-    const raw = rawBlocks[i];
-    if (isObj(raw) && raw.kind === 'diagram') {
-      const d = parseDiagram(raw);
-      if (!d.ok) return { ok: false, reason: `O bloco ${i + 1} (diagram): ${d.reason}.` };
-    }
-    const b = parseBlock(raw);
-    if (!b) {
-      const kind = isObj(raw) ? String(raw.kind) : '?';
-      return { ok: false, reason: `O bloco ${i + 1} (${kind}) está fora do formato.` };
-    }
-    blocks.push(b);
-  }
+  const problems: string[] = [];
+  rawBlocks.forEach((raw, i) => {
+    const r = readBlock(raw);
+    if (r.ok) blocks.push(...r.value);
+    else problems.push(`bloco ${i + 1} (${isObj(raw) ? String(raw.kind) : '?'}): ${r.problems.join('; ')}`);
+  });
+  // Every problem at once, so one retry fixes them all.
+  if (problems.length) return { ok: false, reason: `Nada publicado. Corrija e chame de novo: ${problems.join(' | ')}.` };
   const thumb = parseThumb(input.thumb);
   const featured = input.featured === true;
   if (featured && thumb?.kind !== 'image') return { ok: false, reason: POST_ERRORS.featured };

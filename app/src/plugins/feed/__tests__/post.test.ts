@@ -17,7 +17,10 @@ describe('parsePostDraft', () => {
     expect(parsePostDraft(null)).toEqual({ ok: false, reason: POST_ERRORS.notObject });
     expect(parsePostDraft({ ...base, topic: '' })).toEqual({ ok: false, reason: POST_ERRORS.topic });
     expect(parsePostDraft({ ...base, blocks: [] })).toEqual({ ok: false, reason: POST_ERRORS.blocks });
-    expect(parsePostDraft({ ...base, blocks: [{ kind: 'video' }] })).toEqual({ ok: false, reason: 'O bloco 1 (video) está fora do formato.' });
+    expect(parsePostDraft({ ...base, blocks: [{ kind: 'video' }] })).toEqual({
+      ok: false,
+      reason: 'Nada publicado. Corrija e chame de novo: bloco 1 (video): kind video não existe; use text, heading, numbers, table, list, callout, quote, timeline, chart, image ou diagram.',
+    });
   });
 
   it('drops a bad thumbnail or source but keeps the post', () => {
@@ -50,13 +53,48 @@ describe('parsePostDraft', () => {
   });
 });
 
+describe('publishing on the first try (ADR 0032)', () => {
+  it('lists every problem of every block at once, with the sizes', () => {
+    const r = parsePostDraft({
+      ...base,
+      blocks: [
+        { kind: 'table', rows: [{ label: 'Limite inferior', value: '41,6% → 67,2% (agosto de 2026)' }, { label: 'Zeros' }] },
+        { kind: 'text', text: 'Ok.' },
+        { kind: 'numbers', items: [{ label: 'Zeros checados na reta crítica', value: '10 trilhões' }] },
+      ],
+    });
+    expect(r.ok).toBe(false);
+    const reason = r.ok ? '' : r.reason;
+    expect(reason).toContain('bloco 1 (table): linha 1: value tem 30 caracteres, e o máximo é 24; linha 2: falta value');
+    expect(reason).toContain('bloco 3 (numbers): item 1: label tem 30 caracteres, e o máximo é 24');
+    expect(reason).not.toContain('bloco 2');
+  });
+
+  it('takes tables with longer labels and details, and splits numbers into strips', () => {
+    const items = Array.from({ length: 7 }, (_, i) => ({ label: `Item ${i}`, value: `${i}%` }));
+    const r = parsePostDraft({
+      ...base,
+      blocks: [
+        { kind: 'numbers', items },
+        { kind: 'table', rows: [{ label: 'Proporção de zeros na reta crítica (limite)', value: '67,2%', detail: 'subiu de 41,6% em agosto, segundo o preprint' }] },
+      ],
+    });
+    expect(r.ok && r.value.blocks.map((b) => (b.kind === 'numbers' ? b.items.length : b.kind))).toEqual([4, 3, 'table']);
+  });
+
+  it('takes a long explanatory post', () => {
+    const blocks = Array.from({ length: 40 }, (_, i) => (i % 5 === 0 ? { kind: 'heading', text: `Parte ${i / 5 + 1}` } : { kind: 'text', text: 'Uma frase que explica. '.repeat(80).trim() }));
+    expect(parsePostDraft({ ...base, blocks }).ok).toBe(true);
+  });
+});
+
 describe('diagrams and citations (ADR 0031)', () => {
   const long = 'x'.repeat(300);
   const src = (i: number) => ({ title: `Fonte ${i}`, url: `https://fonte${i}.com/a` });
 
   it('says what is wrong with a diagram', () => {
     const r = parsePostDraft({ ...base, blocks: [{ kind: 'diagram', layout: 'flow', nodes: [{ id: 'a', label: 'A' }] }] });
-    expect(r).toEqual({ ok: false, reason: 'O bloco 1 (diagram): um flow tem de 2 a 8 nodes.' });
+    expect(r).toEqual({ ok: false, reason: 'Nada publicado. Corrija e chame de novo: bloco 1 (diagram): um flow tem de 2 a 9 nodes.' });
   });
 
   it('renumbers cites when a bad source is dropped', () => {

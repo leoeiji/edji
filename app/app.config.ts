@@ -104,7 +104,11 @@ const config: ExpoConfig = {
     [
       'expo-font',
       {
-        fonts: ['400Regular', '600SemiBold', '700Bold', '800ExtraBold'].map((w) => `./assets/fonts/BricolageGrotesque_${w}.ttf`),
+        fonts: [
+          ...['400Regular', '600SemiBold', '700Bold', '800ExtraBold'].map((w) => `./assets/fonts/BricolageGrotesque_${w}.ttf`),
+          // The Feed's diagrams (ADR 0032): mono for details and arrow labels, a serif italic for the editorial note.
+          ...['GeistMono_400Regular', 'GeistMono_500Medium', 'InstrumentSerif_400Regular_Italic'].map((f) => `./assets/fonts/${f}.ttf`),
+        ],
       },
     ],
     // The system's splash: the Balloon on the same color as the app's `SplashArt`, which takes over (ADR 0014).

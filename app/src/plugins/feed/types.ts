@@ -17,17 +17,58 @@ export type Thumb =
 /** One of up to three numbers below the title of an open post. */
 export type Fact = { label: string; value: string; tone?: Tone };
 
-/** A box of a diagram (ADR 0031). [parent]: its box above in a `tree`; [column]: 0 to 2 in a `compare`. */
-export type DiagramNode = { id: string; label: string; detail?: string; tone?: Tone; parent?: string; column?: number };
-
-export type DiagramEdge = { from: string; to: string; label?: string };
+/**
+ * What a box is (ADR 0032): `step` (the default), `start` and `store` (a
+ * quiet fill: where it begins, a database), `external` (dashed: outside the
+ * system), `optional` (dashed and muted) and `hero` (filled with ink: the one
+ * thing the diagram is about).
+ */
+export type DiagramNodeKind = 'step' | 'start' | 'store' | 'external' | 'optional' | 'hero';
 
 /**
- * How a diagram is laid out, top to bottom on the phone: `flow` (steps or
- * cause and effect, branches side by side), `cycle` (a loop back to the
- * start), `tree` (a structure, by `parent`) and `compare` (columns side by side).
+ * A box of a diagram (ADR 0031, 0032). [focus]: tinted with the accent, at
+ * most two per diagram. [tone] is how diagrams said it before 0032 and is
+ * still read from saved posts. Per layout: [parent] in a `tree`, [column] 0
+ * to 2 in a `compare`, [zone] and [tag] in an `architecture`, [x] and [y]
+ * (0 to 1) in a `quadrant`, [value] and [total] in a `waterfall`.
  */
-export type DiagramLayout = 'flow' | 'cycle' | 'tree' | 'compare';
+export type DiagramNode = {
+  id: string;
+  label: string;
+  detail?: string;
+  kind?: DiagramNodeKind;
+  focus?: boolean;
+  tone?: Tone;
+  parent?: string;
+  column?: number;
+  zone?: string;
+  tag?: string;
+  x?: number;
+  y?: number;
+  value?: number;
+  total?: boolean;
+};
+
+/** An arrow. [style]: `async` (dashed), `net` (over the network, in its own color) or `bad` (a failure path, in the danger color). */
+export type DiagramEdge = { from: string; to: string; label?: string; style?: DiagramEdgeStyle };
+
+export type DiagramEdgeStyle = 'async' | 'net' | 'bad';
+
+/** A dashed region around boxes of an `architecture`: a tier, a network, a vendor. */
+export type DiagramZone = { id: string; label: string };
+
+/** The ends of a `quadrant`'s axes, low to high: x left to right, y bottom to top. */
+export type DiagramAxes = { x: [string, string]; y: [string, string] };
+
+/**
+ * How a diagram is laid out on the phone (ADR 0031, 0032): `flow` (steps or
+ * cause and effect, branches side by side), `cycle` (a loop back to the
+ * start), `tree` (a structure, by `parent`), `compare` (columns side by
+ * side), `quadrant` (items on two axes), `steps` (a numbered sequence on a
+ * rail), `waterfall` (how a number builds up, bar by bar) and `architecture`
+ * (a system: boxes with a type tag, grouped in zones, arrows any way).
+ */
+export type DiagramLayout = 'flow' | 'cycle' | 'tree' | 'compare' | 'quadrant' | 'steps' | 'waterfall' | 'architecture';
 
 /**
  * Numbers of the post's sources (1 is the first) a block's text comes from
@@ -47,7 +88,18 @@ export type Block =
   | { kind: 'timeline'; items: { when: string; text: string }[] }
   | { kind: 'chart'; values: number[]; caption?: string; tone?: Tone; highlightFrom?: number }
   | { kind: 'image'; url: string; caption?: string }
-  | { kind: 'diagram'; layout: DiagramLayout; title?: string; nodes: DiagramNode[]; edges: DiagramEdge[]; caption?: string };
+  | {
+      kind: 'diagram';
+      layout: DiagramLayout;
+      title?: string;
+      nodes: DiagramNode[];
+      edges: DiagramEdge[];
+      zones?: DiagramZone[];
+      axes?: DiagramAxes;
+      /** One editorial sentence drawn under the diagram, in italics (ADR 0032). */
+      note?: string;
+      caption?: string;
+    };
 
 export type BlockKind = Block['kind'];
 
