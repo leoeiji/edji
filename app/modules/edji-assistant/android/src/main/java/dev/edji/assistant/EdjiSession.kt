@@ -183,6 +183,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         val leftovers = CommandInbox.get(context).cancelAllPending()
         if (leftovers > 0) AssistantLog.log("inbox: $leftovers comando(s) antigo(s) cancelado(s)")
         sessionId = UUID.randomUUID().toString().also { id -> screen?.let { ScreenContext.put(id, it) } }
+        current = java.lang.ref.WeakReference(this)
         paintSystemBars()
         audioFocus.acquire() // before the mic, so the media is not picked up
         startListening()
@@ -229,6 +230,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
 
     /** Stops the mic, lets the media resume, cancels a pending reply and forgets the conversation. */
     private fun endSession() {
+        if (current?.get() === this) current = null
         showing++
         screen = null
         ScreenContext.clear()
@@ -709,6 +711,21 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         hide()
     }
 
+    /**
+     * Opens an app outside Edji for the `open.*` tools (ADR 0034). The session
+     * may start it as the assistant (exempt from the background-start block)
+     * and then gives the screen to that app. False when it could not start.
+     */
+    private fun openOutside(intent: Intent): Boolean =
+        try {
+            startAssistantActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            hide()
+            true
+        } catch (e: Exception) {
+            AssistantLog.log("não consegui abrir app pela sessão: ${e.javaClass.simpleName}")
+            false
+        }
+
     private fun scrollToEnd() {
         scroll?.post { scroll?.fullScroll(View.FOCUS_DOWN) }
     }
@@ -719,6 +736,17 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     }
 
     companion object {
+        /** The open voice session, if any; the `open.*` tools hand it the intent so the app opens over the session (ADR 0034). */
+        @Volatile private var current: java.lang.ref.WeakReference<EdjiSession>? = null
+
+        /** Starts [intent] through the open voice session and closes it; false with no session or if Android refused. */
+        fun openThroughSession(intent: Intent): Boolean {
+            val session = current?.get() ?: return false
+            val result = java.util.concurrent.CompletableFuture<Boolean>()
+            session.main.post { result.complete(session.openOutside(intent)) }
+            return runCatching { result.get(2, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)
+        }
+
         /** What a chip that can be taken back adds, and what its tap says as the next turn (ADR 0020). */
         const val UNDO_LABEL = "Desfazer"
         const val UNDO_SPOKEN = "Desfaz"
