@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Linking } from 'react-native';
-import { EdjiAssistant } from '../../../../modules/edji-assistant';
 import { askEdji } from '@/core/events';
 import type { PluginContext } from '@/core/plugin';
 import { BackLink, Screen, Section, Stack, Text, Touchable } from '@/ui';
@@ -11,6 +10,7 @@ import type { Post } from '../types';
 import { FactsStrip } from './FactsStrip';
 import { PostBar } from './PostBar';
 import { PostBlock } from './PostBlock';
+import { Verdict } from './Verdict';
 
 type Props = { ctx: PluginContext; post: Post; onBack(): void };
 
@@ -34,11 +34,8 @@ export function PostView({ ctx, post: initial, onBack }: Props) {
   const minutes = readingMinutes(text);
   const footer = (
     <PostBar
-      text={text}
       post={post}
-      onListen={(chunks) => chunks.forEach((c, i) => EdjiAssistant?.speakFallback(`feed-${post.id}-${Date.now()}-${i}`, c, 'preview'))}
       onSave={() => change({ saved: !post.saved })}
-      onFeedback={(f) => change({ feedback: post.feedback === f ? 0 : f })}
       onAsk={() => askEdji(`Quero conversar sobre este post do Feed. O que mais vale saber?\n\n${text}`)}
     />
   );
@@ -68,6 +65,7 @@ export function PostView({ ctx, post: initial, onBack }: Props) {
           ))}
         </Section>
       )}
+      <Verdict feedback={post.feedback} onChange={(feedback) => change({ feedback })} />
     </Screen>
   );
 }

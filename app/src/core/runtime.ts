@@ -1,7 +1,8 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import { EdjiAssistant, assistantLog, type AgentRoutineRun, type PendingCommand, type RoutineToolRun } from '../../modules/edji-assistant';
 import { PLUGINS } from '@/plugins';
-import { postByRun } from '@/plugins/feed/store';
+import { postByRun, votesSince } from '@/plugins/feed/store';
+import { TASTE_DAYS, tasteText } from '@/plugins/feed/taste';
 import {
   INSTRUCTIONS,
   MESSAGES,
@@ -401,7 +402,7 @@ async function runRoutines(long: boolean): Promise<number> {
         messages: [{ role: 'user', content: promptFor(run) }],
         settings,
         tools,
-        instructions: publishes ? `${base} ${FEED_INSTRUCTIONS}` : base,
+        instructions: publishes ? await feedInstructions(base) : base,
         createModel,
         onStep: usage.onStep,
         hooks,
@@ -458,6 +459,13 @@ export function routineToolFilter(proactive: boolean, feed: boolean): (tool: Too
  * `feed.publish` sends it back. Without time (the 60 s task) it keeps [MAX_STEPS].
  */
 export const FEED_MAX_STEPS = 16;
+
+/** A feed firing's instructions: the routine's, the Feed's and what the person voted on recent posts (Figma 5l). */
+async function feedInstructions(base: string): Promise<string> {
+  const votes = await votesSince(await getDb(), Date.now() - TASTE_DAYS * 86_400_000).catch(() => []);
+  const taste = tasteText(votes);
+  return `${base} ${FEED_INSTRUCTIONS}${taste ? ` ${taste}` : ''}`;
+}
 
 /** Added to a feed firing's instructions (ADR 0030). */
 export const FEED_INSTRUCTIONS = [
