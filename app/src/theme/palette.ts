@@ -32,3 +32,19 @@ export const hues = {
   indigo: '#6B5CE7',
   orange: '#E07A3B',
 } as const;
+
+/**
+ * The Christmas theme (ADR 0033): wrapping paper, a red ribbon and a thin gold
+ * line. Only `colors.ts` reads these; `app.config.ts` repeats the ribbon and
+ * the gold for the launcher icon, and a test keeps them equal.
+ */
+export const christmas = {
+  paper: '#FFF8EC',
+  kraft: '#F6E8D0',
+  ink: '#6B5B45',
+  ribbon: '#C8102E',
+  ribbonLight: '#CF2640',
+  gold: '#E2B04A',
+  goldPale: '#FFE3A3',
+  goldInk: '#2A1A05',
+} as const;

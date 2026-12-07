@@ -44,6 +44,9 @@ class EdjiAssistantModule : Module() {
             }
         }
 
+        /** The launcher icon of a theme (ADR 0033): enables one activity-alias and disables the other, without killing the app. */
+        Function("setLauncherIcon") { icon: String -> LauncherIcon.set(context, icon) }
+
         /** "O que tem na tela" (ADR 0025): the `screen` plugin's switch, mirrored for the voice session. */
         Function("setScreenReading") { on: Boolean -> ScreenContext.setReading(context, on) }
 

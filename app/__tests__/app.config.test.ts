@@ -1,5 +1,6 @@
 import { version } from '../package.json';
-import config, { SHARE_TYPES, patchReleaseSigning, versionCode } from '../app.config';
+import config, { CHRISTMAS_RIBBON, SHARE_TYPES, addLauncherAliases, patchReleaseSigning, versionCode } from '../app.config';
+import { christmas } from '../src/theme/palette';
 import { versionCode as appVersionCode } from '../src/core/version';
 
 describe('versionCode', () => {
@@ -96,5 +97,50 @@ describe('permissions', () => {
     const picker = config.plugins?.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker') as [string, Record<string, unknown>] | undefined;
     expect(picker).toBeDefined();
     expect(picker?.[1].microphonePermission).not.toBe(false);
+  });
+});
+
+describe('launcher icons (ADR 0033)', () => {
+  const manifest = () => ({
+    manifest: {
+      application: [
+        {
+          activity: [
+            {
+              $: { 'android:name': '.MainActivity' },
+              'intent-filter': [
+                { action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }], category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }] },
+                { action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }], category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  it('moves the launcher from MainActivity to two aliases, the Christmas one disabled', () => {
+    const m = manifest();
+    addLauncherAliases(m);
+    const app = m.manifest.application[0] as any;
+    expect(app.activity[0]['intent-filter']).toHaveLength(1);
+    const aliases = app['activity-alias'];
+    expect(aliases.map((a: any) => [a.$['android:name'], a.$['android:enabled']])).toEqual([
+      ['.MainActivityDefault', 'true'],
+      ['.MainActivityChristmas', 'false'],
+    ]);
+    expect(aliases.every((a: any) => a.$['android:targetActivity'] === '.MainActivity')).toBe(true);
+  });
+
+  it('is idempotent and fails loudly without a MainActivity', () => {
+    const m = manifest();
+    addLauncherAliases(m);
+    addLauncherAliases(m);
+    expect((m.manifest.application[0] as any)['activity-alias']).toHaveLength(2);
+    expect(() => addLauncherAliases({ manifest: { application: [{ activity: [] }] } })).toThrow('MainActivity');
+  });
+
+  it('keeps the icon background equal to the theme ribbon', () => {
+    expect(CHRISTMAS_RIBBON).toBe(christmas.ribbon);
   });
 });

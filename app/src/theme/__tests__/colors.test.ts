@@ -1,9 +1,11 @@
 import { contrast, mix } from '../color';
-import { dark, light, type Theme } from '../colors';
+import { themes, type Theme } from '../colors';
 
 describe.each([
-  ['light', light],
-  ['dark', dark],
+  ['light', themes.edji.light],
+  ['dark', themes.edji.dark],
+  ['christmas light', themes.christmas.light],
+  ['christmas dark', themes.christmas.dark],
 ] as [string, Theme][])('%s theme', (_name, t) => {
   it.each([
     ['text on the screen', t.text, t.bg],
