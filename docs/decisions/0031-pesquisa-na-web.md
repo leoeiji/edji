@@ -1,6 +1,6 @@
 # 0031: Pesquisa na web (deep search)
 
-- **Status:** aceita; fase 1 implementada (plugin `research` no chat), nada verificado em aparelho nem com a Exa de verdade
+- **Status:** aceita; fases 1, 2 e 3 implementadas, nada verificado em aparelho nem com a Exa de verdade
 - **Data:** 2026-12-07
 - **Relacionadas:** emenda a [0030](0030-feed-e-rotinas-do-sistema.md) (`Tool.web` com chave de serviço), [0008](0008-metricas-de-uso.md) (origem `research`), [0006](0006-chat-com-historico.md) (modelo leve), [0003](0003-arquitetura-de-plugins.md)
 
@@ -67,13 +67,23 @@ Origem nova `research` em `HookSource` e `UsageSource`: cada chamada do modelo l
 
 A proposta previa `ctx.model` no `PluginContext`. Não foi preciso: como a memória (ADR 0012), o plugin lê as configurações e chama `runLight` pelas suas `deps` (`deps.ts`, injetáveis nos testes), e grava o uso no `ctx.db`. A síntese é do agente que chamou o tool, então o plugin nunca chama o modelo de conversa.
 
-## Fases seguintes (propostas, não implementadas)
+## Fase 2: post que explica
 
-2. **Post melhor:** bloco `diagram` tipado no `feed` (`flow`, `cycle`, `tree`, `compare`, desenhado com `View`, sem WebView nem SVG), `cite` nos blocos de texto, `feed.publish` recusando texto sem fonte do dossiê, e `FEED_INSTRUCTIONS` e os pedidos das rotinas do sistema reescritos para explicar em vez de listar.
-3. **Rotinas longas:** execuções com `reply: 'feed'` num foreground service `dataSync` (6 h por 24 h no Android 15+), com orçamento de 5 min e 16 passos por execução, e o Resumo da manhã com `quick` por tema mais um `standard` com "Entenda". Precisa conferir no S26 se o despertador exato libera o foreground service com o app fechado.
+- **Bloco `diagram`** (`feed/diagram.ts`, `DiagramBlock.tsx`): `layout` `flow` (processo ou causa e efeito, com `edges` opcionais e rótulo na seta), `cycle` (3 a 6 etapas que voltam ao início), `tree` (uma raiz, `parent` por node, até 4 níveis) e `compare` (2 ou 3 colunas). Até 8 nodes, 10 edges e 3 caixas lado a lado, que é o que cabe num celular. Desenhado com `View` e setas de texto, de cima para baixo, com as cores de papel do tema; sem SVG nem WebView. As linhas saem de um layout por caminho mais longo (`levels`), então ramos ficam lado a lado e se juntam abaixo. Um diagrama errado volta com o motivo em português ("a edge a → z aponta para um node que não existe", "o flow tem um ciclo; para um processo que volta ao início, use cycle"), não só "fora do formato". "Ouvir" e "Perguntar" leem o diagrama em palavras (`diagramText`).
+- **`cite`** nos blocos `text` e `callout`: os números das fontes do post (1 é a primeira), mostrados como " [1, 2]" discreto no fim do parágrafo. Quando o `feed.publish` descarta uma fonte ruim, os `cite` são renumerados; um `cite` para uma fonte que não foi enviada é recusado.
+- **Checagem no `feed.publish`:** um post com fontes cujos parágrafos longos (280+ caracteres) não citam nada é devolvido com o pedido de pôr `cite`. É o que dá para checar sem o `feed` importar o `research` (regra de camadas): a conferência de números contra as notas do dossiê ficou de fora.
+- **Instruções:** `FEED_INSTRUCTIONS` pede `research__deep` quando existe (`quick` por item, `standard` para o tema principal; sem ele, `feed__news`), explicar em vez de listar, um diagrama quando há processo, causa e efeito, estrutura ou comparação, as fontes na ordem do dossiê com `cite`, e corrigir e publicar de novo se o `feed__publish` recusar.
+
+## Fase 3: rotinas longas
+
+- **Foreground service:** um disparo de rotina com `ask_agent` e `reply: 'feed'` (`TaskRules.isLong`) inicia o `EdjiCommandTaskService` com `startForegroundService`, tipo `dataSync`, notificação mínima "Preparando um post" no canal "Trabalhando", e o Headless JS com 5,5 min (`LONG_TIMEOUT_MS`) em vez de 60 s. Se o Android recusar (app em segundo plano sem isenção), cai na tarefa comum de 60 s e registra no log. No Android 15+ o `dataSync` tem 6 h por 24 h; `onTimeout` só para o serviço.
+- **Orçamento por execução:** o JS recebe `long` e marca a origem com `longRun`. Uma execução longa do Feed tem até 16 passos (`FEED_MAX_STEPS`, contra 8) e o `research.deep` ganha 150 s (o mesmo do chat), então o `deep` deixa de ser rebaixado. Sem `longRun`, rotina continua com 40 s. Ao abrir o app, as execuções pendentes rodam como longas (o app está na frente).
+- **Rotinas do sistema:** o Resumo da manhã pede clima, agenda, três temas com `research.deep` `quick` (ou `feed.news`), um parágrafo que explica cada um com fonte, e um `standard` com seção "Entenda" e diagrama para o principal. `ensureSystemRoutines` agora também atualiza uma rotina do sistema cujo pedido mudou numa versão nova do app (`outdated` compara só as ações), mantendo o horário e o liga e desliga como a pessoa deixou.
 
 ## Consequências
 
 - Custo estimado (sem medição): um `standard` faz 4 buscas e lê 8 páginas, cerca de US$ 0,044 na Exa, mais ~21 mil tokens de entrada no modelo leve; um dia com 3 `standard` e 4 `quick` dá ~US$ 6,40 por mês na Exa, dentro dos US$ 10 grátis. O painel Uso mostra o real.
 - Privacidade: com o plugin ligado e a chave, vão à Exa a pesquisa, as consultas do plano e os links a ler; ao modelo leve, o texto das páginas (já público) e a pergunta. Nada da pessoa além da pergunta.
 - Não verificado: respostas reais da Exa (os testes usam respostas montadas a partir da documentação), tempos de uma pesquisa no celular e a qualidade das notas com o modelo leve escolhido.
+- Não verificado no S26: se o despertador exato da rotina libera o `startForegroundService` com o app fechado (o Android 12+ isenta alarmes exatos, mas fabricantes variam). Se não liberar, o log mostra "primeiro plano recusado" e a rotina roda com 60 s, com `quick` no lugar do `deep`.
+- O diagrama é desenhado com caixas e setas de texto: bom para até 8 caixas, ruim para grafos de verdade. Se pedir mais, a saída é SVG (`react-native-svg`), com custo de dependência.

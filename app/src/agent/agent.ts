@@ -127,6 +127,8 @@ export type AgentInput = {
   origin?: HookOrigin;
   /** The clock for the "agora" line; injected in tests. */
   now?: () => number;
+  /** Most model steps of this turn; [MAX_STEPS] by default. A Feed firing with time gets more (ADR 0031). */
+  maxSteps?: number;
   /**
    * Called with the lines the newest user message goes to the model with
    * (chat and voice), so the caller stores them and sends them the same on
@@ -286,7 +288,7 @@ export function stampLastUser(messages: ModelMessage[], line: string): ModelMess
 
 /** The model call itself, once the provider, the model and the final instructions are known. */
 async function streamTurn(
-  { messages, onText, onActivity, onToolEvent, signal, createModel, tools, onStep, hooks, origin }: AgentInput & { hooks: HookDispatcher; origin: HookOrigin },
+  { messages, onText, onActivity, onToolEvent, signal, createModel, tools, onStep, hooks, origin, maxSteps }: AgentInput & { hooks: HookDispatcher; origin: HookOrigin },
   connections: Connections,
   model: string,
   system: string,
@@ -331,7 +333,7 @@ async function streamTurn(
       ...(tools?.length
         ? {
             tools: toToolSet(tools, outcomes, origin, surfaces, undos, loaded, skillsRead),
-            stopWhen: isStepCount(MAX_STEPS),
+            stopWhen: isStepCount(maxSteps ?? MAX_STEPS),
             prepareStep: ({ messages: stepMessages, stepNumber }: { messages: ModelMessage[]; stepNumber: number }) => {
               const next = { ...withLoadedFiles(stepMessages, loaded.splice(0)), ...gate() };
               measure(stepNumber, next.messages ?? stepMessages, next.activeTools);

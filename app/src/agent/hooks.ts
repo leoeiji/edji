@@ -18,6 +18,12 @@ export type HookOrigin = {
   voiceSessionId?: string | null;
   /** The routine firing (`ask_agent` or `run_tool`), for `source: 'routine'`. */
   routineRunId?: number | null;
+  /**
+   * A firing that has minutes, not the 60 s of the background task: a Feed
+   * post run in the foreground service, or with the app open (ADR 0031).
+   * Tools that can take long (a deep search) use it to size their budget.
+   */
+  longRun?: boolean;
 };
 
 /** One tool call, as the agent loop or a routine `run_tool` makes it. */

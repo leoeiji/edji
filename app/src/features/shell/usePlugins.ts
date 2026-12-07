@@ -29,7 +29,8 @@ export function usePlugins() {
       setContexts(Object.fromEntries(entries));
       await reload();
       // Firings the background task couldn't run (Android refused to start it) run now.
-      processPendingRoutineRuns().catch(() => {});
+      // The app is open, so a Feed firing here has the time a deep search takes.
+      processPendingRoutineRuns({ long: true }).catch(() => {});
     })();
   }, [reload]);
 

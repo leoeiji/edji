@@ -76,6 +76,7 @@ describe('research tools', () => {
     expect(budgetMs({ callId: 'v', origin: { source: 'voice' } })).toBe(30_000);
     expect(budgetMs({ callId: 'r', origin: { source: 'routine', routineRunId: 3 } })).toBe(40_000);
     expect(budgetMs(undefined)).toBe(40_000);
+    expect(budgetMs({ callId: 'f', origin: { source: 'routine', routineRunId: 4, longRun: true } })).toBe(150_000);
   });
 
   it('lists search results with site, date, link and passage, and reads only https pages', async () => {

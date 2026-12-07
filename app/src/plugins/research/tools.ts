@@ -20,9 +20,11 @@ const DEPTHS: Depth[] = ['quick', 'standard', 'deep'];
 /**
  * How long a deep search may take, by who called (ADR 0031). The chat waits;
  * a voice session has someone holding the phone; a routine runs in Headless
- * JS, which Android stops after 60 s (`EdjiCommandTaskService`).
+ * JS, which Android stops after 60 s (`EdjiCommandTaskService`), unless the
+ * run is a long one under a foreground service (`origin.longRun`, 5.5 min).
  */
 export function budgetMs(call: ToolCall | undefined): number {
+  if (call?.origin.longRun) return 150_000;
   switch (call?.origin.source) {
     case 'chat':
       return 150_000;

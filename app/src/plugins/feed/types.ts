@@ -17,18 +17,37 @@ export type Thumb =
 /** One of up to three numbers below the title of an open post. */
 export type Fact = { label: string; value: string; tone?: Tone };
 
+/** A box of a diagram (ADR 0031). [parent]: its box above in a `tree`; [column]: 0 to 2 in a `compare`. */
+export type DiagramNode = { id: string; label: string; detail?: string; tone?: Tone; parent?: string; column?: number };
+
+export type DiagramEdge = { from: string; to: string; label?: string };
+
+/**
+ * How a diagram is laid out, top to bottom on the phone: `flow` (steps or
+ * cause and effect, branches side by side), `cycle` (a loop back to the
+ * start), `tree` (a structure, by `parent`) and `compare` (columns side by side).
+ */
+export type DiagramLayout = 'flow' | 'cycle' | 'tree' | 'compare';
+
+/**
+ * Numbers of the post's sources (1 is the first) a block's text comes from
+ * (ADR 0031), shown after the text and matching the "Fontes" list.
+ */
+export type Cite = number[];
+
 /** A piece of an open post; the agent picks which and in what order. */
 export type Block =
-  | { kind: 'text'; text: string }
+  | { kind: 'text'; text: string; cite?: Cite }
   | { kind: 'heading'; text: string }
   | { kind: 'numbers'; items: Fact[] }
   | { kind: 'table'; rows: { label: string; detail?: string; value: string; tone?: Tone }[] }
   | { kind: 'list'; numbered?: boolean; items: { title: string; detail?: string; url?: string }[] }
-  | { kind: 'callout'; title: string; text: string; tone?: Tone }
+  | { kind: 'callout'; title: string; text: string; tone?: Tone; cite?: Cite }
   | { kind: 'quote'; text: string; by?: string }
   | { kind: 'timeline'; items: { when: string; text: string }[] }
   | { kind: 'chart'; values: number[]; caption?: string; tone?: Tone; highlightFrom?: number }
-  | { kind: 'image'; url: string; caption?: string };
+  | { kind: 'image'; url: string; caption?: string }
+  | { kind: 'diagram'; layout: DiagramLayout; title?: string; nodes: DiagramNode[]; edges: DiagramEdge[]; caption?: string };
 
 export type BlockKind = Block['kind'];
 
