@@ -43,6 +43,10 @@ object CalendarRules {
     /** `P3600S`: a recurring event's length, as the provider stores it (RFC 5545 duration). */
     fun duration(ms: Long): String = "P${maxOf(ms, 0L) / 1000}S"
 
+    /** Duration of a new repeating event: whole days (`P2D`) for all-day ones, which the provider requires, else seconds. */
+    fun recurringDuration(ms: Long, allDay: Boolean): String =
+        if (allDay) "P${maxOf(1L, ms / 86_400_000L)}D" else duration(ms)
+
     /** Milliseconds of an RFC 5545 duration (`P3600S`, `PT1H30M`, `P1D`, `P1W`), or null. */
     fun parseDuration(text: String?): Long? {
         val m = Regex("^([+-])?P(?:(\\d+)W)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?(?:(\\d+)S)?$").find(text?.trim().orEmpty()) ?: return null

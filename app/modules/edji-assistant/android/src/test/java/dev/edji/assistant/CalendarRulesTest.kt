@@ -76,4 +76,11 @@ class CalendarRulesTest {
         assertEquals(work, CalendarRules.defaultCalendar(listOf(holidays, work)))
         assertNull(CalendarRules.defaultCalendar(listOf(holidays)))
     }
+
+    @Test
+    fun recurringDurationIsWholeDaysForAllDayAndSecondsOtherwise() {
+        assertEquals("P3D", CalendarRules.recurringDuration(3 * 86_400_000L, true))
+        assertEquals("P1D", CalendarRules.recurringDuration(0, true))
+        assertEquals("P3600S", CalendarRules.recurringDuration(3_600_000L, false))
+    }
 }

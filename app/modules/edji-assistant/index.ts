@@ -173,7 +173,7 @@ type CalendarNative = {
   calendarInstance(eventId: number, begin: number): Promise<CalendarEvent | null>;
   calendarList(): Promise<DeviceCalendar[]>;
   /** A new event; null [calendarId] is the default calendar. All-day events at UTC midnight. Resolves its id. */
-  calendarInsert(calendarId: number | null, title: string, begin: number, end: number, allDay: boolean, location: string | null): Promise<number>;
+  calendarInsert(calendarId: number | null, title: string, begin: number, end: number, allDay: boolean, location: string | null, rrule: string | null): Promise<number>;
   /** The whole event as JSON, for the undo. */
   calendarSnapshot(eventId: number): Promise<string>;
   /** Puts a deleted event back from its snapshot; resolves the new id. */
