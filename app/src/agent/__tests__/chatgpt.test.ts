@@ -234,6 +234,15 @@ describe('planRequestBody', () => {
     expect(out).toEqual({ model: 'm', input: [], store: false, stream: true });
   });
 
+  it('drops item references and reasoning items that cannot be replayed without storage', () => {
+    const out = JSON.parse(
+      planRequestBody(
+        JSON.stringify({ input: [{ role: 'user', content: 'oi' }, { type: 'item_reference', id: 'rs_1' }, { type: 'reasoning', id: 'rs_2' }, { type: 'reasoning', id: 'rs_3', encrypted_content: 'x' }] }),
+      ),
+    );
+    expect(out.input).toEqual([{ role: 'user', content: 'oi' }, { type: 'reasoning', id: 'rs_3', encrypted_content: 'x' }]);
+  });
+
   it('groups function tools in one namespace and marks earlier calls with it', () => {
     const out = JSON.parse(
       planRequestBody(

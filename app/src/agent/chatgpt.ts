@@ -318,6 +318,11 @@ export function planRequestBody(body: string): string {
     }
   }
   if (Array.isArray(json.input)) {
+    // With store=false nothing is kept server-side: a reference to an earlier item (or a reasoning
+    // item without its encrypted content) answers 404 "Item with id 'rs_…' not found", which is intermittent.
+    json.input = (json.input as { type?: string; encrypted_content?: unknown }[]).filter(
+      (item) => item.type !== 'item_reference' && !(item.type === 'reasoning' && !item.encrypted_content),
+    );
     json.input = (json.input as { type?: string }[]).map((item) => (item.type === 'function_call' ? { ...item, namespace: NAMESPACE } : item));
   }
   return JSON.stringify(json);
