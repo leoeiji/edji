@@ -139,6 +139,19 @@ export async function setFeedback(db: Db, id: number, feedback: -1 | 0 | 1): Pro
   await db.runAsync('UPDATE feed_posts SET feedback = ? WHERE id = ?', feedback, id);
 }
 
+/** A post the person answered "Esse post foi útil?" about. */
+export type Vote = { topic: string; title: string; feedback: -1 | 1 };
+
+/** Posts with a vote created at or after [since], newest first: what the Feed's firings learn from (`tasteText`). */
+export async function votesSince(db: Db, since: number, limit = 40): Promise<Vote[]> {
+  const rows = await db.getAllAsync<{ topic: string; title: string; feedback: number }>(
+    'SELECT topic, title, feedback FROM feed_posts WHERE feedback != 0 AND created_at >= ? ORDER BY created_at DESC, id DESC LIMIT ?',
+    since,
+    limit,
+  );
+  return rows.map((r) => ({ topic: r.topic, title: r.title, feedback: r.feedback > 0 ? 1 : -1 }));
+}
+
 export async function deletePost(db: Db, id: number): Promise<boolean> {
   const r = await db.runAsync('DELETE FROM feed_posts WHERE id = ?', id);
   return r.changes > 0;

@@ -1,6 +1,6 @@
 import { applyMigrations } from '@/core/db';
 import { openTestDb } from '@/testing/nodeSqlite';
-import { FEED_MIGRATIONS, KEEP_POSTS, countUnread, getPost, insertPost, listPosts, markRead, postByRun, setFeedback, setSaved } from '../store';
+import { FEED_MIGRATIONS, KEEP_POSTS, countUnread, getPost, insertPost, listPosts, markRead, postByRun, setFeedback, setSaved, votesSince } from '../store';
 import type { PostDraft } from '../types';
 
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
@@ -60,5 +60,20 @@ describe('feed store', () => {
     for (let i = 0; i < KEEP_POSTS; i++) await insertPost(d, draft(`P${i}`), 10 + i);
     expect(await getPost(d, old.id)).not.toBeNull();
     expect(await getPost(d, gone.id)).toBeNull();
+  });
+
+  it('lists the votes since a moment, newest first, without the posts nobody answered', async () => {
+    const d = await db();
+    const old = await insertPost(d, draft('Antigo'), 1);
+    const liked = await insertPost(d, draft('Útil'), 10);
+    const disliked = await insertPost(d, draft('Chato'), 20);
+    await insertPost(d, draft('Sem voto'), 30);
+    await setFeedback(d, old.id, 1);
+    await setFeedback(d, liked.id, 1);
+    await setFeedback(d, disliked.id, -1);
+    expect(await votesSince(d, 5)).toEqual([
+      { topic: 'Seu dia', title: 'Chato', feedback: -1 },
+      { topic: 'Seu dia', title: 'Útil', feedback: 1 },
+    ]);
   });
 });
