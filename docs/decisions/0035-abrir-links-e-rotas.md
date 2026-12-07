@@ -1,4 +1,4 @@
-# 0034: Abrir links e rotas a partir do agente
+# 0035: Abrir links e rotas a partir do agente
 
 - **Status:** proposta; implementada, **Kotlin não compilado aqui e nada verificado em aparelho**
 - **Data:** 2026-12-07

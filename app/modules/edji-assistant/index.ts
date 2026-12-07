@@ -80,7 +80,7 @@ type EdjiAssistantNative = {
   /** What was on screen under voice session [sessionId], held in memory while it is open; null otherwise. */
   screenSnapshot(sessionId: string): ScreenSnapshot | null;
   /**
-   * Opens [uri] (`https:`, `http:`, `geo:` or `google.navigation:`) in another app (ADR 0034), preferring
+   * Opens [uri] (`https:`, `http:`, `geo:` or `google.navigation:`) in another app (ADR 0035), preferring
    * the app [pkg]. "opened" (started; a voice session gives way to it), "no_app" (nothing handles it)
    * or "blocked" (Android refuses a start from the background without the "abrir apps" permission).
    */

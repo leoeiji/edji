@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 type Db = Pick<SQLiteDatabase, 'runAsync' | 'getFirstAsync' | 'getAllAsync'>;
 
 /**
- * Schema of the `open` plugin, in `edji.db` (ADR 0034): the places the person
+ * Schema of the `open` plugin, in `edji.db` (ADR 0035): the places the person
  * names ("casa", "trabalho") with the address the maps app is given. They stay
  * on the device; the model only sees a place when a tool returns it.
  */

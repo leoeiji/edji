@@ -55,7 +55,7 @@ class EdjiAssistantModule : Module() {
         /** The screen under voice session [sessionId], or null (plugin off, nothing sent by Android, or another session). */
         Function("screenSnapshot") { sessionId: String -> ScreenContext.get(sessionId)?.toMap() }
 
-        /** Opens [uri] (http, https, geo, google.navigation) in another app for the `open.*` tools (ADR 0034): "opened", "no_app" or "blocked". */
+        /** Opens [uri] (http, https, geo, google.navigation) in another app for the `open.*` tools (ADR 0035): "opened", "no_app" or "blocked". */
         Function("openExternal") { uri: String, pkg: String? -> ExternalOpen.open(context, appContext.currentActivity, uri, pkg) }
 
         /** What another app shared with the Edji, once: the share that opened the app or the newest one since. */

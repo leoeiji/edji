@@ -7,7 +7,7 @@ import android.content.Intent
 import android.net.Uri
 
 /**
- * Opens a link or a route in another app for the `open.*` tools (ADR 0034).
+ * Opens a link or a route in another app for the `open.*` tools (ADR 0035).
  * Where the intent starts depends on who is on screen: the voice session
  * starts it as the assistant and gives way; the Edji's own chat starts it from
  * its activity; with neither, a start from the background only works with the
