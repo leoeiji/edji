@@ -1,7 +1,8 @@
 import { assistantLog } from '../../modules/edji-assistant';
 import { ensureReady, processPendingCommands, processPendingRoutineRuns } from './runtime';
 
-type TaskData = { reason?: string; requestedAt?: number; commandId?: number };
+/** [long]: the native side started a Feed firing as a foreground service, with minutes to run (ADR 0031). */
+type TaskData = { reason?: string; requestedAt?: number; commandId?: number; long?: boolean };
 
 /**
  * Headless JS task `EdjiCommand`. `warmup` boots the runtime and the database
@@ -19,7 +20,7 @@ export async function headlessCommandTask(data: TaskData): Promise<void> {
       return;
     }
     if (data.reason === 'routine') {
-      const n = await processPendingRoutineRuns();
+      const n = await processPendingRoutineRuns({ long: data.long === true });
       assistantLog(`js: ${n} execução(ões) de rotina em ${Date.now() - startedAt} ms`);
       return;
     }

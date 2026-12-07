@@ -2,7 +2,7 @@
 
 - **Status:** aceita; implementada (plugin `feed`, `reply: 'feed'`, rotinas do sistema), nada verificado em aparelho
 - **Data:** 2026-12-06
-- **Relacionadas:** emenda a [0019](0019-motor-de-eventos.md) (o Bom dia vira rotina do sistema; turnos pró-ativos ganham fontes públicas), [0005](0005-rotinas.md) (nova resposta do `ask_agent`), [0003](0003-arquitetura-de-plugins.md) (`Tool.web`), [0029](0029-rotinas-prontas-pelo-chat.md) (o Feed também abre o chat com um pedido)
+- **Relacionadas:** emenda a [0019](0019-motor-de-eventos.md) (o Bom dia vira rotina do sistema; turnos pró-ativos ganham fontes públicas), [0005](0005-rotinas.md) (nova resposta do `ask_agent`), [0003](0003-arquitetura-de-plugins.md) (`Tool.web`), [0029](0029-rotinas-prontas-pelo-chat.md) (o Feed também abre o chat com um pedido); emendada pela [0031](0031-pesquisa-na-web.md) (`Tool.web` com a chave de um serviço)
 
 ## Contexto
 

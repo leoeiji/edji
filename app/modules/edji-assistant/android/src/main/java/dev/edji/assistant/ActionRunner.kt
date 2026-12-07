@@ -237,7 +237,7 @@ object ActionRunner {
             trace?.end("skipped", "Já estava na fila")
             return ActionOutcome("done", "Já estava na fila")
         }
-        if (!EdjiCommandTaskService.start(context, "routine")) RoutineEngine.scheduleQueueWakeup(context)
+        if (!EdjiCommandTaskService.start(context, "routine", long = TaskRules.isLong(kind, reply))) RoutineEngine.scheduleQueueWakeup(context)
         return ActionOutcome("done", queuedDetail)
     }
 

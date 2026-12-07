@@ -2,7 +2,7 @@ import type { EdjiAssistant } from '../../../modules/edji-assistant';
 import type { Routine, RoutineDraft } from './types';
 
 /** What creating the system routines needs from the device; the native module in the app, a fake in tests. */
-export type MomentsBackend = Pick<NonNullable<typeof EdjiAssistant>, 'listRoutines' | 'saveEdjiRoutine' | 'deleteRoutine'>;
+export type MomentsBackend = Pick<NonNullable<typeof EdjiAssistant>, 'listRoutines' | 'saveEdjiRoutine' | 'deleteRoutine' | 'updateRoutine'>;
 
 /** The first moment (ADR 0019), replaced by "Resumo da manhã" (ADR 0030); removed where it was created. */
 export const MORNING_BRIEF_NAME = 'Bom dia';
@@ -26,9 +26,10 @@ export const SYSTEM_ROUTINES: RoutineDraft[] = [
       {
         kind: 'ask_agent',
         prompt:
-          'Escreva o resumo da manhã de hoje. Junte: o clima de hoje na cidade da pessoa (feed.weather; a cidade vem da memória ou do contexto, ' +
-          'sem cidade pule o clima), os compromissos da agenda de hoje, três notícias que importam para ela (feed.news, pelos interesses da memória) ' +
-          'e o que a memória diz que importa hoje. Título pelo que mais pesa no dia; o clima vai nos números do topo.',
+          'Resumo da manhã: clima de hoje na cidade da pessoa (feed.weather; cidade da memória ou do contexto, sem ela pule), a agenda de hoje ' +
+          'e três assuntos que importam para ela, pelos interesses da memória. Pesquise cada assunto (research.deep quick, ou feed.news sem ele) ' +
+          'e explique em um parágrafo com fontes; o que mais pesa no dia ganha um standard e uma seção Entenda, com diagram se ajudar. ' +
+          'Título pelo que mais pesa; clima nos números do topo.',
         reply: 'feed',
       },
     ],
@@ -64,8 +65,24 @@ export async function ensureSystemRoutines(backend: MomentsBackend): Promise<Rou
   for (const old of existing.filter((r) => r.name === MORNING_BRIEF_NAME)) await backend.deleteRoutine(old.id);
   const created: Routine[] = [];
   for (const draft of SYSTEM_ROUTINES) {
-    if (existing.some((r) => r.name === draft.name)) continue;
-    created.push(await backend.saveEdjiRoutine(draft));
+    const current = existing.find((r) => r.name === draft.name);
+    if (!current) {
+      created.push(await backend.saveEdjiRoutine(draft));
+      continue;
+    }
+    // A new version of the app may ship a better request (ADR 0031): replace the request, keeping the time and the switch as the person left them.
+    if (outdated(current, draft)) await backend.updateRoutine(current.id, { ...draft, trigger: current.trigger });
   }
   return created;
+}
+
+/**
+ * Whether a stored system routine asks something else than this version of
+ * the app ships (ADR 0031). Only each request and its reply count, so a time
+ * the person changed or a copy the native side normalized is not a change.
+ */
+export function outdated(current: Pick<Routine, 'actions'>, draft: Pick<RoutineDraft, 'actions'>): boolean {
+  const shape = (r: Pick<RoutineDraft, 'actions'>) =>
+    JSON.stringify(r.actions.map((a) => (a.kind === 'ask_agent' ? [a.kind, a.prompt, a.reply ?? null] : [a.kind])));
+  return shape(current) !== shape(draft);
 }

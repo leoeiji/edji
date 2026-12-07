@@ -43,9 +43,42 @@ describe('parsePostDraft', () => {
       { kind: 'timeline', items: [{ when: '10h', text: 'Reunião' }] },
       { kind: 'chart', values: [30, 32, 31, 35] },
       { kind: 'image', url: 'https://img.exemplo.com/b.jpg', caption: 'Plataforma' },
+      { kind: 'diagram', layout: 'flow', nodes: [{ id: 'a', label: 'Selic' }, { id: 'b', label: 'Crédito' }] },
     ];
     const r = parsePostDraft({ ...base, blocks });
     expect(r.ok && r.value.blocks.map((b) => b.kind)).toEqual(blocks.map((b) => b.kind));
+  });
+});
+
+describe('diagrams and citations (ADR 0031)', () => {
+  const long = 'x'.repeat(300);
+  const src = (i: number) => ({ title: `Fonte ${i}`, url: `https://fonte${i}.com/a` });
+
+  it('says what is wrong with a diagram', () => {
+    const r = parsePostDraft({ ...base, blocks: [{ kind: 'diagram', layout: 'flow', nodes: [{ id: 'a', label: 'A' }] }] });
+    expect(r).toEqual({ ok: false, reason: 'O bloco 1 (diagram): um flow tem de 2 a 8 nodes.' });
+  });
+
+  it('renumbers cites when a bad source is dropped', () => {
+    const r = parsePostDraft({
+      ...base,
+      blocks: [{ kind: 'text', text: long, cite: [1, 3] }, { kind: 'callout', title: 'Atenção', text: 'Curto.', cite: [2] }],
+      sources: [src(1), { title: 'ruim', url: 'http://inseguro.com' }, src(3)],
+    });
+    expect(r.ok && r.value.sources.map((s) => s.title)).toEqual(['Fonte 1', 'Fonte 3']);
+    expect(r.ok && r.value.blocks).toEqual([{ kind: 'text', text: long, cite: [1, 2] }, { kind: 'callout', title: 'Atenção', text: 'Curto.' }]);
+  });
+
+  it('refuses a cite past the sources sent', () => {
+    const r = parsePostDraft({ ...base, blocks: [{ kind: 'text', text: 'Curto.', cite: [4] }], sources: [src(1)] });
+    expect(r).toEqual({ ok: false, reason: 'O bloco 1 cita a fonte 4, mas o post tem 1 fonte.' });
+  });
+
+  it('sends back long text with sources and no cite, and lets a short or sourceless post through', () => {
+    expect(parsePostDraft({ ...base, blocks: [{ kind: 'text', text: long }], sources: [src(1)] })).toEqual({ ok: false, reason: POST_ERRORS.uncited });
+    expect(parsePostDraft({ ...base, blocks: [{ kind: 'text', text: long }] }).ok).toBe(true);
+    expect(parsePostDraft({ ...base, sources: [src(1)] }).ok).toBe(true);
+    expect(parsePostDraft({ ...base, blocks: [{ kind: 'text', text: long, cite: [1] }, { kind: 'text', text: long }], sources: [src(1)] }).ok).toBe(true);
   });
 });
 
@@ -65,5 +98,7 @@ describe('helpers', () => {
     expect(postText({ ...base, blocks: [{ kind: 'timeline', items: [{ when: '10h', text: 'Reunião' }] }] })).toBe(
       'PETR4 sobe 3% com o dividendo.\nA ação fechou a R$ 38,20 depois do anúncio.\n10h: Reunião.',
     );
+    const diagram = { kind: 'diagram' as const, layout: 'flow' as const, nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }] };
+    expect(postText({ ...base, blocks: [diagram] })).toContain('A leva a B.');
   });
 });

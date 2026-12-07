@@ -9,6 +9,7 @@ const ICONS: Record<string, IconName> = {
   usage: 'bars',
   tone: 'mic',
   context: 'context',
+  research: 'book',
   skills: 'book',
   mcp: 'plug',
   'group:agent': 'grid',

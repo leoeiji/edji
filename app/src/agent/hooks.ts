@@ -5,9 +5,10 @@ import type { StepMetrics } from './metrics';
  * Where a model call or tool call came from (ADR 0011): the text chat, a
  * voice session, a routine firing, the Edji speaking on its own (a moment or
  * a wake-up, ADR 0019), a conversation title (light model), or the memory
- * reading a finished turn (light model, ADR 0012).
+ * reading a finished turn (light model, ADR 0012), or a deep search taking
+ * notes on web pages (light model, ADR 0031).
  */
-export type HookSource = 'chat' | 'voice' | 'routine' | 'proactive' | 'title' | 'memory' | 'attachment';
+export type HookSource = 'chat' | 'voice' | 'routine' | 'proactive' | 'title' | 'memory' | 'attachment' | 'research';
 
 /** What a hook event belongs to. Only `source` is always there: an unsaved voice session has no conversation. */
 export type HookOrigin = {
@@ -17,6 +18,12 @@ export type HookOrigin = {
   voiceSessionId?: string | null;
   /** The routine firing (`ask_agent` or `run_tool`), for `source: 'routine'`. */
   routineRunId?: number | null;
+  /**
+   * A firing that has minutes, not the 60 s of the background task: a Feed
+   * post run in the foreground service, or with the app open (ADR 0031).
+   * Tools that can take long (a deep search) use it to size their budget.
+   */
+  longRun?: boolean;
 };
 
 /** One tool call, as the agent loop or a routine `run_tool` makes it. */

@@ -359,8 +359,8 @@ let routineProcessing: Promise<number> | null = null;
  * routines tools, never ones that delete): text from a notification must not
  * be able to create or change routines, or erase data.
  */
-export function processPendingRoutineRuns(): Promise<number> {
-  routineProcessing ??= runRoutines().finally(() => {
+export function processPendingRoutineRuns({ long = false }: { long?: boolean } = {}): Promise<number> {
+  routineProcessing ??= runRoutines(long).finally(() => {
     routineProcessing = null;
   });
   return routineProcessing;
@@ -369,7 +369,7 @@ export function processPendingRoutineRuns(): Promise<number> {
 /** Failures worth trying again later instead of giving up. */
 const RETRYABLE: string[] = [MESSAGES.offline, MESSAGES.rateLimited];
 
-async function runRoutines(): Promise<number> {
+async function runRoutines(long: boolean): Promise<number> {
   if (!EdjiAssistant) return 0;
   await ensureReady();
   const runs = await EdjiAssistant.pendingRoutineRuns();
@@ -405,7 +405,8 @@ async function runRoutines(): Promise<number> {
         createModel,
         onStep: usage.onStep,
         hooks,
-        origin: { source, routineRunId: run.id },
+        origin: { source, routineRunId: run.id, ...(publishes && long ? { longRun: true } : {}) },
+        ...(publishes && long ? { maxSteps: FEED_MAX_STEPS } : {}),
       });
       await usage.flush();
       report = routineReport(run, result);
@@ -451,13 +452,27 @@ export function routineToolFilter(proactive: boolean, feed: boolean): (tool: Too
   return (t, id) => id !== 'routines' && (t.routineAction === true || t.web === true || (id === 'feed' && (t.readOnly === true || feedOnly(t.name))));
 }
 
+/**
+ * Steps of a Feed firing with time (ADR 0031): reading what was published,
+ * the data sources, a deep search or two, the post and a retry if
+ * `feed.publish` sends it back. Without time (the 60 s task) it keeps [MAX_STEPS].
+ */
+export const FEED_MAX_STEPS = 16;
+
 /** Added to a feed firing's instructions (ADR 0030). */
 export const FEED_INSTRUCTIONS = [
   'Desta vez a resposta é um post no Feed do Edji, que a pessoa lê depois, como um artigo curto.',
   'Junte os dados com as ferramentas e publique exatamente um post com feed__publish; depois responda só "Publicado.".',
   'Veja antes com feed__recent o que já saiu e não repita: sem novidade, publique um post curto dizendo isso.',
+  // ADR 0031: explain, don't list. The deep search is there only when the person turned on Pesquisa and put in the key.
+  'Para notícias e assuntos, se research__deep estiver entre as ferramentas, use-o (quick por item de um resumo, standard para o assunto principal) em vez de só manchetes;',
+  'sem ele, use feed__news e diga só o que as manchetes permitem.',
+  'Explique, não liste: comece pelo que aconteceu e por que importa para a pessoa, depois como funciona e o que vem depois; defina termos difíceis.',
+  'Nunca escreva só "segundo fulano" ou uma lista de links: cada parágrafo conta o fato com as próprias palavras.',
+  'Quando houver um processo, uma causa e efeito, uma estrutura ou uma comparação, mostre num bloco diagram (flow, cycle, tree ou compare), com caixas curtas.',
+  'Em sources, ponha as fontes que você usou, na ordem do dossiê; cada bloco text com fatos leva cite com os números delas.',
   'O título diz a novidade; o resumo cabe em duas frases; use a imagem que a fonte trouxe na miniatura, ou um número.',
-  'Use só o que as ferramentas trouxeram, com as fontes; nunca invente números, notícias nem links.',
+  'Use só o que as ferramentas trouxeram; nunca invente números, notícias nem links. Se feed__publish recusar, corrija o que ele disse e publique de novo.',
 ].join(' ');
 
 /** A wake-up carries the person's own request; the model writes the reminder from it. */

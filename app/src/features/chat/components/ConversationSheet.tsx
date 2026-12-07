@@ -17,6 +17,7 @@ const BACKGROUND_LABEL: Record<string, string> = {
   title: 'Título · modelo leve',
   memory: 'Memória',
   attachment: 'Notas dos anexos',
+  research: 'Pesquisa · modelo leve',
 };
 
 const PROVIDER_LABEL: Record<string, string> = { openrouter: 'OpenRouter', chatgpt: 'ChatGPT', local: 'Local' };

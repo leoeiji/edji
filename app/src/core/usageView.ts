@@ -7,7 +7,7 @@ import { summarize, type UsageSource, type UsageStep, type UsageSummary } from '
  */
 
 /** Calls the person did not ask for: naming the chat, the memory and attachment notes. They stay out of the chat's totals. */
-export const BACKGROUND_SOURCES: readonly UsageSource[] = ['title', 'memory', 'attachment'];
+export const BACKGROUND_SOURCES: readonly UsageSource[] = ['title', 'memory', 'attachment', 'research'];
 
 export const isBackground = (s: Pick<UsageStep, 'source'>) => BACKGROUND_SOURCES.includes(s.source);
 

@@ -2,17 +2,33 @@ import { Linking, View } from 'react-native';
 import { radius, space, speakerCorners, useTheme } from '@/theme';
 import { Bars, Icon, Picture, Row, Stack, Text, Touchable } from '@/ui';
 import { toneColor } from '../format';
-import type { Block } from '../types';
+import type { Block, Cite } from '../types';
+import { DiagramBlock } from './DiagramBlock';
 import { FactsStrip } from './FactsStrip';
 
 const open = (url?: string) => url && Linking.openURL(url).catch(() => {});
+
+/** The source numbers after a text, matching the "Fontes" list (ADR 0031). */
+function Cites({ cite }: { cite?: Cite }) {
+  if (!cite?.length) return null;
+  return (
+    <Text variant="caption" color="muted">
+      {` [${cite.join(', ')}]`}
+    </Text>
+  );
+}
 
 /** One block of an open post, drawn with the design system's pieces. */
 export function PostBlock({ block: b }: { block: Block }) {
   const t = useTheme();
   switch (b.kind) {
     case 'text':
-      return <Text selectable>{b.text}</Text>;
+      return (
+        <Text selectable>
+          {b.text}
+          <Cites cite={b.cite} />
+        </Text>
+      );
     case 'heading':
       return (
         <Text variant="speech" style={{ marginTop: space.sm }}>
@@ -70,7 +86,10 @@ export function PostBlock({ block: b }: { block: Block }) {
           <Text variant="label" color={b.tone === 'bad' ? 'danger' : 'text'}>
             {b.title}
           </Text>
-          <Text variant="caption">{b.text}</Text>
+          <Text variant="caption">
+            {b.text}
+            <Cites cite={b.cite} />
+          </Text>
         </View>
       );
     case 'quote':
@@ -108,6 +127,8 @@ export function PostBlock({ block: b }: { block: Block }) {
           )}
         </Stack>
       );
+    case 'diagram':
+      return <DiagramBlock block={b} />;
     case 'image':
       return (
         <Stack gap="xs">

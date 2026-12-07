@@ -1,4 +1,5 @@
-import type { Block, Fact, PostDraft, Source, Thumb, Tone } from './types';
+import { diagramText, parseDiagram } from './diagram';
+import type { Block, Cite, Fact, PostDraft, Source, Thumb, Tone } from './types';
 
 /** Limits of a post: the list and the open post have room for this much, and the model pays for every token. */
 export const LIMITS = {
@@ -13,6 +14,10 @@ export const LIMITS = {
   sources: 8,
   chartMin: 3,
   chartMax: 24,
+  /** Sources one block can cite. */
+  cite: 4,
+  /** A text block this long in a post with sources needs a `cite` (ADR 0031). */
+  citeFrom: 280,
 } as const;
 
 export const POST_ERRORS = {
@@ -22,6 +27,7 @@ export const POST_ERRORS = {
   summary: `Falta o resumo de uma ou duas frases (até ${LIMITS.summary} caracteres).`,
   blocks: `O corpo precisa de 1 a ${LIMITS.blocks} blocos.`,
   featured: 'Só um post com miniatura de imagem pode ser destaque.',
+  uncited: 'Este post tem fontes, mas nenhum bloco as cita. Ponha cite (números das fontes, 1 é a primeira) nos blocos text com fatos.',
 } as const;
 
 type Result<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -74,6 +80,13 @@ export function scaleChart(v: unknown): number[] | null {
   return nums.map((n) => Math.round((0.08 + (0.92 * (n - lo)) / (hi - lo)) * 1000) / 1000);
 }
 
+/** Raw source numbers (1-based, as the model wrote them), or undefined when absent or unusable. */
+function rawCite(v: unknown): Cite | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = [...new Set(v.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 99))].slice(0, LIMITS.cite);
+  return out.length ? out : undefined;
+}
+
 function highlight(v: unknown, length: number): number | undefined {
   return Number.isInteger(v) && (v as number) >= 0 && (v as number) < length ? (v as number) : undefined;
 }
@@ -120,7 +133,8 @@ export function parseBlock(v: unknown): Block | null {
   switch (v.kind) {
     case 'text': {
       const text = para(v.text, LIMITS.text);
-      return text ? { kind: 'text', text } : null;
+      const cite = rawCite(v.cite);
+      return text ? { kind: 'text', text, ...(cite ? { cite } : {}) } : null;
     }
     case 'heading': {
       const text = str(v.text, 40);
@@ -153,7 +167,8 @@ export function parseBlock(v: unknown): Block | null {
     case 'callout': {
       const title = str(v.title, LIMITS.short);
       const text = para(v.text, 400);
-      return title && text ? { kind: 'callout', title, text, ...(tone(v.tone) ? { tone: tone(v.tone) } : {}) } : null;
+      const cite = rawCite(v.cite);
+      return title && text ? { kind: 'callout', title, text, ...(tone(v.tone) ? { tone: tone(v.tone) } : {}), ...(cite ? { cite } : {}) } : null;
     }
     case 'quote': {
       const text = para(v.text, 300);
@@ -184,9 +199,35 @@ export function parseBlock(v: unknown): Block | null {
       const url = safeUrl(v.url);
       return url ? { kind: 'image', url, ...(opt(v.caption, LIMITS.short) ? { caption: opt(v.caption, LIMITS.short) } : {}) } : null;
     }
+    case 'diagram': {
+      const d = parseDiagram(v);
+      return d.ok ? d.value : null;
+    }
     default:
       return null;
   }
+}
+
+/**
+ * Renumbers the blocks' `cite` after bad sources were dropped: [kept] maps
+ * the model's numbers to the kept ones; a cite of a dropped or missing source
+ * goes away. Returns the reason when a cite points past the sources sent.
+ */
+function remapCites(blocks: Block[], kept: Map<number, number>, sent: number): { blocks: Block[]; reason?: string } {
+  const out: Block[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if ((b.kind !== 'text' && b.kind !== 'callout') || !b.cite) {
+      out.push(b);
+      continue;
+    }
+    const over = b.cite.find((n) => n > sent);
+    if (over !== undefined) return { blocks, reason: `O bloco ${i + 1} cita a fonte ${over}, mas o post tem ${sent} fonte${sent === 1 ? '' : 's'}.` };
+    const cite = b.cite.map((n) => kept.get(n)).filter((n): n is number => n !== undefined);
+    const { cite: _drop, ...rest } = b;
+    out.push(cite.length ? { ...rest, cite } : rest);
+  }
+  return { blocks: out };
 }
 
 function source(v: unknown): Source | null {
@@ -213,9 +254,14 @@ export function parsePostDraft(input: unknown): Result<PostDraft> {
   if (!Array.isArray(rawBlocks) || rawBlocks.length === 0 || rawBlocks.length > LIMITS.blocks) return { ok: false, reason: POST_ERRORS.blocks };
   const blocks: Block[] = [];
   for (let i = 0; i < rawBlocks.length; i++) {
-    const b = parseBlock(rawBlocks[i]);
+    const raw = rawBlocks[i];
+    if (isObj(raw) && raw.kind === 'diagram') {
+      const d = parseDiagram(raw);
+      if (!d.ok) return { ok: false, reason: `O bloco ${i + 1} (diagram): ${d.reason}.` };
+    }
+    const b = parseBlock(raw);
     if (!b) {
-      const kind = isObj(rawBlocks[i]) ? String((rawBlocks[i] as Record<string, unknown>).kind) : '?';
+      const kind = isObj(raw) ? String(raw.kind) : '?';
       return { ok: false, reason: `O bloco ${i + 1} (${kind}) está fora do formato.` };
     }
     blocks.push(b);
@@ -224,8 +270,21 @@ export function parsePostDraft(input: unknown): Result<PostDraft> {
   const featured = input.featured === true;
   if (featured && thumb?.kind !== 'image') return { ok: false, reason: POST_ERRORS.featured };
   const facts = Array.isArray(input.facts) ? input.facts.slice(0, LIMITS.facts).map(fact).filter((f): f is Fact => f !== null) : [];
-  const sources = Array.isArray(input.sources) ? input.sources.map(source).filter((s): s is Source => s !== null).slice(0, LIMITS.sources) : [];
-  return { ok: true, value: { topic, title, summary, thumb, featured, facts, blocks, sources } };
+  const rawSources = Array.isArray(input.sources) ? input.sources.slice(0, LIMITS.sources) : [];
+  const sources: Source[] = [];
+  const kept = new Map<number, number>();
+  rawSources.forEach((raw, i) => {
+    const s = source(raw);
+    if (!s) return;
+    sources.push(s);
+    kept.set(i + 1, sources.length);
+  });
+  const cited = remapCites(blocks, kept, rawSources.length);
+  if (cited.reason) return { ok: false, reason: cited.reason };
+  // A post that came from the web says where each fact came from (ADR 0031): long text with sources and no cite is sent back.
+  const needsCite = cited.blocks.filter((b) => b.kind === 'text' && b.text.length >= LIMITS.citeFrom);
+  if (sources.length > 0 && needsCite.length > 0 && needsCite.every((b) => b.kind === 'text' && !b.cite)) return { ok: false, reason: POST_ERRORS.uncited };
+  return { ok: true, value: { topic, title, summary, thumb, featured, facts, blocks: cited.blocks, sources } };
 }
 
 /** The post as plain text, for "Ouvir" and for asking the Edji about it. */
@@ -260,6 +319,9 @@ export function postText(post: Pick<PostDraft, 'title' | 'summary' | 'blocks'>):
         break;
       case 'image':
         if (b.caption) parts.push(b.caption);
+        break;
+      case 'diagram':
+        parts.push(diagramText(b));
         break;
     }
   }

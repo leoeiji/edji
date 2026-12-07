@@ -1,4 +1,5 @@
 import type { ObjectSchema, Tool, ValueSchema } from '@/core/plugin';
+import { DIAGRAM_LIMITS } from './diagram';
 import { LIMITS, parsePostDraft } from './post';
 import {
   type Fetch,
@@ -34,7 +35,7 @@ const NUMBERS: ValueSchema = { type: 'array', items: { type: 'number' }, minItem
 /** One loose block: the kinds share fields, so the schema stays small; `parseBlock` checks each kind. */
 const BLOCK = obj(
   {
-    kind: s('', { enum: ['text', 'heading', 'numbers', 'table', 'list', 'callout', 'quote', 'timeline', 'chart', 'image'] }),
+    kind: s('', { enum: ['text', 'heading', 'numbers', 'table', 'list', 'callout', 'quote', 'timeline', 'chart', 'image', 'diagram'] }),
     text: s('text, heading, callout e quote'),
     title: s('callout'),
     by: s('quote: quem disse'),
@@ -50,6 +51,19 @@ const BLOCK = obj(
       'numbers: {label, value, tone}; list: {title, detail, url}; timeline: {when, text}',
     ),
     rows: arr(obj({ label: s(''), detail: s(''), value: s(''), tone: TONE }, ['label', 'value']), LIMITS.items, 'table'),
+    cite: arr({ type: 'integer' }, LIMITS.cite, 'text e callout: números das fontes de onde veio o texto (1 é a primeira de sources)'),
+    layout: s('diagram: flow (etapas, causa e efeito), cycle (volta ao início), tree (estrutura, por parent) ou compare (colunas)', {
+      enum: ['flow', 'cycle', 'tree', 'compare'],
+    }),
+    nodes: arr(
+      obj(
+        { id: s('curto, ex.: "juros"'), label: s(`até ${DIAGRAM_LIMITS.label} caracteres`), detail: s(''), tone: TONE, parent: s('tree: id do node de cima'), column: n('compare: 0, 1 ou 2') },
+        ['id', 'label'],
+      ),
+      DIAGRAM_LIMITS.nodes,
+      'diagram: as caixas, na ordem',
+    ),
+    edges: arr(obj({ from: s('id'), to: s('id'), label: s('o que a seta diz, curto') }, ['from', 'to']), DIAGRAM_LIMITS.edges, 'diagram flow: as setas; sem edges, uma seta de cada node para o próximo'),
   },
   ['kind'],
 );
@@ -109,7 +123,8 @@ export function feedTools(fetch: Fetch = globalThis.fetch as unknown as Fetch, n
         'Publica um post no Feed, que a pessoa lê depois, como um artigo curto. Na lista aparecem assunto, título, resumo e miniatura; ' +
         'aberto, os números do topo e os blocos. Escreva com o que as ferramentas trouxeram, sem inventar, e cite as fontes. ' +
         'Blocos: text (parágrafo), heading, numbers, table (linhas com rótulo e valor), list (itens com link), callout (alerta ou dica), ' +
-        'quote, timeline (horário e texto), chart (números como são) e image.',
+        'quote, timeline (horário e texto), chart (números como são), image e diagram (caixas e setas: um processo, causa e efeito, uma estrutura ou uma comparação). ' +
+        'Com fontes, cada text com fatos leva cite com os números das fontes (1 é a primeira de sources).',
       parameters: obj({ post: POST_SCHEMA }, ['post']),
       run: async (params: { post?: unknown }, ctx, call) => {
         const parsed = parsePostDraft(params.post);
