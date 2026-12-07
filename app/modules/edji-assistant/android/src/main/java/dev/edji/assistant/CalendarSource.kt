@@ -144,14 +144,18 @@ object CalendarSource {
      * A new event in [calendarId] (or the default calendar). All-day events
      * come at UTC midnight ([CalendarRules.allDayBounds]). Returns its id.
      */
-    fun insert(context: Context, calendarId: Long?, title: String, begin: Long, end: Long, allDay: Boolean, location: String?): Long {
+    fun insert(context: Context, calendarId: Long?, title: String, begin: Long, end: Long, allDay: Boolean, location: String?, rrule: String? = null): Long {
         requireWrite(context)
         val calendar = calendarId ?: CalendarRules.defaultCalendar(calendars(context))?.id ?: error("Nenhuma agenda aceita eventos novos.")
         val values = ContentValues().apply {
             put(Events.CALENDAR_ID, calendar)
             put(Events.TITLE, title)
             put(Events.DTSTART, begin)
-            put(Events.DTEND, end)
+            // A repeating event takes RRULE + DURATION and no DTEND (provider rule).
+            if (rrule.isNullOrBlank()) put(Events.DTEND, end) else {
+                put(Events.RRULE, rrule)
+                put(Events.DURATION, CalendarRules.recurringDuration(end - begin, allDay))
+            }
             put(Events.ALL_DAY, if (allDay) 1 else 0)
             put(Events.EVENT_TIMEZONE, if (allDay) "UTC" else TimeZone.getDefault().id)
             if (!location.isNullOrBlank()) put(Events.EVENT_LOCATION, location)

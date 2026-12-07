@@ -1,6 +1,7 @@
 import { EdjiAssistant, type CalendarEvent, type DeviceCalendar } from '../../../modules/edji-assistant';
 import { DAY_MS, addDays, clock, dayKey, dayRange, longDay, parseDayKey, parseOccurredAt, shortDay } from '@/core/dates';
 import type { PluginContext, Tool, ToolResult } from '@/core/plugin';
+import { buildRrule, type Repeat } from './recurrence';
 import { UNDO_TTL_MS, clearUndone, findChange, markUndone, recordChange, type CalendarChange } from './store';
 
 /** What the calendar tools need from the device; the native module in the app, a fake in tests. */
@@ -341,7 +342,8 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
       label: 'Marcar evento',
       description:
         'Marca um evento na agenda do aparelho, direto, sem confirmar antes: a pessoa pode desfazer depois. ' +
-        'Sem agenda, vai para a padrão (calendar__calendars). Só a data no início marca o dia inteiro. Não convida ninguém.',
+        'Sem agenda, vai para a padrão (calendar__calendars). Só a data no início marca o dia inteiro. Não convida ninguém. ' +
+        'Para evento recorrente use repeat (a primeira data é start); sem until nem count, repete para sempre.',
       parameters: {
         type: 'object',
         properties: {
@@ -351,10 +353,23 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
           minutes: { type: 'integer', description: `Duração em minutos, quando não há fim; padrão ${DEFAULT_MINUTES}` },
           location: { type: 'string', description: 'Local, opcional' },
           calendar: { type: 'string', description: 'Nome da agenda, opcional, ex.: Trabalho' },
+          repeat: {
+            type: 'object',
+            description: 'Repetição, opcional. Ex.: toda segunda e quarta = {freq:"weekly",days:["MO","WE"]}; segunda sexta do mês = {freq:"monthly",nth:2,days:["FR"]}',
+            properties: {
+              freq: { type: 'string', enum: ['daily', 'weekly', 'monthly', 'yearly'] },
+              interval: { type: 'integer', description: 'A cada N períodos (2 = quinzenal com weekly); padrão 1' },
+              days: { type: 'array', items: { type: 'string', enum: ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] }, description: 'Dias da semana (weekly ou monthly com nth). Sem days no weekly, repete no dia de start' },
+              nth: { type: 'integer', description: 'Com monthly e um dia em days: 1 a 5, ou -1 para o último' },
+              until: { type: 'string', description: 'Último dia, AAAA-MM-DD. Não use com count' },
+              count: { type: 'integer', description: 'Número de ocorrências. Não use com until' },
+            },
+            required: ['freq'],
+          },
         },
         required: ['title', 'start'],
       },
-      async run(params: { title?: unknown; start?: unknown; end?: unknown; minutes?: unknown; location?: unknown; calendar?: unknown }, ctx: PluginContext) {
+      async run(params: { title?: unknown; start?: unknown; end?: unknown; minutes?: unknown; location?: unknown; calendar?: unknown; repeat?: unknown }, ctx: PluginContext) {
         const title = asText(params.title, 200);
         if (!title) return { ok: false, reply: CALENDAR_REPLIES.noTitle };
         const startText = asText(params.start, 40);
@@ -375,6 +390,15 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
           if (until === null || until <= begin) return { ok: false, reply: CALENDAR_REPLIES.badEnd };
           end = until;
         }
+        let rrule: string | null = null;
+        let repeatText = '';
+        if (params.repeat !== undefined && params.repeat !== null) {
+          if (typeof params.repeat !== 'object' || Array.isArray(params.repeat)) return { ok: false, reply: 'Repetição inválida: repeat é um objeto com freq.' };
+          const built = buildRrule(params.repeat as Repeat, allDay);
+          if (!built.ok) return { ok: false, reply: built.reply };
+          rrule = built.rrule;
+          repeatText = `, repete ${built.text}`;
+        }
         const r = ready();
         if ('stop' in r) return r.stop;
         const location = asText(params.location, 200) || null;
@@ -391,12 +415,12 @@ export function calendarTools(backend: () => CalendarBackend | null = () => Edji
           } else {
             calendar = defaultCalendar(list);
           }
-          const id = await r.b.calendarInsert(calendar?.id ?? null, title, begin, end, allDay, location);
+          const id = await r.b.calendarInsert(calendar?.id ?? null, title, begin, end, allDay, location, rrule);
           const label = changeLabel(title, { begin, end, allDay });
           const change = await recordChange(ctx.db, { op: 'add', eventId: id, instanceBegin: begin, instanceEnd: end, exceptionId: null, snapshot: null, label }, now());
           return {
             ok: true,
-            reply: `Marcado: ${label}${calendar ? `, na agenda ${calendar.name}` : ''}${location ? `, em ${location}` : ''}. (mudança ${change}; dá para desfazer em 24 h)`,
+            reply: `Marcado: ${label}${repeatText}${calendar ? `, na agenda ${calendar.name}` : ''}${location ? `, em ${location}` : ''}. (mudança ${change}; dá para desfazer em 24 h)`,
             undo: undoOf(change, label),
           };
         } catch (e) {

@@ -44,7 +44,7 @@ function fakeCalendar(initial: CalendarEvent[], granted = true) {
       return e && e.begin === begin ? { ...e } : null;
     }),
     calendarList: jest.fn(async () => CALENDARS),
-    calendarInsert: jest.fn(async (calendarId, title, begin, end, allDay, location) => {
+    calendarInsert: jest.fn(async (calendarId, title, begin, end, allDay, location, _rrule) => {
       const id = nextId++;
       const name = CALENDARS.find((c) => c.id === calendarId)?.name ?? '';
       events.set(id, event(id, title, 1, 0, { begin, end, allDay, location, calendarId: calendarId ?? 1, calendarName: name }));
@@ -202,16 +202,31 @@ describe('calendar.add', () => {
     const { run, events, backend } = await setup();
     const r = await run('add', { title: 'Dentista', start: '2026-12-11T14:00' });
     expect(r.ok).toBe(true);
-    expect(backend.calendarInsert).toHaveBeenCalledWith(1, 'Dentista', at(11, 14), at(11, 15), false, null);
+    expect(backend.calendarInsert).toHaveBeenCalledWith(1, 'Dentista', at(11, 14), at(11, 15), false, null, null);
     expect(r.reply).toBe('Marcado: Dentista, Sexta, 11 de dez, 14:00–15:00, na agenda Pessoal. (mudança 1; dá para desfazer em 24 h)');
     expect(r.undo).toEqual({ tool: 'calendar.undo', input: { change: 1 }, label: 'Dentista, Sexta, 11 de dez, 14:00–15:00', until: clock + UNDO_TTL_MS });
     expect(events.size).toBe(1);
   });
 
+  it('passes an RRULE for a repeating event and says so in the reply', async () => {
+    const { run, backend } = await setup();
+    const r = await run('add', { title: 'Academia', start: '2026-12-14T07:00', repeat: { freq: 'weekly', days: ['MO', 'WE'], count: 10 } });
+    expect(r.ok).toBe(true);
+    expect(backend.calendarInsert).toHaveBeenCalledWith(1, 'Academia', at(14, 7), at(14, 8), false, null, 'FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10');
+    expect(r.reply).toContain('repete toda semana (segunda, quarta), 10 vezes');
+  });
+
+  it('refuses an invalid repeat without touching the calendar', async () => {
+    const { run, backend } = await setup();
+    const r = await run('add', { title: 'X', start: '2026-12-14T07:00', repeat: { freq: 'weekly', until: '2026-12-31', count: 3 } });
+    expect(r).toEqual({ ok: false, reply: expect.stringContaining('until ou count') });
+    expect(backend.calendarInsert).not.toHaveBeenCalled();
+  });
+
   it('marks a whole day from a bare date, in the calendar the person names', async () => {
     const { run, backend } = await setup();
     const r = await run('add', { title: 'Viagem', start: '2026-12-11', end: '2026-12-13', calendar: 'trabalho' });
-    expect(backend.calendarInsert).toHaveBeenCalledWith(2, 'Viagem', Date.UTC(2026, 11, 11), Date.UTC(2026, 11, 14), true, null);
+    expect(backend.calendarInsert).toHaveBeenCalledWith(2, 'Viagem', Date.UTC(2026, 11, 11), Date.UTC(2026, 11, 14), true, null, null);
     expect(r.reply).toContain('dia inteiro, na agenda Trabalho');
   });
 

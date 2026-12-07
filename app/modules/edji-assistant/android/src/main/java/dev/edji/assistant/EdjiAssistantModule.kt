@@ -378,8 +378,8 @@ class EdjiAssistantModule : Module() {
         /** The visible calendars, with an account label and never its address. */
         AsyncFunction("calendarList") { CalendarSource.calendars(context).map(CalendarSource::toMap) }
 
-        AsyncFunction("calendarInsert") { calendarId: Double?, title: String, begin: Double, end: Double, allDay: Boolean, location: String? ->
-            CalendarSource.insert(context, calendarId?.toLong(), title, begin.toLong(), end.toLong(), allDay, location).toDouble()
+        AsyncFunction("calendarInsert") { calendarId: Double?, title: String, begin: Double, end: Double, allDay: Boolean, location: String?, rrule: String? ->
+            CalendarSource.insert(context, calendarId?.toLong(), title, begin.toLong(), end.toLong(), allDay, location, rrule).toDouble()
         }
 
         /** The whole event as JSON, for the undo; it stays on the device. */
