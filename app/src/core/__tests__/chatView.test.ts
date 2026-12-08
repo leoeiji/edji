@@ -1,6 +1,6 @@
 import type { AssistantPart, ToolPart } from '@/agent/agent';
 import type { Conversation, StoredMessage } from '../chatStore';
-import { chatRows, formatDuration, groupConversations } from '../chatView';
+import { chatRows, filterConversations, formatDuration, groupConversations } from '../chatView';
 
 const user = (id: number, text: string): StoredMessage => ({ id, role: 'user', status: 'done', createdAt: 0, parts: [{ type: 'text', text }] });
 
@@ -173,5 +173,20 @@ describe('chatRows with screens (ADR 0016)', () => {
     expect(rows[2]).toMatchObject({ kind: 'user', text: 'Guardar' });
     const live = chatRows([user(1, 'oi'), reply(2, 'ui.show')], { userText: 'e agora?', parts: [] });
     expect(live.filter((r) => r.kind === 'surface').map((r) => r.kind === 'surface' && r.active)).toEqual([false]);
+  });
+});
+
+describe('filterConversations', () => {
+  const c = (id: number, title: string): Conversation => ({ id, title, titleStatus: 'done', origin: 'app', voiceSessionId: null, createdAt: 0, updatedAt: 0 });
+  const all = [c(1, 'Almoço de hoje'), c(2, 'Tesouro IPCA+ 2035'), c(3, 'Ideias de jantar')];
+
+  it('keeps everything for a blank query', () => {
+    expect(filterConversations(all, '  ')).toEqual(all);
+  });
+
+  it('ignores accents and case and needs every word', () => {
+    expect(filterConversations(all, 'ALMOCO').map((x) => x.id)).toEqual([1]);
+    expect(filterConversations(all, 'de ho').map((x) => x.id)).toEqual([1]);
+    expect(filterConversations(all, 'ideias almoço')).toEqual([]);
   });
 });

@@ -168,6 +168,18 @@ export type ConversationGroup = { title: string; items: Conversation[] };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Conversations whose title has every word of `query`, ignoring accents and case; a blank query keeps all. */
+export function filterConversations(conversations: Conversation[], query: string): Conversation[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return conversations;
+  return conversations.filter((c) => {
+    const title = fold(c.title);
+    return words.every((w) => title.includes(w));
+  });
+}
+
 /** Group of the Edji's own conversation (ADR 0019), always first. */
 export const EDJI_GROUP_TITLE = 'Do Edji';
 
