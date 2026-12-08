@@ -217,8 +217,11 @@ object EngineRules {
     /** The next run of every enabled `time` routine, strictly after [now]. */
     fun routineTimers(routines: List<Routine>, now: ZonedDateTime): List<PlannedTimer> =
         routines.filter { it.enabled && it.trigger.optString("kind") == "time" }.map { r ->
-            val days = r.trigger.optJSONArray("days").ints()
-            val at = RoutineEngine.nextTime(r.trigger.getString("at"), days, now).toInstant().toEpochMilli()
+            val cron = r.trigger.optString("cron").takeIf { it.isNotBlank() }
+            // A cron that no longer parses must not stop the other timers: it just never fires.
+            val next = if (cron != null) runCatching { CronRules.next(cron, now) }.getOrNull()
+            else RoutineEngine.nextTime(r.trigger.getString("at"), r.trigger.optJSONArray("days").ints(), now)
+            val at = (next ?: now.plusYears(1)).toInstant().toEpochMilli()
             PlannedTimer("routine:${r.id}", at, "routine", "routine:${r.id}", r.name)
         }
 

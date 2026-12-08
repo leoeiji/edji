@@ -61,7 +61,13 @@ object RoutineJson {
                 if (placeId !in placeIds) fail("Não conheço esse lugar. Salve o lugar antes.")
                 JSONObject().put("kind", "place").put("event", oneOf(t, "event", setOf("enter", "exit"))).put("placeId", placeId)
             }
-            "time" -> {
+            "time" -> if (t.optString("cron").isNotBlank()) {
+                val cron = t.optString("cron")
+                val spec = try { CronRules.parse(cron) } catch (e: IllegalArgumentException) { fail(e.message ?: "Expressão cron inválida.") }
+                // `at` is only the first time of day, for readers that don't know cron.
+                JSONObject().put("kind", "time").put("at", "%02d:%02d".format(spec.hours.first(), spec.minutes.first()))
+                    .put("days", JSONArray()).put("cron", CronRules.normalize(cron))
+            } else {
                 val at = t.optString("at").trim()
                 if (!TIME.matches(at)) fail("Horário inválido. Use horas e minutos, como 07:30.")
                 val days = sortedSetOf<Int>()

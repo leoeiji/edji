@@ -2,6 +2,7 @@ import { EdjiAssistant } from '../../../modules/edji-assistant';
 import { describeMissing, missingPermissions, type PermissionId } from '@/core/permissions';
 import type { ObjectSchema, Tool, ToolResult, ValueSchema } from '@/core/plugin';
 import type { PluginContext } from '@/core/plugin';
+import { describeCron, nextRuns, parseCron } from './cron';
 import { describeRoutine } from './describe';
 import { parseOccurredAt } from '@/core/dates';
 import { formatWhen } from '@/core/when';
@@ -60,10 +61,14 @@ const TRIGGER_SCHEMA: ValueSchema = {
     obj(
       {
         kind: s('time', { enum: ['time'] }),
-        at: s('Hora local HH:mm, ex.: 07:30'),
-        days: { type: 'array', description: 'Dias ISO (1 = segunda ... 7 = domingo); vazio = todo dia', items: { type: 'integer' } },
+        at: s('Hora local HH:mm, ex.: 07:30. Para um único horário por dia; não use junto com cron'),
+        days: { type: 'array', description: 'Dias ISO (1 = segunda ... 7 = domingo); vazio = todo dia. Só com at', items: { type: 'integer' } },
+        cron: s(
+          'Alternativa a at/days para vários horários por dia ou agendas mais ricas: cron de 5 campos (minuto hora dia-do-mês mês dia-da-semana), hora local, ' +
+            'no máximo 24 disparos por dia. Ex.: "0 8,12,18 * * *" (8h, 12h e 18h), "30 9 * * 1-5" (9h30 em dias úteis). Confira com routines.cron antes de criar',
+        ),
       },
-      ['kind', 'at'],
+      ['kind'],
     ),
     obj(
       {
@@ -582,6 +587,39 @@ export function wakeTool(backend: () => WakeBackend | null = () => EdjiAssistant
       const problem = await b.scheduleWake(at, request, conversationId);
       if (problem) return { ok: false, reply: problem };
       return { ok: true, reply: `Lembrete marcado para ${formatWhen(at).toLowerCase()}: ${request}` };
+    },
+  };
+}
+
+/**
+ * `routines.cron`: turns a cron expression into Portuguese and lists its next runs.
+ * The agent uses it to check a schedule before creating the routine, and to answer
+ * "o que significa 0 8,12,18 * * *?". Pure: no backend, no device.
+ */
+export function cronTool(now: () => number = Date.now): Tool<{ cron?: unknown; count?: unknown }> {
+  return {
+    name: 'routines.cron',
+    label: 'Ler agenda cron',
+    readOnly: true,
+    description:
+      'Valida uma expressão cron de 5 campos (minuto hora dia-do-mês mês dia-da-semana, hora local) e a descreve em português, ' +
+      'com as próximas execuções. Use antes de criar uma rotina com gatilho time e cron, e para explicar um cron à pessoa. ' +
+      'Máximo de 24 disparos por dia.',
+    parameters: obj(
+      {
+        cron: s('Ex.: "0 8,12,18 * * *" ou "30 9 * * 1-5"'),
+        count: { type: 'integer', description: 'Quantas próximas execuções mostrar (1 a 10, padrão 5)' },
+      },
+      ['cron'],
+    ),
+    async run(params) {
+      const parsed = parseCron(params.cron);
+      if (!parsed.ok) return { ok: false, reply: parsed.reason };
+      const asked = typeof params.count === 'number' && Number.isInteger(params.count) ? params.count : 5;
+      const runs = nextRuns(parsed.spec, new Date(now()), Math.min(10, Math.max(1, asked)));
+      const text = describeCron(parsed.spec);
+      const list = runs.map((d) => formatWhen(d.getTime(), now())).join('; ');
+      return { ok: true, reply: `${text.charAt(0).toUpperCase()}${text.slice(1)} (${parsed.expression}). Próximas: ${list}.` };
     },
   };
 }
