@@ -4,7 +4,7 @@ import type { Attachment } from '@/agent/attachments';
 import { toolDoing } from '@/core/registry';
 import { PLUGINS } from '@/plugins';
 import { radius, space, speakerCorners, useTheme } from '@/theme';
-import { Actions, Button, Card, Dot, Mark, Row, Speech, Text } from '@/ui';
+import { Actions, Button, Card, Dot, Markdown, Mark, Row, Speech, Text } from '@/ui';
 import { AttachmentList } from './AttachmentList';
 
 /** What the person said, on their side. */
@@ -21,13 +21,9 @@ export function UserMessage({ text, attachments = [] }: { text: string; attachme
 /** Past this many characters a reply is reading, not speech, and gets the smaller text. */
 const SPEECH_MAX_CHARS = 140;
 
-/** The Edji's reply: text across the whole width, with no bubble. A short one is said louder; it only ever gets smaller as it streams. */
+/** The Edji's reply, as markdown (ADR 0040): text across the whole width, with no bubble. A short plain one is said louder; it only ever gets smaller as it streams. */
 export function ReplyMessage({ text }: { text: string }) {
-  return (
-    <Text selectable variant={text.length <= SPEECH_MAX_CHARS ? 'speech' : 'body'}>
-      {text}
-    </Text>
-  );
+  return <Markdown text={text} variant={text.length <= SPEECH_MAX_CHARS ? 'speech' : 'body'} />;
 }
 
 /**

@@ -18,6 +18,7 @@ export { IconButton } from './IconButton';
 export { Actions, Row, Stack } from './layout';
 export { Level } from './Level';
 export { KeyValue, ListItem, SwitchItem } from './ListItem';
+export { Markdown } from './markdown/Markdown';
 export { MonthSpeech } from './MonthSpeech';
 export { BackLink, Screen } from './Screen';
 export { Section } from './Section';
