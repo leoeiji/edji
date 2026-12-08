@@ -89,7 +89,7 @@ export function McpServerForm({ initial, tokenHint, editing, onSave, onCancel }:
         label="Escopos do login"
         hint={
           <Text variant="caption" color="muted">
-            Separados por espaço. Vazio usa os do servidor (no Gmail: ler, modificar e compor).
+            Separados por espaço; no Google, "gmail.modify" já vale. Vazio usa os do servidor (no Gmail: ler, modificar e compor).
           </Text>
         }
         value={draft.scopes}

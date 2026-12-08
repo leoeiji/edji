@@ -2,6 +2,7 @@ import {
   GOOGLE_DEFAULT_SCOPES,
   OAUTH_ERRORS,
   applyClient,
+  normalizeGoogleScope,
   authServerCandidates,
   authorizeUrl,
   canonicalResource,
@@ -353,8 +354,18 @@ describe('Gmail-style server (no 401, no registration, own client)', () => {
   it('never asks for every scope the metadata lists: Google gets the three of the doc, or the person\'s', () => {
     const meta: OAuthMetadata = { ...META, issuer: 'https://accounts.google.com', scopes: ['https://mail.google.com/'] };
     expect(applyClient(meta, null).scopes).toEqual(GOOGLE_DEFAULT_SCOPES);
-    expect(applyClient(meta, { clientId: 'x', clientSecret: null, scopes: ['a'] }).scopes).toEqual(['a']);
+    expect(applyClient(meta, { clientId: 'x', clientSecret: null, scopes: ['https://x.test/a'] }).scopes).toEqual(['https://x.test/a']);
     expect(applyClient({ ...META }, null).scopes).toEqual(['read']);
+  });
+
+  it('completes short Google scopes typed by hand, and leaves full ones and other servers alone', () => {
+    const meta: OAuthMetadata = { ...META, issuer: 'https://accounts.google.com' };
+    const full = 'https://www.googleapis.com/auth/gmail.modify';
+    expect(normalizeGoogleScope('gmail.modify')).toBe(full);
+    expect(normalizeGoogleScope(full)).toBe(full);
+    expect(normalizeGoogleScope('openid')).toBe('openid');
+    expect(applyClient(meta, { clientId: 'x', clientSecret: null, scopes: ['gmail.readonly', full] }).scopes).toEqual(['https://www.googleapis.com/auth/gmail.readonly', full]);
+    expect(applyClient(META, { clientId: 'x', clientSecret: null, scopes: ['read'] }).scopes).toEqual(['read']);
   });
 
   it('signs in with the own client: no registration, secret in the exchange, offline access, no resource', async () => {
