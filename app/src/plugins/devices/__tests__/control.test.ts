@@ -211,6 +211,17 @@ describe('local network', () => {
     expect((await t.call('devices.http_call', { ...p, body: 'x'.repeat(3000) })).r.ok).toBe(false);
   });
 
+  it('probe_http exposes the SSDP location and control URLs, and http_call accepts the control URL port', async () => {
+    const t = await setupDevices();
+    const ref = (await t.call('devices.discover', { transports: ['ssdp'] })).body.devices[0].deviceRef;
+    const { body } = await t.call('devices.probe_http', { deviceRef: ref });
+    expect(body.upnp.location).toBe('http://192.168.0.20:49152/d.xml');
+    expect(body.upnp.services[0]).toMatchObject({ controlURL: '/upnp/control/RenderingControl1', port: 9197 });
+    t.now.t += 5000;
+    const r = await t.call('devices.http_call', { deviceRef: ref, method: 'POST', port: 9197, path: '/upnp/control/RenderingControl1', body: '<x/>', headers: { 'Content-Type': 'text/xml' } });
+    expect(r.r.ok).toBe(true);
+  });
+
   it('refuses a LAN device whose host is not private', async () => {
     const t = await setupDevices({ discover: async () => ({ status: 'ok', devices: [{ ...TV, lan: { ...TV.lan!, host: '8.8.8.8' } }] }) });
     const ref = (await t.call('devices.discover', { transports: ['mdns'] })).body.devices[0].deviceRef;

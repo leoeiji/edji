@@ -84,7 +84,19 @@ object DeviceRules {
     fun upnpDescription(xml: String): Map<String, Any?> {
         fun tag(name: String) = Regex("<$name>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL).find(xml)?.groupValues?.get(1)?.let { cleanText(it, 60) }?.ifEmpty { null }
         val services = Regex("<serviceType>(.*?)</serviceType>").findAll(xml).map { it.groupValues[1].trim().take(120) }.take(20).toList()
+        // Each <service> block: type and controlURL. Only a path (or a same-host absolute URL, reduced to path and port) is kept.
+        val controls = Regex("<service>(.*?)</service>", RegexOption.DOT_MATCHES_ALL).findAll(xml).mapNotNull { m ->
+            val block = m.groupValues[1]
+            val type = Regex("<serviceType>(.*?)</serviceType>").find(block)?.groupValues?.get(1)?.trim()?.take(120) ?: return@mapNotNull null
+            val raw = Regex("<controlURL>(.*?)</controlURL>").find(block)?.groupValues?.get(1)?.trim() ?: return@mapNotNull null
+            val abs = Regex("^http://([^/:]+)(?::(\\d+))?(/.*)?$").matchEntire(raw)
+            val path = abs?.groupValues?.get(3)?.ifEmpty { "/" } ?: raw
+            if (!Regex("^/[\\x21-\\x7e]{0,199}$").matches(path)) return@mapNotNull null
+            val port = abs?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }?.toIntOrNull()
+            buildMap<String, Any?> { put("type", type); put("controlURL", path); if (port != null) put("port", port) }
+        }.take(20).toList()
         return mapOf(
+            "services" to controls.ifEmpty { null },
             "friendlyName" to tag("friendlyName"),
             "manufacturer" to tag("manufacturer"),
             "modelName" to tag("modelName"),

@@ -16,7 +16,7 @@ export const TV: RawDevice = {
   lan: {
     host: '192.168.0.20',
     services: [{ type: '_googlecast._tcp', port: 8009, txt: { md: 'Chromecast' } }, { type: '_http._tcp', port: 8080 }],
-    ssdp: { st: ['urn:schemas-upnp-org:device:MediaRenderer:1'], location: 'http://192.168.0.20:49152/d.xml', description: { manufacturer: 'ACME', modelName: 'TV 5', serviceTypes: ['urn:schemas-upnp-org:service:AVTransport:1'] } },
+    ssdp: { st: ['urn:schemas-upnp-org:device:MediaRenderer:1'], location: 'http://192.168.0.20:49152/d.xml', description: { manufacturer: 'ACME', modelName: 'TV 5', serviceTypes: ['urn:schemas-upnp-org:service:AVTransport:1'], services: [{ type: 'urn:schemas-upnp-org:service:RenderingControl:1', controlURL: '/upnp/control/RenderingControl1', port: 9197 }] } },
   },
 };
 

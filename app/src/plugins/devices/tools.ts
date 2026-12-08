@@ -220,13 +220,16 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
     run: (p, ctx) => probe(ctx, 'audio', p.deviceRef, p.refresh, (addr) => backend.probeAudio(addr)),
   };
 
+  const upnpInfo = (ssdp?: { location?: string; description?: { services?: { type: string; controlURL: string; port?: number }[] } }) =>
+    ssdp?.location ? { location: clean(ssdp.location, 200).length ? ssdp.location.slice(0, 200) : undefined, services: ssdp.description?.services?.map((x) => ({ type: x.type, controlURL: x.controlURL, port: x.port ?? locationPort(ssdp.location!) })) } : undefined;
+
   const probeHttp: Tool<{ deviceRef?: string; refresh?: boolean }> = {
     name: 'devices.probe_http',
     label: 'Consultar portas HTTP (rede local)',
     doing: 'Consultando o dispositivo na rede',
     keepOutOfMemory: true,
     description:
-      'Faz um GET só de leitura em cada porta que um dispositivo da rede local anunciou (mDNS/SSDP), no máximo 4, e devolve status, servidor e título da página. ' +
+      'Faz um GET só de leitura em cada porta que um dispositivo da rede local anunciou (mDNS/SSDP), no máximo 4, e devolve status, servidor e título da página, mais o location SSDP e os serviços UPnP (tipo e controlURL) quando houver. ' +
       'Não envia corpo, não segue redirecionamentos e só fala com endereço privado. Para mudar algo use devices.http_call (pede aprovação).',
     parameters: { type: 'object', properties: { deviceRef: refParam, refresh: refreshParam }, required: ['deviceRef'] },
     async run(p, ctx) {
@@ -250,7 +253,7 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
       await b.observe(d.ref, 'http', { probes } satisfies HttpProbe);
       await b.explored(d.ref, 'http', probes.some((x) => x.result.status === 'ok') ? 'ok' : 'failed');
       ctx.notifyChanged();
-      return { ok: true, reply: json({ deviceRef: d.ref, probe: 'http', cached: false, probes: probes.map((x) => ({ port: x.port, path: x.path, status: x.result.status, httpStatus: x.result.httpStatus, server: x.result.headers.server ? clean(x.result.headers.server, 60) : undefined, title: x.result.title ? clean(x.result.title, 60) : undefined })), note: DEVICE_REPLIES.note }) };
+      return { ok: true, reply: json({ deviceRef: d.ref, probe: 'http', cached: false, probes: probes.map((x) => ({ port: x.port, path: x.path, status: x.result.status, httpStatus: x.result.httpStatus, server: x.result.headers.server ? clean(x.result.headers.server, 60) : undefined, title: x.result.title ? clean(x.result.title, 60) : undefined })), upnp: upnpInfo(raw.ssdp), note: DEVICE_REPLIES.note }) };
     },
   };
 
@@ -338,4 +341,9 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
   };
 
   return [discover, listConnected, inspect, probeSdp, probeGatt, probeAudio, probeHttp, lookupTool, report, listKnown, forget, ...controlTools(backend, now)];
+}
+
+function locationPort(url: string): number {
+  const m = /^https?:\/\/[^/:]+(?::(\d+))?/.exec(url);
+  return m?.[1] ? Number(m[1]) : 80;
 }

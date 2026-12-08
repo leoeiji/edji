@@ -31,7 +31,7 @@ export type RawDevice = {
 
 /** One mDNS service a LAN device announces. [txt] values are cleaned text from the device. */
 export type LanService = { type: string; port: number; txt?: Record<string, string> };
-export type LanDescription = { friendlyName?: string; manufacturer?: string; modelName?: string; modelNumber?: string; deviceType?: string; serviceTypes?: string[] };
+export type LanDescription = { friendlyName?: string; manufacturer?: string; modelName?: string; modelNumber?: string; deviceType?: string; serviceTypes?: string[]; services?: { type: string; controlURL: string; port?: number }[] };
 export type LanInfo = {
   /** The IP on the local network. Never shown to the model. */
   host: string;
