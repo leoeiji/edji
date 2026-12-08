@@ -23,7 +23,8 @@ class DeviceRulesTest {
     }
 
     @Test fun cleansTextFromHardware() {
-        assertEquals("Fone X", DeviceRules.cleanText("Fone X\n<script>"))
+        assertEquals("Fone Xscript", DeviceRules.cleanText("Fone X\n<script>"))
+        assertFalse(DeviceRules.cleanText("a\nb<>").any { it == '\n' || it == '<' })
         assertEquals(10, DeviceRules.cleanText("x".repeat(100), 10).length)
     }
 
