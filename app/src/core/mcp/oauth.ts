@@ -45,9 +45,15 @@ export type McpOAuthDeps = {
   listen(): Promise<number>;
   awaitCallback(timeoutMs: number): Promise<Record<string, string>>;
   cancel(): void;
+  /** The client the person pre-registered for this server (Client ID/secret/scopes in Editar), or null. */
+  loadClient(serverId: string): Promise<McpClientConfig | null>;
+  saveClient(serverId: string, config: McpClientConfig | null): Promise<void>;
   openUrl(url: string): Promise<void>;
   now(): number;
 };
+
+/** A client the person registered by hand (Google Cloud, for one): stored in the secure store. */
+export type McpClientConfig = { clientId: string; clientSecret: string | null; scopes: string[] };
 
 export type OAuthMetadata = {
   /** Canonical server URL, sent as `resource`. */
@@ -58,6 +64,8 @@ export type OAuthMetadata = {
   registrationEndpoint: string | null;
   /** Scopes to ask for: the server's challenge first, else what it supports. Empty = ask for none. */
   scopes: string[];
+  /** Pre-registered client: used instead of dynamic registration. */
+  client?: { clientId: string; clientSecret: string | null };
 };
 
 export type ProbeResult =
@@ -70,6 +78,8 @@ export const OAUTH_ERRORS = {
   noOauth: 'O servidor pede login, mas não diz como entrar (sem metadados OAuth). Use um token.',
   noPkce: 'O servidor de login não aceita PKCE S256, que o Edji exige.',
   noRegistration: 'O servidor de login não deixa o Edji se registrar sozinho. Use um token.',
+  noClient: 'Esse servidor não deixa o Edji se registrar sozinho. Em Editar, informe o Client ID (e o secret) de um cliente OAuth seu e entre de novo.',
+  noDiscovery: 'O servidor não diz como entrar com login. Use um token.',
   badEndpoint: 'O servidor de login mandou um endereço que não é https.',
   denied: 'O login foi recusado.',
   mismatch: 'O retorno do login não confere. Tente de novo.',
@@ -161,7 +171,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
  * token: anything but 401 means no OAuth is needed (open, or the person's own
  * token will do). A 401 starts the discovery.
  */
-export async function probeAuth(url: string, fetchFn: typeof globalThis.fetch): Promise<ProbeResult> {
+export async function probeAuth(url: string, fetchFn: typeof globalThis.fetch, opts: { force?: boolean } = {}): Promise<ProbeResult> {
   let res: Response;
   try {
     res = await fetchFn(url, {
@@ -177,10 +187,14 @@ export async function probeAuth(url: string, fetchFn: typeof globalThis.fetch): 
   } catch {
     return { kind: 'unsupported', reason: OAUTH_ERRORS.unreachable };
   }
-  if (res.status !== 401) return { kind: 'open' };
+  const unauthorized = res.status === 401;
+  // Without a 401 the server may still do OAuth (Google's lists tools without a token): `force`, from the
+  // person tapping "Entrar com login", goes on to the metadata anyway.
+  if (!unauthorized && !opts.force) return { kind: 'open' };
   const challenge = parseChallenge(res.headers.get('www-authenticate'));
   const found = await discover(url, challenge, fetchFn);
-  return 'reason' in found ? { kind: 'unsupported', reason: found.reason } : { kind: 'oauth', metadata: found };
+  if ('reason' in found) return { kind: 'unsupported', reason: unauthorized ? found.reason : OAUTH_ERRORS.noDiscovery };
+  return { kind: 'oauth', metadata: found };
 }
 
 /** Protected resource → authorization server → endpoints. */
@@ -221,6 +235,43 @@ export async function discover(url: string, challenge: BearerChallenge, fetchFn:
   };
 }
 
+// Google
+
+/** Google's authorization server: no dynamic registration, no `resource`, refresh tokens only with `access_type=offline`. */
+export function isGoogleIssuer(issuer: string): boolean {
+  try {
+    const h = new URL(issuer).hostname;
+    return h === 'accounts.google.com' || h.endsWith('.googleapis.com');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What Gmail's metadata lists is every Gmail scope (up to full `mail.google.com`),
+ * so the Edji never asks for "all": these three are what the Gmail MCP doc names.
+ */
+export const GOOGLE_DEFAULT_SCOPES = [
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/gmail.modify',
+  'https://www.googleapis.com/auth/gmail.compose',
+];
+
+/** Puts the person's client and scopes into the discovered metadata (before the consent sheet). */
+export function applyClient(meta: OAuthMetadata, cfg: McpClientConfig | null): OAuthMetadata {
+  let scopes = meta.scopes;
+  if (cfg?.scopes.length) scopes = cfg.scopes;
+  else if (isGoogleIssuer(meta.issuer)) scopes = GOOGLE_DEFAULT_SCOPES;
+  return { ...meta, scopes, ...(cfg?.clientId ? { client: { clientId: cfg.clientId, clientSecret: cfg.clientSecret } } : {}) };
+}
+
+/** Extra authorization parameters some servers need. */
+function extraAuthParams(issuer: string): Record<string, string> {
+  return isGoogleIssuer(issuer) ? { access_type: 'offline', prompt: 'consent' } : {};
+}
+
+const resourceParam = (issuer: string, resource: string): Record<string, string> => (isGoogleIssuer(issuer) ? {} : { resource });
+
 // Registration and sign-in
 
 export function redirectUri(port: number): string {
@@ -257,7 +308,7 @@ export async function registerClient(
   return { clientId: body.client_id, clientSecret: typeof body.client_secret === 'string' && body.client_secret ? body.client_secret : null };
 }
 
-export function authorizeUrl(p: { endpoint: string; clientId: string; redirect: string; challenge: string; state: string; resource: string; scopes: string[] }): string {
+export function authorizeUrl(p: { endpoint: string; clientId: string; redirect: string; challenge: string; state: string; resource: string | null; scopes: string[]; extra?: Record<string, string> }): string {
   const q: Record<string, string> = {
     response_type: 'code',
     client_id: p.clientId,
@@ -265,7 +316,8 @@ export function authorizeUrl(p: { endpoint: string; clientId: string; redirect: 
     code_challenge: p.challenge,
     code_challenge_method: 'S256',
     state: p.state,
-    resource: p.resource,
+    ...(p.resource ? { resource: p.resource } : {}),
+    ...p.extra,
   };
   if (p.scopes.length) q.scope = p.scopes.join(' ');
   const sep = p.endpoint.includes('?') ? '&' : '?';
@@ -319,7 +371,8 @@ export async function signIn(serverId: string, meta: OAuthMetadata, deps: McpOAu
     const callback = deps.awaitCallback(SIGN_IN_TIMEOUT_MS);
     const redirect = redirectUri(port);
     let client: { clientId: string; clientSecret: string | null };
-    if (prev && prev.redirectUri === redirect && prev.issuer === meta.issuer) client = { clientId: prev.clientId, clientSecret: prev.clientSecret };
+    if (meta.client) client = meta.client;
+    else if (prev && prev.redirectUri === redirect && prev.issuer === meta.issuer) client = { clientId: prev.clientId, clientSecret: prev.clientSecret };
     else {
       if (!meta.registrationEndpoint) {
         deps.cancel();
@@ -328,7 +381,7 @@ export async function signIn(serverId: string, meta: OAuthMetadata, deps: McpOAu
       client = await registerClient(deps.fetch, meta.registrationEndpoint, redirect, meta.scopes);
     }
     await deps.openUrl(
-      authorizeUrl({ endpoint: meta.authorizationEndpoint, clientId: client.clientId, redirect, challenge: p.challenge, state: p.state, resource: meta.resource, scopes: meta.scopes }),
+      authorizeUrl({ endpoint: meta.authorizationEndpoint, clientId: client.clientId, redirect, challenge: p.challenge, state: p.state, scopes: meta.scopes, resource: resourceParam(meta.issuer, meta.resource).resource ?? null, extra: extraAuthParams(meta.issuer) }),
     );
     const params = await callback;
     if (params.state !== p.state) return { status: 'failed', message: OAUTH_ERRORS.mismatch };
@@ -342,7 +395,7 @@ export async function signIn(serverId: string, meta: OAuthMetadata, deps: McpOAu
       code_verifier: p.verifier,
       client_id: client.clientId,
       ...(client.clientSecret ? { client_secret: client.clientSecret } : {}),
-      resource: meta.resource,
+      ...resourceParam(meta.issuer, meta.resource),
     });
     const now = deps.now();
     const record = toRecord(token, { issuer: meta.issuer, clientId: client.clientId, clientSecret: client.clientSecret, redirectUri: redirect, tokenEndpoint: meta.tokenEndpoint, resource: meta.resource }, now, null, meta.scopes);
@@ -380,7 +433,7 @@ export async function oauthAccessToken(serverId: string, deps: Pick<McpOAuthDeps
           refresh_token: rec.refreshToken as string,
           client_id: rec.clientId,
           ...(rec.clientSecret ? { client_secret: rec.clientSecret } : {}),
-          resource: rec.resource,
+          ...resourceParam(rec.issuer, rec.resource),
         });
         const next = toRecord(r, rec, deps.now(), rec, rec.scopes);
         await deps.save(serverId, next);

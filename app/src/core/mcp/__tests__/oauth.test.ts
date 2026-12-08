@@ -1,5 +1,7 @@
 import {
+  GOOGLE_DEFAULT_SCOPES,
   OAUTH_ERRORS,
+  applyClient,
   authServerCandidates,
   authorizeUrl,
   canonicalResource,
@@ -166,6 +168,8 @@ function makeDeps(routes: Routes, over: Partial<McpOAuthDeps> = {}) {
     listen: async () => 51734,
     awaitCallback: async () => ({ code: 'CODE', state: 'ST' }),
     cancel: jest.fn(),
+    loadClient: async () => null,
+    saveClient: async () => {},
     openUrl: async (u) => void opened.push(u),
     now: () => 1_000_000,
     ...over,
@@ -316,4 +320,60 @@ describe('scopeKind', () => {
     ['repo', 'other'],
     ['openid', 'read'],
   ])('%s is %s', (scope, kind) => expect(scopeKind(scope)).toBe(kind));
+});
+
+describe('Gmail-style server (no 401, no registration, own client)', () => {
+  const GMCP = 'https://gmailmcp.googleapis.com/mcp/v1';
+  const GAS = {
+    issuer: 'https://accounts.google.com',
+    authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+    token_endpoint: 'https://oauth2.googleapis.com/token',
+    code_challenge_methods_supported: ['plain', 'S256'],
+  };
+  const routes: Routes = {
+    [GMCP]: () => json({ jsonrpc: '2.0', id: 1, result: {} }),
+    'https://gmailmcp.googleapis.com/.well-known/oauth-protected-resource/mcp/v1': () =>
+      json({ resource: GMCP, authorization_servers: ['https://accounts.google.com/'], scopes_supported: ['https://mail.google.com/', 'https://www.googleapis.com/auth/gmail.readonly'] }),
+    'https://accounts.google.com/.well-known/oauth-authorization-server': () => json(GAS),
+    [GAS.token_endpoint]: () => json({ access_token: 'AT', refresh_token: 'RT', expires_in: 3599 }),
+  };
+
+  it('stays "open" without force and discovers with force', async () => {
+    const { fn } = fakeFetch(routes);
+    expect(await probeAuth(GMCP, fn)).toEqual({ kind: 'open' });
+    const r = await probeAuth(GMCP, fn, { force: true });
+    expect(r.kind).toBe('oauth');
+  });
+
+  it('with force, a server with no metadata says it does not publish a login', async () => {
+    const { fn } = fakeFetch({ [GMCP]: () => json({ result: {} }) });
+    expect(await probeAuth(GMCP, fn, { force: true })).toEqual({ kind: 'unsupported', reason: OAUTH_ERRORS.noDiscovery });
+  });
+
+  it('never asks for every scope the metadata lists: Google gets the three of the doc, or the person\'s', () => {
+    const meta: OAuthMetadata = { ...META, issuer: 'https://accounts.google.com', scopes: ['https://mail.google.com/'] };
+    expect(applyClient(meta, null).scopes).toEqual(GOOGLE_DEFAULT_SCOPES);
+    expect(applyClient(meta, { clientId: 'x', clientSecret: null, scopes: ['a'] }).scopes).toEqual(['a']);
+    expect(applyClient({ ...META }, null).scopes).toEqual(['read']);
+  });
+
+  it('signs in with the own client: no registration, secret in the exchange, offline access, no resource', async () => {
+    const { deps, store, opened, calls } = makeDeps(routes);
+    const meta = applyClient(
+      { resource: GMCP, issuer: GAS.issuer, authorizationEndpoint: GAS.authorization_endpoint, tokenEndpoint: GAS.token_endpoint, registrationEndpoint: null, scopes: [] },
+      { clientId: 'my.apps.googleusercontent.com', clientSecret: 'S3', scopes: [] },
+    );
+    const r = await signIn('gmail', meta, deps);
+    expect(r.status).toBe('ok');
+    const u = new URL(opened[0]);
+    expect(u.searchParams.get('client_id')).toBe('my.apps.googleusercontent.com');
+    expect(u.searchParams.get('access_type')).toBe('offline');
+    expect(u.searchParams.get('prompt')).toBe('consent');
+    expect(u.searchParams.has('resource')).toBe(false);
+    expect(u.searchParams.get('scope')).toBe(GOOGLE_DEFAULT_SCOPES.join(' '));
+    const body = Object.fromEntries(new URLSearchParams(String(calls.find((c) => c.url === GAS.token_endpoint)!.init!.body)));
+    expect(body).toMatchObject({ client_id: 'my.apps.googleusercontent.com', client_secret: 'S3', code_verifier: 'VER' });
+    expect(body.resource).toBeUndefined();
+    expect(store.get('gmail')).toMatchObject({ accessToken: 'AT', refreshToken: 'RT', clientSecret: 'S3' });
+  });
 });

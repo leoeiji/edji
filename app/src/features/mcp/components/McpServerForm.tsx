@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Actions, Button, Stack, Text, TextField, useBackHandler } from '@/ui';
 
-export type ServerDraft = { name: string; url: string; token: string };
+export type ServerDraft = { name: string; url: string; token: string; clientId: string; clientSecret: string; scopes: string };
 
 type Props = {
   initial: ServerDraft;
@@ -62,6 +62,41 @@ export function McpServerForm({ initial, tokenHint, editing, onSave, onCancel }:
         autoCapitalize="none"
         autoCorrect={false}
         placeholder={editing ? 'Deixe vazio para manter o atual' : 'Opcional'}
+      />
+      <TextField
+        label="Client ID do login (opcional)"
+        hint={
+          <Text variant="caption" color="muted">
+            Só para servidores que não deixam o Edji se registrar sozinho, como o Gmail. Crie um cliente OAuth do tipo Desktop no seu projeto.
+          </Text>
+        }
+        value={draft.clientId}
+        onChangeText={set('clientId')}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={editing ? 'Deixe vazio para manter o atual' : 'xxxx.apps.googleusercontent.com'}
+      />
+      <TextField
+        label="Client secret do login"
+        value={draft.clientSecret}
+        onChangeText={set('clientSecret')}
+        secret
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder={editing ? 'Deixe vazio para manter o atual' : 'Opcional'}
+      />
+      <TextField
+        label="Escopos do login"
+        hint={
+          <Text variant="caption" color="muted">
+            Separados por espaço. Vazio usa os do servidor (no Gmail: ler, modificar e compor).
+          </Text>
+        }
+        value={draft.scopes}
+        onChangeText={set('scopes')}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder="Opcional"
       />
       {error && (
         <Text accessibilityRole="alert" color="danger">

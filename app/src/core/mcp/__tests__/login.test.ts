@@ -39,6 +39,8 @@ function setup(opts: { callError?: unknown; unauthorizedUntilSignedIn?: boolean 
     listen: async () => 5000,
     awaitCallback: async () => ({ code: 'X', state: 'S' }),
     cancel: () => {},
+    loadClient: async () => null,
+    saveClient: async () => {},
     openUrl: async () => {},
     now: () => 1_000,
   };
