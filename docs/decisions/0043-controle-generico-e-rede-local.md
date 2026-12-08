@@ -19,7 +19,7 @@ Com a 0042 o agente descobre o que um dispositivo oferece, mas não pode usá-lo
 Já existe: o gatilho `bluetooth` (conectou/desconectou) das rotinas (ADR 0005) e o `SignalLog` (0018). Não criei gatilho novo. O que faltava era ligar a exploração a isso: `devices.report` agora indica o caminho (`routines.find_target` acha o aparelho pelo nome) e a skill `devices.explore` o cita. Controle **não** é ação de rotina (`routineAction` ausente, e as tools recusam origem que não seja chat ou voz): uma rotina só pode ter ações que já existem.
 
 ### 3. Controle genérico (fase 2)
-Primitivas sem conhecimento de modelo: `devices.gatt_write`, `gatt_subscribe`, `rfcomm_send`, `rfcomm_read` e `http_call` (POST/PUT/DELETE/PATCH), mais `grant`, `revoke` e `control_log`.
+Primitivas sem conhecimento de modelo: `devices.gatt_write`, `gatt_subscribe`, `rfcomm_send`, `rfcomm_read` e `http_call` (POST/PUT/DELETE/PATCH), `ws_call` (WebSocket ws/wss, porta anunciada, até 8 textos e 2 KB, leitura de até 15 s; wss aceita certificado autoassinado só em IPv4 privado), mais `grant`, `revoke` e `control_log`.
 - **Aprovação**: toda chamada pede aprovação (`needsApproval`) a menos que aquele alvo exato (`gatt`: serviço/característica; `rfcomm`: UUID; `http`: método, porta e caminho) tenha sido liberado nesse dispositivo com `devices.grant` (que sempre pede aprovação). Um `grant` de GATT vale para escrever e para ouvir. `revoke` desfaz.
 - **Só o que foi observado**: GATT só em característica que o `probe_gatt` mostrou com a propriedade certa; RFCOMM só em dispositivo pareado cujo SDP listou o UUID; HTTP só em porta anunciada por mDNS/SSDP.
 - **Limites**: até 128 bytes por comando, 30 s de escuta (50 eventos), 256 bytes lidos por RFCOMM, corpo HTTP até 2 KB, cabeçalhos só Content-Type, Accept e SOAPAction, 1 comando por segundo por dispositivo, timeout em tudo, cancelamento pelo turno.
@@ -32,7 +32,7 @@ Primitivas sem conhecimento de modelo: `devices.gatt_write`, `gatt_subscribe`, `
 - **mDNS** por `NsdManager` em 15 tipos de serviço fixos, resolvendo um de cada vez; só chaves TXT que descrevem o produto (`md`, `model`, `am`…), nunca ids ou MACs. **SSDP** por M-SEARCH multicast com `MulticastLock`; a descrição UPnP só é buscada no host que respondeu. Tabelas locais nomeiam AirPlay, Cast, HomeKit, Matter, IPP, MediaRenderer, AVTransport etc.
 - **`devices.probe_http`**: um GET por porta anunciada (até 4), sem redirecionamento, devolve status, servidor e título.
 - **HTTP** por `Socket` com HTTP/1.1 escrito à mão (`LanExplorer.request`), para não afrouxar a política de tráfego sem criptografia do Android. Só IPv4 privado (RFC 1918 e link-local); qualquer outro host é recusado nos dois lados (`isPrivateHost`).
-- O IP nunca vai ao modelo; só `deviceRef`, nome e o que o aparelho anuncia. Dispositivos da rede não são gravados no scan; só quando explorados.
+- O IP e o MAC não vão ao modelo por conta própria; só `deviceRef`, nome e o que o aparelho anuncia. Exceção (emenda): quando a pessoa pergunta o IP ou o MAC do aparelho dela, `devices.address` devolve; a tela Dispositivos também mostra. É a rede dela, e recusar só atrapalha. Dispositivos da rede não são gravados no scan; só quando explorados.
 
 ## Riscos e limites
 - **Bateria e rede**: sob pedido; mDNS/SSDP duram 3–15 s.

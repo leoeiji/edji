@@ -86,6 +86,7 @@ export function DevicesView({ ctx }: { ctx: PluginContext }) {
         <BackLink label="Dispositivos" onPress={() => setDetail(null)} />
         <Section title={device.name ?? 'Sem nome'}>
           <KeyValue label="Tipo" value={device.link === 'lan' ? 'rede local' : device.link} />
+          <KeyValue label={device.address.startsWith('lan:') ? 'IP' : 'MAC'} value={device.address.replace(/^lan:/, '')} />
           <KeyValue label="Pareado" value={device.bonded ? 'sim' : 'não'} />
           <KeyValue label="Última exploração" value={when(device.lastExploredAt)} />
         </Section>

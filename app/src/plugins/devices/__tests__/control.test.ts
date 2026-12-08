@@ -222,6 +222,31 @@ describe('local network', () => {
     expect(r.r.ok).toBe(true);
   });
 
+  it('ws_call goes to an announced port, asks first and returns the messages', async () => {
+    const t = await setupDevices();
+    const ref = (await t.call('devices.discover', { transports: ['ssdp'] })).body.devices[0].deviceRef;
+    await t.call('devices.probe_http', { deviceRef: ref });
+    t.now.t += 5000;
+    const p = { deviceRef: ref, port: 8080, secure: true, path: '/api/v2/channels?name=ZWRqaQ==', send: ['{"a":1}'], readSeconds: 10 };
+    expect(await t.needs('devices.ws_call', p)).toBe(true);
+    const ok = await t.call('devices.ws_call', p);
+    expect(ok.r.ok).toBe(true);
+    expect(ok.body.messages[0]).toContain('token');
+    expect(t.calls).toContain('ws:wss:192.168.0.20:8080/api/v2/channels?name=ZWRqaQ==:{"a":1}');
+    t.now.t += 5000;
+    expect((await t.call('devices.ws_call', { ...p, port: 22 })).r.ok).toBe(false);
+    expect((await t.call('devices.ws_call', { ...p, path: 'x' })).r.ok).toBe(false);
+    expect((await t.call('devices.ws_call', { ...p, send: ['x'.repeat(3000)] })).r.ok).toBe(false);
+  });
+
+  it('address returns the LAN IP only through devices.address', async () => {
+    const t = await setupDevices();
+    const ref = (await t.call('devices.discover', { transports: ['ssdp'] })).body.devices[0].deviceRef;
+    const { body } = await t.call('devices.address', { deviceRef: ref });
+    expect(body).toMatchObject({ kind: 'ip', address: '192.168.0.20' });
+    expect(JSON.stringify((await t.call('devices.inspect', { deviceRef: ref })).body)).not.toContain('192.168.0.20');
+  });
+
   it('refuses a LAN device whose host is not private', async () => {
     const t = await setupDevices({ discover: async () => ({ status: 'ok', devices: [{ ...TV, lan: { ...TV.lan!, host: '8.8.8.8' } }] }) });
     const ref = (await t.call('devices.discover', { transports: ['mdns'] })).body.devices[0].deviceRef;

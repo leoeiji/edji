@@ -1,5 +1,5 @@
 import { EdjiAssistant } from '../../../modules/edji-assistant';
-import type { DeviceBackend, DiscoverOptions, HttpResult, ProbeStatus, RawDevice } from './types';
+import type { DeviceBackend, DiscoverOptions, HttpResult, WsResult, ProbeStatus, RawDevice } from './types';
 
 type Found = { status: ProbeStatus; devices: RawDevice[] };
 
@@ -40,6 +40,9 @@ export const NATIVE_BACKEND: DeviceBackend = {
   },
   async http(request): Promise<HttpResult> {
     return (await EdjiAssistant?.httpRequest?.(request)) ?? { status: 'unavailable', headers: {}, bytes: 0 };
+  },
+  async ws(request): Promise<WsResult> {
+    return (await EdjiAssistant?.wsRequest?.(request)) ?? { status: 'unavailable', messages: [], sent: 0, bytes: 0 };
   },
   async cancel() {
     await EdjiAssistant?.cancelDeviceProbes?.();

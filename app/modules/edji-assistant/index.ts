@@ -227,6 +227,8 @@ type DevicesNative = {
   rfcomm(address: string, uuid: string, sendHex: string | null, readBytes: number, readSeconds: number, timeoutMs: number): Promise<import('../../src/plugins/devices/types').RfcommResult>;
   /** Plain HTTP/1.1 over a socket to a private address; anything else comes back `rejected`. */
   httpRequest(request: import('../../src/plugins/devices/types').HttpRequest): Promise<import('../../src/plugins/devices/types').HttpResult>;
+  /** WebSocket to a private address; anything else comes back `rejected`. */
+  wsRequest(request: import('../../src/plugins/devices/types').WsRequest): Promise<import('../../src/plugins/devices/types').WsResult>;
   cancelDeviceProbes(): Promise<void>;
 };
 

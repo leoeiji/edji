@@ -257,6 +257,24 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
     },
   };
 
+  const address: Tool<{ deviceRef?: string }> = {
+    name: 'devices.address',
+    label: 'Endereço do dispositivo',
+    doing: 'Lendo o endereço do dispositivo',
+    readOnly: true,
+    keepOutOfMemory: true,
+    description:
+      'Devolve o endereço do dispositivo: o IP, se for da rede local, ou o MAC, se for Bluetooth. Use SÓ quando a pessoa pedir o IP ou o MAC do aparelho dela; ' +
+      'é a rede dela, então responda sem rodeio. Não use por conta própria, não ponha em rotina nem em memória, e o deviceRef continua sendo a identidade nas outras tools.',
+    parameters: { type: 'object', properties: { deviceRef: refParam }, required: ['deviceRef'] },
+    async run(p, ctx) {
+      const d = await withDevice(ctx, p.deviceRef);
+      if (!d) return { ok: false, reply: DEVICE_REPLIES.noRef };
+      const lan = d.address.startsWith('lan:');
+      return { ok: true, reply: json({ deviceRef: d.ref, name: d.name ? clean(d.name) : null, kind: lan ? 'ip' : 'mac', address: lan ? d.address.slice(4) : d.address }) };
+    },
+  };
+
   const lookupTool: Tool<{ query?: string }> = {
     name: 'devices.lookup',
     label: 'Consultar tabela de protocolos',
@@ -340,7 +358,7 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
     },
   };
 
-  return [discover, listConnected, inspect, probeSdp, probeGatt, probeAudio, probeHttp, lookupTool, report, listKnown, forget, ...controlTools(backend, now)];
+  return [discover, listConnected, inspect, probeSdp, probeGatt, probeAudio, probeHttp, address, lookupTool, report, listKnown, forget, ...controlTools(backend, now)];
 }
 
 function locationPort(url: string): number {

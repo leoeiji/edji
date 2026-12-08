@@ -54,6 +54,23 @@ class DeviceRulesTest {
         assertEquals(9197, s[1]["port"])
     }
 
+    @Test fun webSocketFramesRoundTrip() {
+        val mask = byteArrayOf(1, 2, 3, 4)
+        val text = "{\"event\":\"ms.channel.connect\"}".toByteArray()
+        val enc = DeviceRules.wsEncode(1, text, mask)
+        val dec = DeviceRules.wsDecode(enc, enc.size)!!
+        assertEquals(1, dec.opcode)
+        assertArrayEquals(text, dec.payload)
+        assertEquals(enc.size, dec.consumed)
+        assertNull(DeviceRules.wsDecode(enc, enc.size - 1))
+        val big = ByteArray(300) { 7 }
+        val encBig = DeviceRules.wsEncode(2, big, mask)
+        assertEquals(300, DeviceRules.wsDecode(encBig, encBig.size)!!.payload.size)
+        // an unmasked server frame with a 3-byte text
+        val server = byteArrayOf(0x81.toByte(), 3, 'a'.code.toByte(), 'b'.code.toByte(), 'c'.code.toByte())
+        assertEquals("abc", DeviceRules.wsText(DeviceRules.wsDecode(server, server.size)!!.payload))
+    }
+
     @Test fun readsAUpnpDescription() {
         val xml = "<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Sala</friendlyName>" +
             "<manufacturer>ACME</manufacturer><modelName>TV 5</modelName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType></service></serviceList></device></root>"

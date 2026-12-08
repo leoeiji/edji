@@ -33,7 +33,7 @@ export type RawDevice = {
 export type LanService = { type: string; port: number; txt?: Record<string, string> };
 export type LanDescription = { friendlyName?: string; manufacturer?: string; modelName?: string; modelNumber?: string; deviceType?: string; serviceTypes?: string[]; services?: { type: string; controlURL: string; port?: number }[] };
 export type LanInfo = {
-  /** The IP on the local network. Never shown to the model. */
+  /** The IP on the local network. Reaches the model only through `devices.address`, when the person asks. */
   host: string;
   services: LanService[];
   ssdp?: { st?: string[]; server?: string; location?: string; description?: LanDescription };
@@ -75,6 +75,9 @@ export type RfcommResult = { status: ProbeStatus | 'rejected'; sent: number; rec
 export type HttpRequest = { host: string; port: number; method: string; path: string; headers?: Record<string, string>; body?: string; timeoutMs: number };
 export type HttpResult = { status: ProbeStatus | 'rejected'; httpStatus?: number; headers: Record<string, string>; title?: string; bodyPreview?: string; bytes: number };
 
+export type WsRequest = { host: string; port: number; secure: boolean; path: string; send: string[]; readMessages: number; readMillis: number; timeoutMs: number };
+export type WsResult = { status: ProbeStatus | 'rejected'; messages: string[]; sent: number; bytes: number; closeCode?: number };
+
 export type DiscoverOptions = { transports: Transport[]; seconds: number; include: Array<'bonded' | 'connected' | 'nearby'> };
 
 /** What the native side offers. Every call has its own timeout and `cancel()` stops what is running. */
@@ -91,6 +94,8 @@ export interface DeviceBackend {
   rfcomm(address: string, uuid: string, sendHex: string | null, readBytes: number, readSeconds: number, timeoutMs: number): Promise<RfcommResult>;
   /** Plain HTTP/1.1 to a private address only; the native side refuses anything else. */
   http(request: HttpRequest): Promise<HttpResult>;
+  /** WebSocket (ws or wss) to a private address only: handshake, send the texts, read messages for a while, close. */
+  ws(request: WsRequest): Promise<WsResult>;
   cancel(): Promise<void>;
 }
 
