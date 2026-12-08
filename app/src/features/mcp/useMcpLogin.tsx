@@ -30,7 +30,8 @@ export function useMcpLogin(): { start(serverId: string, hooks?: Hooks): Promise
     const server = await getServer(await getDb(), serverId);
     if (!server || mine !== attempt.current) return;
     setState({ phase: 'planning', server });
-    const plan = await planLogin(server);
+    // "Entrar com login" is the person asking: go on even if the server answered without a 401. Only the add flow (onOpen) stays quiet.
+    const plan = await planLogin(server, undefined, { force: !h.onOpen });
     if (mine !== attempt.current) return;
     if (plan.kind === 'oauth') setState({ phase: 'consent', server, metadata: plan.metadata });
     else if (plan.kind === 'open') {

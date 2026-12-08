@@ -6,7 +6,7 @@ import { addServer, updateServer } from '@/core/mcp/store';
 import { refreshServerTools } from '@/core/mcp/tools';
 import { Card, Icon, ListItem, Screen, Section, Text } from '@/ui';
 import { McpServerForm, type ServerDraft } from './components/McpServerForm';
-import { logoutServer } from '@/core/mcp/login';
+import { logoutServer, saveClientConfig } from '@/core/mcp/login';
 import { ServerDetail } from './components/ServerDetail';
 import { useMcp, type McpServerWithTools } from './useMcp';
 import { useMcpLogin } from './useMcpLogin';
@@ -38,14 +38,17 @@ export function McpScreen() {
       if (editing) {
         await updateServer(db, editing.id, draft);
         if (draft.token.trim()) await DEFAULT_MCP_DEPS.saveToken(editing.id, draft.token);
+        await saveClientConfig(editing.id, draft);
         setMode({ kind: 'detail', id: editing.id });
         return null;
       }
       const server = await addServer(db, draft);
       await DEFAULT_MCP_DEPS.saveToken(server.id, draft.token);
+      await saveClientConfig(server.id, draft);
       setMode({ kind: 'detail', id: server.id });
       // No token: the server may want a login (ADR 0038). The sheet asks; a server that is open goes straight to the list.
       if (draft.token.trim()) void refresh(server.id);
+      else if (draft.clientId.trim()) void login.start(server.id); // own client: the person wants the login
       else void login.start(server.id, { onOpen: () => void refresh(server.id) });
       return null;
     } catch (e) {
@@ -57,8 +60,8 @@ export function McpScreen() {
 
   if (mode.kind === 'form') {
     const initial: ServerDraft = mode.editing
-      ? { name: mode.editing.name, url: mode.editing.url, token: '' }
-      : { name: mode.preset?.name ?? '', url: mode.preset?.url ?? '', token: '' };
+      ? { name: mode.editing.name, url: mode.editing.url, token: '', clientId: '', clientSecret: '', scopes: '' }
+      : { name: mode.preset?.name ?? '', url: mode.preset?.url ?? '', token: '', clientId: '', clientSecret: '', scopes: '' };
     return (
       <Screen>
         {login.element}

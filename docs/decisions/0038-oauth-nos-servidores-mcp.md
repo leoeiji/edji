@@ -17,6 +17,16 @@ Servidores MCP remotos como Linear e Notion não aceitam token colado: usam OAut
 - **Consentimento (Figma 10 · B):** a folha `LoginSheet` abre antes do navegador, na tela MCP (ao adicionar um servidor sem token, ou em "Entrar com login"/"Entrar de novo") e no chat. Ela mostra o domínio, o que o Edji vai poder (os escopos pedidos, rotulados Ler/Escrever por palavra do nome, nunca por palpite do que fazem) e o que continua com a pessoa. Servidor sem escopos diz isso. A tela do servidor ganha o recibo (permissões, quando entrou, onde o acesso fica) e "Desconectar", que tira o login e mantém o servidor e o acesso de cada ferramenta.
 - Ferramentas continuam entrando `off`; o login não liga nada.
 
+## Emenda: servidor sem 401 e cliente próprio (Gmail)
+
+O MCP oficial do Gmail (`https://gmailmcp.googleapis.com/mcp/v1`) lista as ferramentas sem token (nenhum 401), não tem registro dinâmico e exige um cliente OAuth da própria pessoa.
+
+- **Entrar sem 401:** "Entrar com login" (`planLogin` com `force`) segue para os metadados mesmo sem 401: `/.well-known/oauth-protected-resource/<caminho>` e depois o servidor de autorização. Só o fluxo de adicionar servidor (`onOpen`) continua quieto quando não há 401. Sem metadados, "O servidor não diz como entrar".
+- **Cliente pré-registrado:** Editar ganha Client ID, Client secret e Escopos (opcionais). Ficam no `expo-secure-store` (`mcp_oauthclient_<id>`), saem junto com o servidor. Com Client ID, a descoberta é forçada e o registro dinâmico não roda; sem Client ID e sem `registration_endpoint`, o erro manda a pessoa para Editar.
+- **Escopos:** o campo vence; sem ele valem os do desafio 401 ou `scopes_supported`. Para o Google (`accounts.google.com`) o padrão são `gmail.readonly`, `gmail.modify` e `gmail.compose`, porque os metadados listam tudo, até `mail.google.com`.
+- **Particularidades do Google:** a autorização leva `access_type=offline` e `prompt=consent` (senão não vem refresh token) e **não** leva `resource` (RFC 8707 não é do Google). O cliente deve ser **Desktop app** com "Use this client for an AI-powered agent" marcado: só o Desktop aceita o retorno em `127.0.0.1` com porta qualquer. O secret entra no `client_secret` da troca e da renovação.
+- **Não verificado:** a troca real com o Google (se ele aceita o cliente Desktop com a porta do listener e o `resource` ausente) só se confirma em aparelho.
+
 ## Fora do escopo
 
-Cliente OAuth pré-registrado ou ID de metadados de cliente (CIMD), login sem navegador (device flow), `client_secret_basic`, ver o e-mail da conta (o servidor não precisa dar), revogar o token no servidor ao desconectar (RFC 7009), a direção A (linha do tempo com detalhes técnicos) e continuar a mesma resposta depois do login.
+ID de metadados de cliente (CIMD), login sem navegador (device flow), `client_secret_basic`, ver o e-mail da conta (o servidor não precisa dar), revogar o token no servidor ao desconectar (RFC 7009), a direção A (linha do tempo com detalhes técnicos) e continuar a mesma resposta depois do login.

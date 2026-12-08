@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { DEFAULT_MCP_DEPS, type McpDeps } from './deps';
-import { needsLogin, probeAuth, signIn, type McpOAuthRecord, type OAuthMetadata } from './oauth';
+import { OAUTH_ERRORS, applyClient, needsLogin, probeAuth, signIn, type McpOAuthRecord, type OAuthMetadata } from './oauth';
 import { closeMcpSessions, refreshServerTools } from './tools';
 import { setServerAuth, type McpServer } from './store';
 
@@ -8,9 +8,32 @@ import { setServerAuth, type McpServer } from './store';
 export type LoginPlan = { kind: 'open' } | { kind: 'oauth'; metadata: OAuthMetadata } | { kind: 'unsupported'; reason: string };
 
 /** Asks the server how it wants the login, over the network (step 1 of the flow, before any browser). */
-export async function planLogin(server: Pick<McpServer, 'url'>, deps: McpDeps = DEFAULT_MCP_DEPS): Promise<LoginPlan> {
+export async function planLogin(
+  server: Pick<McpServer, 'url'> & { id?: string },
+  deps: McpDeps = DEFAULT_MCP_DEPS,
+  opts: { force?: boolean } = {},
+): Promise<LoginPlan> {
   if (!deps.oauth) return { kind: 'unsupported', reason: 'O login só funciona no app Android.' };
-  return probeAuth(server.url, deps.oauth.fetch);
+  const cfg = server.id ? await deps.oauth.loadClient(server.id) : null;
+  // A client the person registered means they want the login: no 401 needed.
+  const probed = await probeAuth(server.url, deps.oauth.fetch, { force: opts.force || cfg !== null });
+  if (probed.kind !== 'oauth') return probed;
+  const metadata = applyClient(probed.metadata, cfg);
+  if (!metadata.client && !metadata.registrationEndpoint) return { kind: 'unsupported', reason: OAUTH_ERRORS.noClient };
+  return { kind: 'oauth', metadata };
+}
+
+/** Saves (or, with an empty Client ID, removes) the pre-registered OAuth client of a server. */
+export async function saveClientConfig(serverId: string, input: { clientId: string; clientSecret: string; scopes: string }, deps: McpDeps = DEFAULT_MCP_DEPS): Promise<void> {
+  const clientId = input.clientId.trim();
+  if (!clientId) return;
+  const prev = await deps.oauth?.loadClient(serverId);
+  const secret = input.clientSecret.trim();
+  await deps.oauth?.saveClient(serverId, {
+    clientId,
+    clientSecret: secret || (prev?.clientId === clientId ? prev.clientSecret : null),
+    scopes: input.scopes.split(/[\s,]+/).filter(Boolean),
+  });
 }
 
 export type LoginResult = { ok: true; refreshError: string | null } | { ok: false; denied: boolean; message: string };

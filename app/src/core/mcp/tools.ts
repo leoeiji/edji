@@ -169,4 +169,5 @@ export async function deleteServer(db: SQLiteDatabase, serverId: string, deps: M
   await removeServer(db, serverId);
   await deps.saveToken(serverId, '');
   await deps.oauth?.save(serverId, null);
+  await deps.oauth?.saveClient(serverId, null);
 }
