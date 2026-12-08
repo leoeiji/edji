@@ -5,7 +5,7 @@ import { createUserCommand, deleteUserCommand, listUserCommands, updateUserComma
 const fail = (reply: string): ToolResult => ({ ok: false, reply });
 
 /**
- * The core's tools for the person's own commands (ADR 0036). They only
+ * The core's tools for the person's own commands (ADR 0037). They only
  * write pedidos with `$ARGUMENTS`: an app action can't be created, and no
  * tool here runs a command. Not plugin tools and never `routineAction`.
  */

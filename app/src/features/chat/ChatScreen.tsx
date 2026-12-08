@@ -38,7 +38,7 @@ type Props = {
   onContext?(context: ContextNow | null): void;
   /** Each new value opens "Esta conversa": the header's ring tapped. */
   openUsage?: number;
-  /** What `/` offers in the composer (ADR 0036). */
+  /** What `/` offers in the composer (ADR 0037). */
   commands: readonly Command[];
   /** An app action typed in the composer; the shell runs it. */
   onCommand(action: CommandAction, args: string): void;

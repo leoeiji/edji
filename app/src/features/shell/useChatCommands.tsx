@@ -23,7 +23,7 @@ type Options = {
 };
 
 /**
- * What the chat's app commands do (ADR 0036): `run` for the composer, and the
+ * What the chat's app commands do (ADR 0037): `run` for the composer, and the
  * sheets some of them open (`/modelo`, `/apagar`) to render once in the shell.
  */
 export function useChatCommands({ states, conversationId, hasContext, onNew, onUsage, onDeleted }: Options): { list: readonly Command[]; run(action: CommandAction, args: string): Promise<void>; sheets: ReactNode } {

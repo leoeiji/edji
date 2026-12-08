@@ -11,7 +11,7 @@ export const COMMANDS_SCHEMA_ID = '_commands';
 /** Topic of `onChanged` when a command of the person's is created, changed or deleted. */
 export const COMMANDS_TOPIC = '_commands';
 
-/** The person's own commands (ADR 0036): prompts with `$ARGUMENTS`, on the phone only. */
+/** The person's own commands (ADR 0037): prompts with `$ARGUMENTS`, on the phone only. */
 export const COMMANDS_MIGRATIONS: Migration[] = [
   {
     version: 1,

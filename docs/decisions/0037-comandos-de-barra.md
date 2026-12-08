@@ -1,4 +1,4 @@
-# 0036: Comandos de barra no chat
+# 0037: Comandos de barra no chat
 
 - **Status:** aceita; implementada, nada verificado em aparelho
 - **Data:** 2026-12-08

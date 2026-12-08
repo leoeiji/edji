@@ -64,7 +64,7 @@ export function Shell({ onReady }: Props) {
     [go],
   );
 
-  // App commands typed in the chat composer (ADR 0036): they act here and never reach the model.
+  // App commands typed in the chat composer (ADR 0037): they act here and never reach the model.
   const commands = useChatCommands({
     states,
     conversationId,

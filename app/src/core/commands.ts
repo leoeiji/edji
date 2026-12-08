@@ -1,7 +1,7 @@
 import type { ThemeChoice } from './appearance';
 
 /**
- * Slash commands typed in the chat composer (ADR 0036), of two kinds: the
+ * Slash commands typed in the chat composer (ADR 0037), of two kinds: the
  * app's actions, which run on the phone and never reach the model, and
  * requests to the agent, from plugins or written by the person.
  */
@@ -27,7 +27,7 @@ export type PromptCommand = Base & { kind: 'prompt'; prompt: string; origin: { k
 
 export type Command = ActionCommand | PromptCommand;
 
-/** What a plugin declares in `Plugin.commands` (ADR 0036). */
+/** What a plugin declares in `Plugin.commands` (ADR 0037). */
 export type PluginCommand = { name: string; description: string; prompt: string; arg?: string };
 
 /** `surfaceId` of the `action` part that stands for a command in the conversation: it shows what was typed and the model reads the expanded text. */

@@ -20,7 +20,7 @@ export const SKILLS: Destination = { key: 'skills', title: 'Skills', group: 'age
 /** MCP servers and their tools (ADR 0013), right after Skills in the Agente group. */
 export const MCP: Destination = { key: 'mcp', title: 'MCP', group: 'agent' };
 
-/** Slash commands (ADR 0036), after MCP in the Agente group. */
+/** Slash commands (ADR 0037), after MCP in the Agente group. */
 export const COMMANDS: Destination = { key: 'commands', title: 'Comandos', group: 'agent' };
 
 /** The chat is home; the panel reaches it through the conversations, not as an item. */

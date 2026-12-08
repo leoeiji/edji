@@ -8,7 +8,7 @@ import { COMMANDS_TOPIC, listCommands, listUserCommands, type UserCommand } from
 import { PLUGINS } from '@/plugins';
 
 /**
- * Every command `/` offers (ADR 0036): the app's actions, the enabled
+ * Every command `/` offers (ADR 0037): the app's actions, the enabled
  * plugins' and the person's own, reloaded when [states] (which plugins are
  * on) or the person's commands change. [user] has the editable ones.
  */

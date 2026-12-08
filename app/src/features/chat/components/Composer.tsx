@@ -16,7 +16,7 @@ type Props = {
   onSend(text: string, attachments: Attachment[]): void;
   onStop(): void;
   onOpenSettings(): void;
-  /** The commands the box can run (ADR 0036), actions first. */
+  /** The commands the box can run (ADR 0037), actions first. */
   commands: readonly Command[];
   /** An app action was run from the box: it never becomes a message. */
   onCommand(action: CommandAction, args: string): void;

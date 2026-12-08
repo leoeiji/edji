@@ -8,7 +8,7 @@ type Props = { commands: Command[]; onPick(command: Command): void };
 const HEADERS = { action: 'AÇÕES DO APP · rodam na hora, sem modelo', prompt: 'PEDIDOS AO EDJI · o agente executa' } as const;
 
 /**
- * Suggestions above the composer while a slash command is typed (ADR 0036).
+ * Suggestions above the composer while a slash command is typed (ADR 0037).
  * The first row is what Send runs. Two groups, never mixed: the app's actions,
  * which run at once and never reach the model, and requests the agent carries out.
  */

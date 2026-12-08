@@ -24,7 +24,7 @@ const row = (c: Command, onPress?: () => void) => (
 );
 
 /**
- * Slash commands (ADR 0036): the app's actions and the plugins' requests,
+ * Slash commands (ADR 0037): the app's actions and the plugins' requests,
  * read-only, and the person's own, which they write here or ask the Edji to
  * write ("crie o comando /resumo").
  */

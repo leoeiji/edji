@@ -146,7 +146,7 @@ A sessão de voz é nativa e abre o microfone sem esperar o JS. Enquanto você f
 A versão vem só do `app/package.json`.
 
 - **Versão de teste:** `npm version X.Y.Z-rc.N` em `app/`, commit, e a tag `vX.Y.Z-rc.N`, que pode ficar na branch do PR. Ela sai como prerelease.
-- **Versão final:** `npm version X.Y.Z` e a tag `vX.Y.Z` na `main`, depois do merge.
+- **Versão final:** `npm version X.Y.Z` e a tag `vX.Y.Z` na `main`, depois do merge. Não precisa criar a tag: quando o bump chega na `main`, o workflow `tag-release.yaml` cria a tag e inicia o release (se a tag já existir, ele não faz nada). Para uma versão já na `main` sem tag, rode "Tag release" em Actions.
 
 A tag dispara o workflow de release. Ele roda os testes, compila e assina o APK e publica no GitHub Releases.
 

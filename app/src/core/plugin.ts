@@ -161,7 +161,7 @@ export type Plugin = {
   tools?: Tool<any>[];
   /** Skills the agent can load while this plugin is on (ADR 0010). Read-only for the user. */
   skills?: PluginSkill[];
-  /** Requests to the agent the person can type as `/name` while this plugin is on (ADR 0036). */
+  /** Requests to the agent the person can type as `/name` while this plugin is on (ADR 0037). */
   commands?: PluginCommand[];
   view?: PluginView;
   /** Components its tools draw in chat screens (ADR 0016). */
