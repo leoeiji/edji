@@ -1,4 +1,4 @@
-# 0040: Resposta falada no acesso rápido
+# 0041: Resposta falada no acesso rápido
 
 - **Status:** proposta; implementada, testes escritos; **nada verificado em aparelho** (rota de áudio, Bluetooth, viva-voz)
 - **Data:** 2026-12-08
