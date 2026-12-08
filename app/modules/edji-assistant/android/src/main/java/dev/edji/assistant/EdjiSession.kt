@@ -955,11 +955,8 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     }
 
     private fun openLink(link: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link))
-            .setPackage(context.packageName)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            startAssistantActivity(intent)
+            startAssistantActivity(AppLink.intent(context, link))
         } catch (e: Exception) {
             AssistantLog.log("não consegui abrir $link: ${e.javaClass.simpleName}")
         }
