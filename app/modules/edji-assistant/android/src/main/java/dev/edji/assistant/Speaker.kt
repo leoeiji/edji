@@ -163,19 +163,47 @@ object Speaker {
      */
     fun speakReply(context: Context, reply: String) {
         val app = context.applicationContext
-        val config = replyConfig(app)
-        if (!config.enabled) return
-        val audio = app.getSystemService(AudioManager::class.java)
-        val why = SpeakRules.replyReason(
-            config,
+        // A cloud voice is fetched by JS, which plays it or hands the text back to [speakReplyOnDevice].
+        if (cloudReply(app)) return
+        replyQuiet(app)?.let { return AssistantLog.log("voz: resposta: $it") }
+        val c = config(app)
+        val out = speakOnDevice(app, SpeakRules.spoken(reply), "preview", if (c.engine == SpeakRules.CLOUD) c.fallback else c.engine)
+        AssistantLog.log("voz: resposta: ${out.detail}")
+    }
+
+    /** Whether replies are read by the cloud voice (JS fetches it) rather than a device engine. */
+    fun cloudReply(context: Context): Boolean {
+        val c = config(context)
+        return replyConfig(context).enabled && c.engine == SpeakRules.CLOUD && c.cloudModel.isNotEmpty()
+    }
+
+    /** Why a reply stays unspoken now (off, route, call), or null. */
+    fun replyQuiet(context: Context): String? {
+        val audio = context.getSystemService(AudioManager::class.java)
+        return SpeakRules.replyReason(
+            replyConfig(context),
             output(audio),
             inCall = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION,
             ringerNormal = audio.ringerMode == AudioManager.RINGER_MODE_NORMAL,
         )
-        if (why != null) return AssistantLog.log("voz: resposta: $why")
-        val c = config(app)
-        val out = speakOnDevice(app, SpeakRules.spoken(reply), "preview", if (c.engine == SpeakRules.CLOUD) c.fallback else c.engine)
-        AssistantLog.log("voz: resposta: ${out.detail}")
+    }
+
+    /** Plays the cloud audio of a reply that JS fetched, if the route still allows it: `played`, `failed` or why it stayed quiet. */
+    fun playReply(context: Context, path: String): String {
+        val file = File(path)
+        val app = context.applicationContext
+        replyQuiet(app)?.let {
+            file.delete()
+            return it
+        }
+        return if (play(app, file)) "played" else "failed"
+    }
+
+    /** The cloud voice failed: the device fallback reads [reply]. Call off the main thread. */
+    fun speakReplyOnDevice(context: Context, reply: String): String {
+        val app = context.applicationContext
+        replyQuiet(app)?.let { return it }
+        return speakOnDevice(app, SpeakRules.spoken(reply), "preview", config(app).fallback).detail
     }
 
     /** Cuts the speech now (a new turn, the session closing). */

@@ -325,6 +325,14 @@ type RoutinesNative = {
   /** Spoken replies of the voice session: `devices` are Bluetooth addresses, empty = any. */
   getReplySpeech(): ReplySpeech;
   setReplySpeech(enabled: boolean, speaker: boolean, devices: string[]): void;
+  /** Cloud voice for a reply: why it stays quiet now (off, route, call), or null. */
+  replySpeechQuiet(): string | null;
+  /** The reply as it should be spoken: no markdown, links or code, cut short. */
+  replySpeechText(reply: string): string;
+  /** Plays (then deletes) the cloud audio of a reply: `played`, `failed` or why it stayed quiet. */
+  playReplySpeech(path: string): Promise<string>;
+  /** The cloud voice failed: the device voice reads the reply. */
+  speakReplyFallback(reply: string): Promise<string>;
   /** Speech engines installed on the device. */
   speechEngines(): Promise<{ name: string; label: string }[]>;
   /** "Ouvir exemplo" with a device engine, ignoring headset rules. Resolves with a short detail. */

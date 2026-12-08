@@ -138,3 +138,38 @@ export async function runRoutineSpeech(run: Pick<RoutineSpeechRun, 'speechId' | 
   const why = result.ok ? 'O áudio da nuvem não tocou' : result.reason;
   return { outcome: 'done', detail: fallback === 'late' ? 'A nuvem demorou; falou no aparelho' : `${why}; ${fallback.toLowerCase()} no aparelho` };
 }
+
+/** The native calls a spoken reply needs. */
+export type ReplyNative = {
+  getSpeechConfig(): SpeechConfig;
+  getReplySpeech(): { enabled: boolean };
+  replySpeechQuiet(): string | null;
+  replySpeechText(reply: string): string;
+  playReplySpeech(path: string): Promise<string>;
+  speakReplyFallback(reply: string): Promise<string>;
+};
+
+/**
+ * The quick access's reply with the cloud voice. The native side speaks it
+ * itself with a device voice; only when the cloud voice is chosen does it wait
+ * for this. If the route is closed, nothing is sent out; if the cloud fails or
+ * can't play, the device voice reads it. Never throws.
+ */
+export async function speakReplyInCloud(reply: string, native: ReplyNative, deps: SpeechDeps, models?: SpeechModel[]): Promise<void> {
+  try {
+    const config = native.getSpeechConfig();
+    if (!native.getReplySpeech().enabled || config.engine !== CLOUD_ENGINE || !config.cloudModel) return;
+    if (native.replySpeechQuiet()) return;
+    const text = native.replySpeechText(reply);
+    if (!text) return;
+    const model = models?.find((m) => m.id === config.cloudModel);
+    const result = await synthesize({ timeoutMs: REPLY_CLOUD_TIMEOUT_MS, ...deps }, config.cloudModel, config.cloudVoice, text, model ? model.instructions : true);
+    if (result.ok && (await native.playReplySpeech(result.uri)) !== 'failed') return;
+    await native.speakReplyFallback(reply);
+  } catch {
+    // The reply is already on screen; speech is a bonus.
+  }
+}
+
+/** A reply is read as soon as it lands, so the cloud gets less time than a notice. */
+const REPLY_CLOUD_TIMEOUT_MS = 8_000;
