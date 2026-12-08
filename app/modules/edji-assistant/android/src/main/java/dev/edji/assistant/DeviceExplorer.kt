@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
@@ -22,9 +23,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.os.SystemClock
 import expo.modules.kotlin.Promise
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -45,13 +48,17 @@ object DeviceExplorer {
 
     private val work = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
-    private val cancelers = ConcurrentLinkedQueue<() -> Unit>()
+    internal val cancelers = ConcurrentLinkedQueue<() -> Unit>()
 
     /** Mirror of `READ_ALLOWLIST` in `plugins/devices/knowledge.ts`: identity and battery only; no serial number. */
     private val READ_ALLOWLIST = listOf(
         "180a" to "2a29", "180a" to "2a24", "180a" to "2a26", "180a" to "2a27", "180a" to "2a28",
         "180f" to "2a19",
     )
+
+    private val DESC_USER_DESCRIPTION: UUID = UUID.fromString("00002901-0000-1000-8000-00805f9b34fb")
+    private val DESC_PRESENTATION: UUID = UUID.fromString("00002904-0000-1000-8000-00805f9b34fb")
+    private val DESC_CCC: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     private const val SCAN_CAP = 40
     private const val BASE_SUFFIX = "-0000-1000-8000-00805f9b34fb"
@@ -406,6 +413,9 @@ object DeviceExplorer {
         val done = AtomicBoolean(false)
         val services = mutableListOf<Map<String, Any?>>()
         val reads = mutableListOf<Map<String, Any?>>()
+        val instances = HashMap<BluetoothGattCharacteristic, Int>()
+        val descPending = ArrayDeque<Pair<BluetoothGattDescriptor, MutableMap<String, Any?>>>()
+        var currentDesc: MutableMap<String, Any?>? = null
         var gattRef: BluetoothGatt? = null
         var gattStatus: Int? = null
         val pending = ArrayDeque<BluetoothGattCharacteristic>()
@@ -428,6 +438,14 @@ object DeviceExplorer {
         main.postDelayed({ finish("timeout") }, timeoutMs)
 
         fun readNext(gatt: BluetoothGatt) {
+            val desc = descPending.removeFirstOrNull()
+            if (desc != null) {
+                currentDesc = desc.second
+                val ok = try { gatt.readDescriptor(desc.first) } catch (_: SecurityException) { false }
+                if (ok) return
+                currentDesc = null
+                return readNext(gatt)
+            }
             val next = pending.removeFirstOrNull()
             if (next == null) return finish("ok")
             val started = try {
@@ -436,7 +454,7 @@ object DeviceExplorer {
                 false
             }
             if (!started) {
-                reads.add(mapOf("service" to shortUuid(next.service.uuid), "uuid" to shortUuid(next.uuid), "status" to "failed"))
+                reads.add(mapOf("service" to shortUuid(next.service.uuid), "uuid" to shortUuid(next.uuid), "instance" to (instances[next] ?: 0), "status" to "failed"))
                 readNext(gatt)
             }
         }
@@ -472,9 +490,14 @@ object DeviceExplorer {
                             },
                         ),
                     )
+                    val seen = HashMap<String, Int>()
                     for (c in s.characteristics) {
                         val key = shortUuid(s.uuid) to shortUuid(c.uuid)
-                        if (key in READ_ALLOWLIST && c.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) pending.add(c)
+                        val n = seen.merge("${key.first}/${key.second}", 1, Int::plus)!! - 1
+                        if (key in READ_ALLOWLIST && c.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0) {
+                            instances[c] = n
+                            pending.add(c)
+                        }
                     }
                 }
                 readNext(gatt)
@@ -483,7 +506,7 @@ object DeviceExplorer {
             override fun onCharacteristicRead(gatt: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
                 val svc = shortUuid(c.service.uuid)
                 val id = shortUuid(c.uuid)
-                val entry = mutableMapOf<String, Any?>("service" to svc, "uuid" to id)
+                val entry = mutableMapOf<String, Any?>("service" to svc, "uuid" to id, "instance" to (instances[c] ?: 0))
                 when (status) {
                     BluetoothGatt.GATT_SUCCESS -> {
                         entry["status"] = "ok"
@@ -500,6 +523,21 @@ object DeviceExplorer {
                     }
                 }
                 reads.add(entry)
+                // Descriptors that label a read-allowed characteristic (User Description, Presentation Format): read-only too.
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    for (u in listOf(DESC_USER_DESCRIPTION, DESC_PRESENTATION)) c.getDescriptor(u)?.let { descPending.add(it to entry) }
+                }
+                readNext(gatt)
+            }
+
+            override fun onDescriptorRead(gatt: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+                val entry = currentDesc
+                currentDesc = null
+                if (entry != null && status == BluetoothGatt.GATT_SUCCESS) {
+                    val v = d.value ?: ByteArray(0)
+                    if (d.uuid == DESC_USER_DESCRIPTION) DeviceRules.cleanText(String(v, Charsets.UTF_8), 40).ifEmpty { null }?.let { entry["label"] = it }
+                    else DeviceRules.presentation(v)?.let { entry["presentation"] = it }
+                }
                 readNext(gatt)
             }
         }
@@ -559,5 +597,192 @@ object DeviceExplorer {
         // Profiles need the proxies, which block briefly; probeAudio itself is called off the main thread by Expo's async.
         val profiles = if (hasConnect(context)) profilesOf(address, connectedProfiles(context)) else emptyList()
         return mapOf("status" to "ok", "endpoints" to endpoints, "profiles" to profiles)
+    }
+
+    // ---- control primitives (ADR 0043)
+    // The JS layer already checked approval, the grant, the observed properties and the rate. These only
+    // refuse what must never run (firmware update), bound everything with a timeout and always close.
+
+    /** Firmware-update services: never written, whatever the caller says. Mirror of `WRITE_DENYLIST` in `knowledge.ts`. */
+    private val WRITE_DENYLIST = setOf(
+        "0000fe59-0000-1000-8000-00805f9b34fb",
+        "8ec90001-f315-4f60-9fb8-838830daea50",
+        "00001530-1212-efde-1523-785feabcd123",
+        "1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0",
+    )
+
+    private val MAX_WRITE_BYTES = 128
+
+    private fun uuidOrNull(text: String): UUID? = try { UUID.fromString(text) } catch (_: IllegalArgumentException) { null }
+
+    fun gattWrite(context: Context, address: String, service: String, characteristic: String, hex: String, withResponse: Boolean, timeoutMs: Long, promise: Promise) {
+        val payload = DeviceRules.hexToBytes(hex)
+        val svc = uuidOrNull(service)
+        val chr = uuidOrNull(characteristic)
+        if (payload == null || payload.size > MAX_WRITE_BYTES || svc == null || chr == null || svc.toString() in WRITE_DENYLIST) {
+            return promise.resolve(mapOf("status" to "rejected", "bytes" to 0))
+        }
+        gattControl(context, address, svc, chr, payload, withResponse, 0, timeoutMs, promise)
+    }
+
+    fun gattSubscribe(context: Context, address: String, service: String, characteristic: String, seconds: Int, timeoutMs: Long, promise: Promise) {
+        val svc = uuidOrNull(service)
+        val chr = uuidOrNull(characteristic)
+        if (svc == null || chr == null || svc.toString() in WRITE_DENYLIST) return promise.resolve(mapOf("status" to "rejected", "events" to emptyList<Any>()))
+        gattControl(context, address, svc, chr, null, false, seconds.coerceIn(1, 30), timeoutMs, promise)
+    }
+
+    /** One connection for a write ([payload]) or a subscription ([seconds] > 0): connect, find the characteristic, act, undo, close. */
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun gattControl(context: Context, address: String, svc: UUID, chr: UUID, payload: ByteArray?, withResponse: Boolean, seconds: Int, timeoutMs: Long, promise: Promise) {
+        val subscribe = payload == null
+        val base: Map<String, Any?> = mapOf("bytes" to 0, "events" to emptyList<Any>())
+        val bt = adapter(context)
+        if (bt == null || !bt.isEnabled) return promise.resolve(base + ("status" to "unavailable"))
+        if (!hasConnect(context)) return promise.resolve(base + ("status" to "denied"))
+
+        val done = AtomicBoolean(false)
+        val events = CopyOnWriteArrayList<Map<String, Any?>>()
+        val started = SystemClock.elapsedRealtime()
+        var gattRef: BluetoothGatt? = null
+        var gattStatus: Int? = null
+        var stopping = false
+        lateinit var cancel: () -> Unit
+
+        fun finish(status: String) {
+            if (!done.compareAndSet(false, true)) return
+            cancelers.remove(cancel)
+            try {
+                gattRef?.disconnect()
+                gattRef?.close()
+            } catch (_: Exception) {
+            }
+            val out = mutableMapOf<String, Any?>("status" to status, "bytes" to (payload?.size ?: 0), "events" to events.toList())
+            gattStatus?.let { out["gattStatus"] = it }
+            promise.resolve(out)
+        }
+        cancel = { finish("failed") }
+        cancelers.add(cancel)
+        main.postDelayed({ finish("timeout") }, timeoutMs)
+
+        val callback = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                    if (!gatt.discoverServices()) finish("failed")
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                    gattStatus = status
+                    finish("failed")
+                }
+            }
+
+            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                val c = gatt.getService(svc)?.getCharacteristic(chr)
+                if (status != BluetoothGatt.GATT_SUCCESS || c == null) {
+                    gattStatus = status
+                    return finish("failed")
+                }
+                if (!subscribe) {
+                    c.writeType = if (withResponse) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                    c.value = payload
+                    if (!gatt.writeCharacteristic(c)) finish("failed")
+                } else {
+                    val ccc = c.getDescriptor(DESC_CCC)
+                    val indicate = c.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0
+                    if (ccc == null || !gatt.setCharacteristicNotification(c, true)) return finish("failed")
+                    ccc.value = if (indicate) BluetoothGattDescriptor.ENABLE_INDICATION_VALUE else BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    if (!gatt.writeDescriptor(ccc)) finish("failed")
+                }
+            }
+
+            override fun onCharacteristicWrite(gatt: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+                if (subscribe) return
+                if (status != BluetoothGatt.GATT_SUCCESS) gattStatus = status
+                finish(if (status == BluetoothGatt.GATT_SUCCESS) "ok" else "failed")
+            }
+
+            override fun onDescriptorWrite(gatt: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+                if (!subscribe) return
+                if (stopping) return finish("ok")
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    gattStatus = status
+                    return finish("failed")
+                }
+                // Listen for [seconds], then turn the notification off again (a bonded peripheral keeps the setting).
+                main.postDelayed({
+                    if (done.get()) return@postDelayed
+                    stopping = true
+                    val c = d.characteristic
+                    try {
+                        gatt.setCharacteristicNotification(c, false)
+                        d.value = BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+                        if (!gatt.writeDescriptor(d)) finish("ok")
+                    } catch (_: Exception) {
+                        finish("ok")
+                    }
+                    main.postDelayed({ finish("ok") }, 1500)
+                }, seconds * 1000L)
+            }
+
+            override fun onCharacteristicChanged(gatt: BluetoothGatt, c: BluetoothGattCharacteristic) {
+                if (!subscribe || events.size >= 50 || stopping) return
+                events.add(mapOf("afterMs" to (SystemClock.elapsedRealtime() - started), "hex" to DeviceRules.bytesToHex(c.value ?: ByteArray(0), MAX_WRITE_BYTES)))
+            }
+        }
+        try {
+            gattRef = bt.getRemoteDevice(address).connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            if (gattRef == null) finish("failed")
+        } catch (e: SecurityException) {
+            finish("denied")
+        } catch (e: Exception) {
+            finish("failed")
+        }
+    }
+
+    /** RFCOMM on a bonded device: connect, optionally send, then read for [readSeconds] up to [readBytes]. */
+    @SuppressLint("MissingPermission")
+    fun rfcomm(context: Context, address: String, uuid: String, sendHex: String?, readBytes: Int, readSeconds: Int, timeoutMs: Long, promise: Promise) {
+        val base: Map<String, Any?> = mapOf("sent" to 0, "receivedHex" to "", "receivedBytes" to 0)
+        val id = uuidOrNull(uuid)
+        val send = if (sendHex == null) null else DeviceRules.hexToBytes(sendHex)
+        if (id == null || (sendHex != null && (send == null || send.size > MAX_WRITE_BYTES))) return promise.resolve(base + ("status" to "rejected"))
+        async(promise, base) {
+            val bt = adapter(context)
+            if (bt == null || !bt.isEnabled) return@async base + ("status" to "unavailable")
+            if (!hasConnect(context)) return@async base + ("status" to "denied")
+            val dev = bt.getRemoteDevice(address)
+            if (dev.bondState != BluetoothDevice.BOND_BONDED) return@async base + ("status" to "rejected")
+            try {
+                bt.cancelDiscovery()
+            } catch (_: Exception) {
+            }
+            val socket = dev.createRfcommSocketToServiceRecord(id)
+            val timedOut = AtomicBoolean(false)
+            val close = { try { socket.close() } catch (_: Exception) {} }
+            val watchdog = Runnable { timedOut.set(true); close() }
+            val cancel = { close() }
+            cancelers.add(cancel)
+            main.postDelayed(watchdog, timeoutMs)
+            try {
+                socket.connect()
+                if (send != null) socket.outputStream.apply { write(send); flush() }
+                val received = java.io.ByteArrayOutputStream()
+                val input = socket.inputStream
+                val end = SystemClock.elapsedRealtime() + readSeconds * 1000L
+                val buf = ByteArray(256)
+                while (SystemClock.elapsedRealtime() < end && received.size() < readBytes) {
+                    val n = input.available()
+                    if (n > 0) received.write(buf, 0, input.read(buf, 0, minOf(n, buf.size, readBytes - received.size()))) else Thread.sleep(50)
+                }
+                val bytes = received.toByteArray()
+                mapOf("status" to "ok", "sent" to (send?.size ?: 0), "receivedHex" to DeviceRules.bytesToHex(bytes), "receivedBytes" to bytes.size)
+            } catch (e: java.io.IOException) {
+                base + ("status" to if (timedOut.get()) "timeout" else "failed")
+            } finally {
+                main.removeCallbacks(watchdog)
+                cancelers.remove(cancel)
+                close()
+            }
+        }
     }
 }

@@ -1,71 +1,15 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import type { PluginContext } from '@/core/plugin';
-import { applyMigrations } from '@/core/db';
-import { openTestDb } from '@/testing/nodeSqlite';
+import { HEADSET, OK_GATT, SENSOR, setupDevices } from '@/testing/devices';
 import { interpret, nextProbes, useCases } from '../interpret';
 import { READ_ALLOWLIST, clean, lookup, shortUuid } from '../knowledge';
-import { DEVICES_MIGRATIONS } from '../store';
 import { DEVICE_REPLIES, devicesTools } from '../tools';
-import type { AudioResult, DeviceBackend, GattResult, ProbeStatus, RawDevice, SdpResult } from '../types';
+import type { ProbeStatus } from '../types';
 
 jest.mock('../../../../modules/edji-assistant', () => ({ EdjiAssistant: null }));
 jest.mock('expo-sqlite', () => ({ openDatabaseAsync: jest.fn() }));
 
-const HEADSET: RawDevice = { address: 'AA:BB:CC:DD:EE:01', name: 'Fone X', link: 'classic', bonded: true, connected: true, profiles: ['a2dp', 'headset'], deviceClass: 0x240404 };
-const SENSOR: RawDevice = { address: 'AA:BB:CC:DD:EE:02', name: 'Sensor Y', link: 'le', bonded: false, connected: false, rssi: -60, manufacturerIds: [0x0059], serviceUuids: ['180d', 'fff0'] };
-
-const OK_GATT: GattResult = {
-  status: 'ok',
-  services: [
-    { uuid: '180d', characteristics: [{ uuid: '2a37', properties: ['notify'], descriptors: ['2902'] }] },
-    { uuid: '180f', characteristics: [{ uuid: '2a19', properties: ['read', 'notify'], descriptors: [] }] },
-    { uuid: '180a', characteristics: [{ uuid: '2a29', properties: ['read'], descriptors: [] }] },
-    { uuid: '0000fff0-0000-1000-8000-00805f9b34fb', characteristics: [{ uuid: 'abcd1234-0000-1000-8000-00805f9b34fb', properties: ['write', 'notify'], descriptors: [] }] },
-  ],
-  reads: [
-    { service: '180f', uuid: '2a19', status: 'ok', percent: 87 },
-    { service: '180a', uuid: '2a29', status: 'encryption' },
-  ],
-};
-
-function fake(over: Partial<DeviceBackend> = {}) {
-  const calls: string[] = [];
-  const backend: DeviceBackend = {
-    discover: async () => (calls.push('discover'), { status: 'ok', devices: [HEADSET, SENSOR] }),
-    connected: async () => (calls.push('connected'), { status: 'ok', devices: [HEADSET] }),
-    probeSdp: async (a): Promise<SdpResult> => (calls.push(`sdp:${a}`), { status: 'ok', uuids: ['110b', '111e', '0000abcd-0000-1000-8000-00805f9b34fb'] }),
-    probeGatt: async (a): Promise<GattResult> => (calls.push(`gatt:${a}`), OK_GATT),
-    probeAudio: async (a): Promise<AudioResult> => (
-      calls.push(`audio:${a}`),
-      { status: 'ok', endpoints: [{ type: 'bluetooth_a2dp', source: false, sink: true, sampleRates: [44100, 48000], channelCounts: [2], encodings: ['pcm_16'] }], profiles: ['a2dp'] }
-    ),
-    cancel: async () => undefined,
-    ...over,
-  };
-  return { backend, calls };
-}
-
-async function setup(over: Partial<DeviceBackend> = {}, now = { t: 1_000_000 }) {
-  const db = await openTestDb();
-  await db.execAsync('CREATE TABLE plugin_schema (id TEXT PRIMARY KEY, version INTEGER NOT NULL)');
-  await applyMigrations(db as never, 'devices', DEVICES_MIGRATIONS);
-  const { backend, calls } = fake(over);
-  let n = 0;
-  const ctx = { db, notifyChanged: jest.fn(), enabledTools: async () => [] } as unknown as PluginContext;
-  const tools = devicesTools(backend, () => now.t);
-  const tool = (name: string) => tools.find((t) => t.name === name)!;
-  const call = async (name: string, params: object = {}) => {
-    const r = await tool(name).run(params, ctx);
-    let body: any = null;
-    try {
-      body = JSON.parse(r.reply);
-    } catch {}
-    return { r, body };
-  };
-  void n;
-  return { call, tool, calls, ctx, db, now };
-}
+const setup = setupDevices;
 
 describe('knowledge', () => {
   it('shortens SIG base UUIDs and keeps proprietary ones', () => {

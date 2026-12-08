@@ -487,6 +487,22 @@ class EdjiAssistantModule : Module() {
 
         AsyncFunction("probeAudio") { address: String -> DeviceExplorer.probeAudio(context, address) }
 
+        AsyncFunction("discoverLan") { options: Map<String, Any?>, promise: Promise -> LanExplorer.discover(context, options, promise) }
+
+        AsyncFunction("gattWrite") { address: String, service: String, characteristic: String, hex: String, withResponse: Boolean, timeoutMs: Double, promise: Promise ->
+            DeviceExplorer.gattWrite(context, address, service, characteristic, hex, withResponse, timeoutMs.toLong(), promise)
+        }
+
+        AsyncFunction("gattSubscribe") { address: String, service: String, characteristic: String, seconds: Int, timeoutMs: Double, promise: Promise ->
+            DeviceExplorer.gattSubscribe(context, address, service, characteristic, seconds, timeoutMs.toLong(), promise)
+        }
+
+        AsyncFunction("rfcomm") { address: String, uuid: String, sendHex: String?, readBytes: Int, readSeconds: Int, timeoutMs: Double, promise: Promise ->
+            DeviceExplorer.rfcomm(context, address, uuid, sendHex, readBytes, readSeconds, timeoutMs.toLong(), promise)
+        }
+
+        AsyncFunction("httpRequest") { request: Map<String, Any?>, promise: Promise -> LanExplorer.http(request, promise) }
+
         AsyncFunction("cancelDeviceProbes") { DeviceExplorer.cancelAll() }
 
         // Signal log (ADR 0018)
