@@ -510,6 +510,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         cloudCapture?.destroy()
         cloudCapture = null
         dropRecording()
+        Speaker.stop()
         audioFocus.release()
         waitingId?.let { CommandInbox.get(context).cancel(it) }
         waitingId = null
@@ -539,6 +540,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
     // --- Turn: listening ---
 
     private fun startListening() {
+        Speaker.stop()
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             AssistantLog.log("sem permissão de microfone na sessão")
             setIdle("Permita o microfone no app do Edji.")
@@ -578,6 +580,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
         setState(State.THINKING, "Transcrevendo...")
         chips.clear()
         asked = false
+        Speaker.stop()
         val inbox = CommandInbox.get(context)
         val id = try {
             inbox.addAudio(file.path, session)
@@ -753,6 +756,7 @@ class EdjiSession(context: Context) : VoiceInteractionSession(context), VoiceCap
                 card.text(reply)
                 card.mood = if (asked) Mood.ASKING else Mood.IDLE
                 Haptics.replied(context)
+                RoutineEngine.post { Speaker.speakReply(context, reply) }
                 setIdle("Toque para falar de novo")
                 if (saved) openInApp?.visibility = View.VISIBLE
             }

@@ -435,6 +435,16 @@ class EdjiAssistantModule : Module() {
             Speaker.setConfig(context, SpeechConfig(engine, fallback, cloudModel, cloudVoice))
         }
 
+        // Spoken replies of the voice session: on/off, speaker allowed, Bluetooth addresses (empty = any).
+        Function("getReplySpeech") {
+            val c = Speaker.replyConfig(context)
+            mapOf("enabled" to c.enabled, "speaker" to c.speaker, "devices" to c.devices.sorted())
+        }
+
+        Function("setReplySpeech") { enabled: Boolean, speaker: Boolean, devices: List<String> ->
+            Speaker.setReplyConfig(context, SpeakRules.ReplyConfig(enabled, speaker, devices.toSet()))
+        }
+
         AsyncFunction("speechEngines") { Speaker.engines(context) }
 
         /** "Ouvir exemplo" with a device engine; the detail says how it went. */
