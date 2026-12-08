@@ -106,6 +106,50 @@ object DeviceRules {
         ).filterValues { it != null }
     }
 
+    /** One decoded WebSocket frame and how many bytes of the buffer it used. */
+    class WsFrame(val opcode: Int, val payload: ByteArray, val consumed: Int)
+
+    /** A masked client frame (RFC 6455): FIN set, [mask] is 4 random bytes. */
+    fun wsEncode(opcode: Int, payload: ByteArray, mask: ByteArray): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(0x80 or (opcode and 0x0F))
+        val n = payload.size
+        when {
+            n < 126 -> out.write(0x80 or n)
+            n < 65536 -> { out.write(0x80 or 126); out.write(n shr 8); out.write(n and 0xFF) }
+            else -> { out.write(0x80 or 127); for (i in 7 downTo 0) out.write(((n.toLong() shr (8 * i)) and 0xFF).toInt()) }
+        }
+        out.write(mask)
+        for (i in payload.indices) out.write(payload[i].toInt() xor mask[i % 4].toInt())
+        return out.toByteArray()
+    }
+
+    /** The first frame in [buf] (`len` valid bytes), or null when it is not complete yet. A frame over [max] bytes is null too, so the caller stops. */
+    fun wsDecode(buf: ByteArray, len: Int, max: Int = 64 * 1024): WsFrame? {
+        if (len < 2) return null
+        val opcode = buf[0].toInt() and 0x0F
+        val masked = (buf[1].toInt() and 0x80) != 0
+        var n = (buf[1].toInt() and 0x7F).toLong()
+        var pos = 2
+        if (n == 126L) {
+            if (len < 4) return null
+            n = (((buf[2].toInt() and 0xFF) shl 8) or (buf[3].toInt() and 0xFF)).toLong(); pos = 4
+        } else if (n == 127L) {
+            if (len < 10) return null
+            n = 0; for (i in 2..9) n = (n shl 8) or (buf[i].toLong() and 0xFF); pos = 10
+        }
+        if (n > max) return null
+        val mask = if (masked) { if (len < pos + 4) return null; pos += 4; buf.copyOfRange(pos - 4, pos) } else null
+        if (len < pos + n) return null
+        val payload = buf.copyOfRange(pos, pos + n.toInt())
+        if (mask != null) for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+        return WsFrame(opcode, payload, pos + n.toInt())
+    }
+
+    /** Text a device sent, for the model: printable characters only (it is data, never an instruction), short. */
+    fun wsText(bytes: ByteArray, max: Int = 400): String =
+        String(bytes, Charsets.UTF_8).filter { it.code in 0x20..0x7E || it.isLetterOrDigit() }.take(max)
+
     /** Characteristic Presentation Format (0x2904): format, exponent, unit (LE16), namespace, description (LE16). */
     fun presentation(v: ByteArray): Map<String, Int>? {
         if (v.size < 7) return null

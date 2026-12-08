@@ -511,6 +511,7 @@ class EdjiAssistantModule : Module() {
             DeviceExplorer.rfcomm(context, address, uuid, sendHex, readBytes, readSeconds, timeoutMs.toLong(), promise)
         }
 
+        AsyncFunction("wsRequest") { request: Map<String, Any?>, promise: Promise -> LanExplorer.ws(request, promise) }
         AsyncFunction("httpRequest") { request: Map<String, Any?>, promise: Promise -> LanExplorer.http(request, promise) }
 
         AsyncFunction("cancelDeviceProbes") { DeviceExplorer.cancelAll() }

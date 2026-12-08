@@ -3,7 +3,7 @@ import type { PluginContext, Tool, ToolResult } from '@/core/plugin';
 import { UUID_PATTERN, clean, fullUuid, isPrivateHost, isWriteDenied, shortUuid } from './knowledge';
 import type { Observations } from './interpret';
 import { bookFor, type StoredDevice } from './store';
-import type { DeviceBackend } from './types';
+import type { DeviceBackend, RawDevice } from './types';
 
 /**
  * Generic control primitives (ADR 0043). They know nothing about any model:
@@ -13,10 +13,10 @@ import type { DeviceBackend } from './types';
  * already observed, and asks the person first unless that exact target was
  * granted `allow` on that device.
  */
-export const CONTROL_LIMITS = { maxBytes: 128, notifySeconds: 30, notifyMaxEvents: 50, rfcommReadBytes: 256, rfcommSeconds: 8, httpBody: 2048, minGapMs: 1000 } as const;
+export const CONTROL_LIMITS = { maxBytes: 128, notifySeconds: 30, notifyMaxEvents: 50, rfcommReadBytes: 256, rfcommSeconds: 8, httpBody: 2048, minGapMs: 1000, wsSend: 8, wsBody: 2048, wsSeconds: 15, wsMessages: 20 } as const;
 
 const SPP = '1101';
-const KINDS = ['gatt', 'rfcomm', 'http'] as const;
+const KINDS = ['gatt', 'rfcomm', 'http', 'ws'] as const;
 type Kind = (typeof KINDS)[number];
 const HTTP_METHODS = ['POST', 'PUT', 'DELETE', 'PATCH'];
 const HTTP_HEADERS = ['content-type', 'accept', 'soapaction'];
@@ -82,6 +82,11 @@ export function controlTools(backend: DeviceBackend, now: () => number = Date.no
     const method = typeof p?.method === 'string' ? p.method.toUpperCase() : '';
     const path = httpPath(p);
     return HTTP_METHODS.includes(method) && path && Number.isInteger(p?.port) ? `${method} :${p.port}${path.split('?')[0]}` : null;
+  };
+
+  const wsTarget = (p: any) => {
+    const path = httpPath(p);
+    return path && Number.isInteger(p?.port) ? `WS${p.secure ? 'S' : ''} :${p.port}${path.split('?')[0]}` : null;
   };
 
   const refParam = { type: 'string', description: 'O deviceRef de devices.discover.' } as const;
@@ -267,14 +272,57 @@ export function controlTools(backend: DeviceBackend, now: () => number = Date.no
       if (!g.ok) return g.refusal;
       const lan = g.obs.scan?.device.lan;
       if (!lan || !isPrivateHost(lan.host)) return no('Só dispositivos da rede local descobertos por devices.discover.');
-      const announced = new Set<number>([...lan.services.map((s) => s.port), ...(lan.ssdp?.location ? [portOf(lan.ssdp.location)] : []), ...(lan.ssdp?.description?.services ?? []).map((x) => x.port ?? (lan.ssdp?.location ? portOf(lan.ssdp.location) : 80))]);
-      if (!announced.has(p.port as number)) return no(REPLIES.explore);
+      if (!announcedPorts(lan).has(p.port as number)) return no(REPLIES.explore);
       const target = httpTarget(p)!;
       await g.b.persist(g.d.ref);
       const r = await backend.http({ host: lan.host, port: p.port as number, method, path, headers, body, timeoutMs: 8000 });
       await g.b.logControl(g.d.ref, 'http', target, body ? `${body.length} bytes` : null, r.status + (r.httpStatus ? `:${r.httpStatus}` : ''), call?.origin?.source ?? null);
       ctx.notifyChanged();
       return { ok: r.status === 'ok', reply: json({ deviceRef: g.d.ref, action: 'http_call', target, status: r.status, httpStatus: r.httpStatus, bodyPreview: r.bodyPreview ? clean(r.bodyPreview, 400) : undefined, note: REPLIES.data }) };
+    },
+  };
+
+  const wsCall: Tool<{ deviceRef?: string; port?: number; secure?: boolean; path?: string; send?: string[]; readSeconds?: number; readMessages?: number }> = {
+    name: 'devices.ws_call',
+    label: 'Falar por WebSocket com o dispositivo (rede local)',
+    doing: 'Falando com o dispositivo na rede',
+    keepOutOfMemory: true,
+    description:
+      'Abre um WebSocket (ws ou wss) num dispositivo da rede local, só em porta que ele anunciou e só em endereço privado, manda até ' + CONTROL_LIMITS.wsSend + ' textos (no total até 2 KB), lê as mensagens que chegarem por alguns segundos e fecha. ' +
+      'Serve para APIs remotas sem código por modelo (ex.: TVs). Algumas pedem pareamento na tela do aparelho: use readSeconds maior e avise a pessoa para aceitar lá; um token devolvido vem na mensagem e vale na próxima chamada. ' +
+      'Não manda cabeçalhos próprios nem credenciais além do que você põe no caminho ou nos textos. wss aceita certificado autoassinado, porque aparelhos de casa usam. Nunca para firmware.' + ASK,
+    parameters: {
+      type: 'object',
+      properties: {
+        deviceRef: refParam,
+        port: { type: 'integer', description: 'Uma porta anunciada pelo dispositivo.' },
+        secure: { type: 'boolean', description: 'true para wss. Padrão false.' },
+        path: { type: 'string', description: 'Caminho (e query) começando com /, até 200 caracteres.' },
+        send: { type: 'array', items: { type: 'string' }, description: 'Textos a enviar depois de conectar, na ordem. Pode ficar vazio só para escutar.' },
+        readSeconds: { type: 'integer', description: `Quanto escutar, 1 a ${CONTROL_LIMITS.wsSeconds}. Padrão 5.` },
+        readMessages: { type: 'integer', description: `Máximo de mensagens a guardar, 1 a ${CONTROL_LIMITS.wsMessages}. Padrão 5.` },
+      },
+      required: ['deviceRef', 'port', 'path'],
+    },
+    needsApproval: approvalFor('ws', wsTarget),
+    async run(p, ctx, call) {
+      const path = httpPath(p);
+      if (!path || !Number.isInteger(p.port)) return no('Informe port e um path que comece com /.');
+      const send = Array.isArray(p.send) ? p.send : [];
+      if (send.length > CONTROL_LIMITS.wsSend || send.some((s) => typeof s !== 'string') || send.join('').length > CONTROL_LIMITS.wsBody) return no(`Envie até ${CONTROL_LIMITS.wsSend} textos e 2 KB no total.`);
+      const seconds = Math.min(Math.max(Math.trunc(p.readSeconds ?? 5), 1), CONTROL_LIMITS.wsSeconds);
+      const messages = Math.min(Math.max(Math.trunc(p.readMessages ?? 5), 1), CONTROL_LIMITS.wsMessages);
+      const g = await gate(ctx, call, p.deviceRef);
+      if (!g.ok) return g.refusal;
+      const lan = g.obs.scan?.device.lan;
+      if (!lan || !isPrivateHost(lan.host)) return no('Só dispositivos da rede local descobertos por devices.discover.');
+      if (!announcedPorts(lan).has(p.port as number)) return no(REPLIES.explore);
+      const target = wsTarget(p)!;
+      await g.b.persist(g.d.ref);
+      const r = await backend.ws({ host: lan.host, port: p.port as number, secure: !!p.secure, path, send, readMessages: messages, readMillis: seconds * 1000, timeoutMs: 8000 });
+      await g.b.logControl(g.d.ref, 'ws', target, send.length ? `${send.join('').length} bytes` : null, r.status, call?.origin?.source ?? null);
+      ctx.notifyChanged();
+      return { ok: r.status === 'ok', reply: json({ deviceRef: g.d.ref, action: 'ws_call', target, status: r.status, sent: r.sent, messages: r.messages.map((m) => m.slice(0, 400)), closeCode: r.closeCode, note: REPLIES.data }) };
     },
   };
 
@@ -285,7 +333,7 @@ export function controlTools(backend: DeviceBackend, now: () => number = Date.no
     keepOutOfMemory: true,
     description:
       'Libera UM alvo de UM dispositivo para rodar sem pedir aprovação a cada chamada (mode "allow"), ou volta a perguntar (mode "ask"). ' +
-      'Só proponha quando a pessoa pedir repetição ("sempre que eu pedir"). kind "gatt": target "<serviço>/<característica>"; "rfcomm": o UUID; "http": "<MÉTODO> :<porta><caminho>". Sempre pede aprovação.',
+      'Só proponha quando a pessoa pedir repetição ("sempre que eu pedir"). kind "gatt": target "<serviço>/<característica>"; "rfcomm": o UUID; "http": "<MÉTODO> :<porta><caminho>"; "ws": "WS :<porta><caminho>" (ou "WSS"). Sempre pede aprovação.',
     parameters: {
       type: 'object',
       properties: {
@@ -303,7 +351,7 @@ export function controlTools(backend: DeviceBackend, now: () => number = Date.no
       if (!d) return no(REPLIES.noRef);
       const kind = KINDS.find((k) => k === p.kind);
       const mode = p.mode === 'allow' || p.mode === 'ask' ? p.mode : null;
-      const target = kind === 'gatt' ? gattTarget({ service: String(p.target).split('/')[0], characteristic: String(p.target).split('/')[1] }) : kind === 'rfcomm' ? normUuid(p.target) : kind === 'http' ? httpTarget(parseHttpTarget(String(p.target))) : null;
+      const target = kind === 'gatt' ? gattTarget({ service: String(p.target).split('/')[0], characteristic: String(p.target).split('/')[1] }) : kind === 'rfcomm' ? normUuid(p.target) : kind === 'http' ? httpTarget(parseHttpTarget(String(p.target))) : kind === 'ws' ? wsTarget(parseWsTarget(String(p.target))) : null;
       if (!kind || !mode || !target) return no('kind, target e mode inválidos.');
       if (kind === 'gatt' && isWriteDenied(target.split('/')[0])) return no(REPLIES.denied);
       await bookFor(ctx.db, now).persist(d.ref);
@@ -353,12 +401,24 @@ export function controlTools(backend: DeviceBackend, now: () => number = Date.no
     },
   };
 
-  return [gattWrite, gattSubscribe, rfcommSend, rfcommRead, httpCall, grant, revoke, controlLog];
+  return [gattWrite, gattSubscribe, rfcommSend, rfcommRead, httpCall, wsCall, grant, revoke, controlLog];
+}
+
+/** Ports the device announced by mDNS, by its SSDP location or by its UPnP control URLs. */
+function announcedPorts(lan: NonNullable<RawDevice['lan']>): Set<number> {
+  const loc = lan.ssdp?.location ? portOf(lan.ssdp.location) : null;
+  return new Set<number>([...lan.services.map((s) => s.port), ...(loc ? [loc] : []), ...(lan.ssdp?.description?.services ?? []).map((x) => x.port ?? loc ?? 80)]);
 }
 
 function portOf(url: string): number {
   const m = /^https?:\/\/[^/:]+(?::(\d+))?/.exec(url);
   return m?.[1] ? Number(m[1]) : /^https:/.test(url) ? 443 : 80;
+}
+
+/** `WSS :8002/api/v2` → the params `wsTarget` reads. */
+function parseWsTarget(text: string): { secure: boolean; port: number; path: string } {
+  const m = /^WS(S?) :(\d+)(\/.*)$/.exec(text.trim());
+  return m ? { secure: m[1] === 'S', port: Number(m[2]), path: m[3] } : { secure: false, port: NaN, path: '' };
 }
 
 /** `POST :8080/x` → the params `httpTarget` reads. */

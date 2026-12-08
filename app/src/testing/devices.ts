@@ -50,6 +50,7 @@ export function fakeBackend(over: Partial<DeviceBackend> = {}) {
     gattSubscribe: async (a, s, c, sec) => (calls.push(`subscribe:${a}:${s}:${c}:${sec}`), { status: 'ok', events: [{ afterMs: 120, hex: '0a01' }] }),
     rfcomm: async (a, u, send) => (calls.push(`rfcomm:${a}:${u}:${send}`), { status: 'ok', sent: send ? send.length / 2 : 0, receivedHex: 'aa55', receivedBytes: 2 }),
     http: async (r) => (calls.push(`http:${r.method}:${r.host}:${r.port}${r.path}`), { status: 'ok', httpStatus: 200, headers: { server: 'Mini/1.0' }, title: 'Painel', bytes: 12 }),
+    ws: async (r) => (calls.push(`ws:${r.secure ? 'wss' : 'ws'}:${r.host}:${r.port}${r.path}:${r.send.join('|')}`), { status: 'ok', messages: ['{"event":"ms.channel.connect","data":{"token":"123"}}'], sent: r.send.length, bytes: 60 }),
     cancel: async () => undefined,
     ...over,
   };
