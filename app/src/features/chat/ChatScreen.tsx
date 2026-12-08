@@ -11,6 +11,8 @@ import { Edji, Text, useKeyboardInset } from '@/ui';
 import { Composer } from './components/Composer';
 import { ConversationSheet } from './components/ConversationSheet';
 import { ErrorMessage, NoteMessage, ReplyMessage, ThinkingMessage, UserMessage } from './components/Message';
+import { requestMcpLogin } from '@/core/events';
+import { LOGIN_EVENT } from '@/core/mcp/loginSurface';
 import { Surface } from './components/Surface';
 import { Receipt } from './components/Receipt';
 import { ToolCall } from './components/ToolCall';
@@ -19,6 +21,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { UsageSheet } from './components/UsageSheet';
 import { useAttachments } from './useAttachments';
 import { useChat } from './useChat';
+import { useLoginResume } from './useLoginResume';
 
 type Props = {
   conversationId: number | null;
@@ -58,6 +61,7 @@ export function ChatScreen({
   openUsage,
 }: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
+  useLoginResume(tap);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
   const [detail, setDetail] = useState<number | null>(null);
@@ -128,13 +132,16 @@ export function ChatScreen({
             surface={item.surface}
             onAction={
               item.active && !busy
-                ? (button, label) =>
+                ? (button, label) => {
+                    // The login card (ADR 0038): the button asks the shell for the login sheet; only a login that worked is a turn.
+                    if (button.action.event.name === LOGIN_EVENT) return requestMcpLogin(String(button.action.event.context?.server ?? ''));
                     tap({
                       surfaceId: item.surface.surfaceId,
                       name: button.action.event.name,
                       label,
                       ...(button.action.event.context ? { context: button.action.event.context } : {}),
-                    })
+                    });
+                  }
                 : undefined
             }
           />

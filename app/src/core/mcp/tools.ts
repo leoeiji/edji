@@ -3,7 +3,8 @@ import type { AgentTool } from '@/agent/agent';
 import { NO_HOOKS, type HookDispatcher } from '@/agent/hooks';
 import { withHooks } from '../hooks';
 import type { PluginContext, Tool, ToolResult } from '../plugin';
-import { describeMcpError, type McpConnection } from './client';
+import { describeMcpError, isUnauthorized, type McpConnection } from './client';
+import { loginNeededReply, loginSurface } from './loginSurface';
 import { DEFAULT_MCP_DEPS, type McpDeps } from './deps';
 import { mcpModelName } from './names';
 import { getServer, offeredTools, removeServer, setRefreshError, syncTools, type McpServer, type McpTool } from './store';
@@ -71,6 +72,11 @@ async function callOnServer(server: McpServer, tool: McpTool, args: Record<strin
   } catch (e) {
     // A dead session (expired, server restarted) is dropped so the next call reconnects.
     await closeMcpSessions(server.id);
+    // 401 on a server that signs in with OAuth, or has no token: ask for the login in the conversation (ADR 0038).
+    if (isUnauthorized(e) && (server.auth === 'oauth' || !(await deps.loadToken(server.id)))) {
+      const expired = server.auth === 'oauth';
+      return { ok: false, reply: loginNeededReply(server, expired), surface: loginSurface(server, expired) };
+    }
     return { ok: false, reply: describeMcpError(e, server.name) };
   }
 }
@@ -151,7 +157,7 @@ export async function refreshServerTools(
     return null;
   } catch (e) {
     await closeMcpSessions(serverId);
-    const reason = describeMcpError(e, server.name);
+    const reason = isUnauthorized(e) && server.auth === 'oauth' ? `O login do ${server.name} expirou. Entre de novo.` : describeMcpError(e, server.name);
     await setRefreshError(db, serverId, reason);
     return reason;
   }
@@ -162,4 +168,5 @@ export async function deleteServer(db: SQLiteDatabase, serverId: string, deps: M
   await closeMcpSessions(serverId);
   await removeServer(db, serverId);
   await deps.saveToken(serverId, '');
+  await deps.oauth?.save(serverId, null);
 }

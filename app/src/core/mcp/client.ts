@@ -146,6 +146,11 @@ function errorDetail(error: unknown): string | null {
   return line.length > MAX_ERROR_DETAIL ? `${line.slice(0, MAX_ERROR_DETAIL - 1)}…` : line;
 }
 
+/** Whether the server answered 401: it wants a login (ADR 0038). */
+export function isUnauthorized(error: unknown): boolean {
+  return httpStatus(error) === 401;
+}
+
 function httpStatus(error: unknown, depth = 0): number | undefined {
   if (!error || typeof error !== 'object' || depth > 4) return undefined;
   const e = error as { status?: unknown; statusCode?: unknown; message?: unknown; cause?: unknown };

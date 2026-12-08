@@ -2,6 +2,8 @@ import { createMCPClient } from '@ai-sdk/mcp';
 import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { wrapClient, type McpConnection, type RawMcpClient } from './client';
+import { oauthAccessToken, type McpOAuthDeps } from './oauth';
+import { mcpOAuthDeps } from './oauthDeps';
 import type { McpServer } from './store';
 
 /** What MCP needs from outside (ADR 0013): the token store and the network. Injected in tests. */
@@ -10,6 +12,8 @@ export type McpDeps = {
   /** Empty removes the token. */
   saveToken(serverId: string, token: string): Promise<void>;
   connect(server: Pick<McpServer, 'url'>, token: string | null, signal?: AbortSignal): Promise<McpConnection>;
+  /** OAuth sign-in (ADR 0038). A server with OAuth gets its token from here, refreshed, before `loadToken`'s. */
+  oauth?: McpOAuthDeps;
 };
 
 const tokenKey = (serverId: string) => `mcp_token_${serverId}`;
@@ -35,7 +39,12 @@ async function connect(server: Pick<McpServer, 'url'>, token: string | null, sig
 }
 
 export const DEFAULT_MCP_DEPS: McpDeps = {
-  loadToken: async (serverId) => (await SecureStore.getItemAsync(tokenKey(serverId)))?.trim() || null,
+  oauth: mcpOAuthDeps,
+  loadToken: async (serverId) => {
+    // An OAuth record wins; a dead one (needs a new login) gives no token, never an old pasted one.
+    if (await mcpOAuthDeps.load(serverId)) return oauthAccessToken(serverId, mcpOAuthDeps);
+    return (await SecureStore.getItemAsync(tokenKey(serverId)))?.trim() || null;
+  },
   saveToken: async (serverId, token) => {
     const v = token.trim();
     if (v) await SecureStore.setItemAsync(tokenKey(serverId), v);
