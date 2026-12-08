@@ -12,8 +12,8 @@ O MCP oficial do Gmail (`/mcp/v1`) usa "aprovações humanas por MCP form elicit
 
 - O cliente declara `capabilities.elicitation.form` e registra `onElicitationRequest` (`core/mcp/deps.ts`). O `@ai-sdk/mcp` cobre tanto `elicitation/create` no meio da chamada quanto o `input_required` da chamada.
 - `core/mcp/elicitation.ts` guarda uma fila e o tópico `MCP_ELICIT`; a `Shell` mostra a folha "<servidor> pede confirmação" (`useMcpElicitation`) com Permitir e Recusar. Fechar a folha cancela; 2 minutos sem resposta recusam; sem tela escutando (nenhum ouvinte do tópico) recusa na hora.
-- "Permitir" responde `accept` com os valores padrão do formulário (`true` para sim/não, a primeira opção de uma lista, o `default` quando há); campos de texto ficam vazios e os títulos aparecem na folha. Formulários que precisam de texto livre ficam fora.
-- Recusar nunca é repetido pelo Edji. A aprovação do servidor soma-se à do Edji (`ask`), não a substitui.
+- **Formulário do Google** (doc "Handle user approvals with form elicitation"): `requestedSchema` traz `approval_choice`, uma lista (`enum` + `enumNames`) como permitir uma vez, "sempre" para a ferramenta, o recurso, o destinatário ou o dono, e negar. A folha mostra **cada opção como botão** e responde `accept` com o valor escolhido; o Edji nunca escolhe pela pessoa (um `accept` sem valor válido vira recusa). As opções "sempre" ficam guardadas **pelo servidor**; o cliente não guarda aprovação (a doc pede para não cachear). Formulários sem lista: "Permitir" responde com os padrões (`true` para sim/não).
+- Recusar nunca é repetido pelo Edji. A aprovação do servidor soma-se à do Edji (`ask`), não a substitui: para não pedir duas vezes, ponha as ferramentas do Gmail em `allow` na tela MCP e deixe o Google perguntar.
 
 ## Fora do escopo
 

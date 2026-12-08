@@ -22,16 +22,20 @@ export type ElicitRequest = {
   message: string;
   /** Titles of the fields the form has, shown so nothing is hidden. */
   fields: string[];
+  /** A list the person picks from (Google's `approval_choice`: allow once, always for this tool, deny...). Never picked for them. */
+  choice: ElicitChoice | null;
 };
+
+export type ElicitChoice = { key: string; title: string; options: { value: string; label: string }[] };
 
 type Pending = { request: ElicitRequest; content: Record<string, unknown>; resolve(r: ElicitResult): void; timer: ReturnType<typeof setTimeout> };
 
 const queue: Pending[] = [];
 let nextId = 1;
 
-type Prop = { type?: unknown; title?: unknown; default?: unknown; enum?: unknown };
+type Prop = { type?: unknown; title?: unknown; default?: unknown; enum?: unknown; enumNames?: unknown };
 
-/** The answer an "accept" carries: each field's default, `true` for a yes/no, the first option of a list. Text fields stay empty. */
+/** The answer an "accept" carries: each field's default, `true` for a yes/no. Lists are picked by the person ([choiceFromSchema]); text fields stay empty. */
 export function contentFromSchema(schema: unknown): { content: Record<string, unknown>; fields: string[] } {
   const props = (schema && typeof schema === 'object' ? (schema as { properties?: Record<string, Prop> }).properties : undefined) ?? {};
   const content: Record<string, unknown> = {};
@@ -40,9 +44,23 @@ export function contentFromSchema(schema: unknown): { content: Record<string, un
     fields.push(typeof p?.title === 'string' ? p.title : key);
     if (p?.default !== undefined) content[key] = p.default;
     else if (p?.type === 'boolean') content[key] = true;
-    else if (Array.isArray(p?.enum) && p.enum.length) content[key] = p.enum[0];
   }
   return { content, fields };
+}
+
+/** The one list of options a form asks for (string `enum` with optional `enumNames`), or null. */
+export function choiceFromSchema(schema: unknown): ElicitChoice | null {
+  const props = (schema && typeof schema === 'object' ? (schema as { properties?: Record<string, Prop> }).properties : undefined) ?? {};
+  for (const [key, p] of Object.entries(props)) {
+    if (!Array.isArray(p?.enum) || p.enum.length === 0) continue;
+    const names = Array.isArray(p.enumNames) ? p.enumNames : [];
+    return {
+      key,
+      title: typeof p.title === 'string' ? p.title : key,
+      options: p.enum.map((v, i) => ({ value: String(v), label: typeof names[i] === 'string' ? names[i] : String(v) })),
+    };
+  }
+  return null;
 }
 
 /** Asks the person. Declines at once when nothing can show the question (no screen listening), and after [ELICIT_TIMEOUT_MS]. */
@@ -50,7 +68,7 @@ export function askElicitation(server: string, message: string, schema: unknown,
   if (!hasListeners(MCP_ELICIT)) return Promise.resolve({ action: 'decline' });
   const { content, fields } = contentFromSchema(schema);
   return new Promise((resolve) => {
-    const request: ElicitRequest = { id: nextId++, server, message, fields };
+    const request: ElicitRequest = { id: nextId++, server, message, fields, choice: choiceFromSchema(schema) };
     const entry: Pending = {
       request,
       content,
@@ -67,11 +85,19 @@ export function currentElicitation(): ElicitRequest | null {
   return queue[0]?.request ?? null;
 }
 
-export function answerElicitation(id: number, action: ElicitAction): void {
+/**
+ * Answers a question. With a list of options, "accept" needs the picked
+ * [value] (one of the options); without it the answer is a decline, never a guess.
+ */
+export function answerElicitation(id: number, action: ElicitAction, value?: string): void {
   const i = queue.findIndex((p) => p.request.id === id);
   if (i < 0) return;
   const [entry] = queue.splice(i, 1);
   clearTimeout(entry.timer);
-  entry.resolve(action === 'accept' ? { action, content: entry.content } : { action });
+  const choice = entry.request.choice;
+  if (action === 'accept' && choice) {
+    const ok = value !== undefined && choice.options.some((o) => o.value === value);
+    entry.resolve(ok ? { action, content: { ...entry.content, [choice.key]: value } } : { action: 'decline' });
+  } else entry.resolve(action === 'accept' ? { action, content: entry.content } : { action });
   emitChanged(MCP_ELICIT);
 }
