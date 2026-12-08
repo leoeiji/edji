@@ -46,7 +46,7 @@ import { createModel } from '@/agent/models';
 import type { PluginContext, Tool, ToolResult } from './plugin';
 import { availableTools, enabledPlugins, toolLabel, validatePlugins } from './registry';
 import { loadConnections, loadModelSettings, type ModelSettings } from '@/agent/settings';
-import { runRoutineSpeech } from './speech';
+import { runRoutineSpeech, speakReplyInCloud } from './speech';
 import { transcribe } from './transcription';
 import { readRecording, saveSpeechAudio } from './speechFiles';
 
@@ -243,12 +243,20 @@ async function run(): Promise<number> {
       await EdjiAssistant.completeCommand(c.id, result.status === 'approval' ? 'done' : result.status, result.reply);
       assistantLog(`agente: comando ${c.id} → ${result.status}${result.status === 'done' ? '' : `: ${result.reply}`}`);
       // The title's hook events go to the same queue, so flush after it.
+      // With a cloud voice chosen, the reply is read here; otherwise the session reads it natively.
+      if (result.status === 'done') afterReplies.push(speakReplyOutLoud(result.reply).catch(() => {}));
       afterReplies.push((afterReply?.() ?? Promise.resolve()).catch(() => {}).then(() => hooks?.flush()));
       total++;
     }
   }
   await Promise.all(afterReplies);
   return total;
+}
+
+async function speakReplyOutLoud(reply: string): Promise<void> {
+  const { openrouterKey } = await loadConnections();
+  const deps = { fetch: expoFetch as unknown as typeof globalThis.fetch, key: openrouterKey, save: saveSpeechAudio };
+  await speakReplyInCloud(reply, EdjiAssistant!, deps);
 }
 
 /**

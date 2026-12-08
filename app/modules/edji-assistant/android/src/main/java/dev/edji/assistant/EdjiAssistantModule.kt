@@ -445,6 +445,16 @@ class EdjiAssistantModule : Module() {
             Speaker.setReplyConfig(context, SpeakRules.ReplyConfig(enabled, speaker, devices.toSet()))
         }
 
+        /** For a cloud voice: why a reply stays unspoken now, or null; and the reply as it should be spoken. */
+        Function("replySpeechQuiet") { Speaker.replyQuiet(context) }
+        Function("replySpeechText") { reply: String -> SpeakRules.spoken(reply) }
+
+        /** Plays the cloud audio of a reply: `played`, `failed` or why it stayed quiet. */
+        AsyncFunction("playReplySpeech") { path: String -> Speaker.playReply(context, filePath(path)) }
+
+        /** The cloud voice failed: the device fallback reads the reply. */
+        AsyncFunction("speakReplyFallback") { reply: String -> Speaker.speakReplyOnDevice(context, reply) }
+
         AsyncFunction("speechEngines") { Speaker.engines(context) }
 
         /** "Ouvir exemplo" with a device engine; the detail says how it went. */

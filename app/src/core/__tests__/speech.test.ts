@@ -1,4 +1,4 @@
-import { OPENROUTER_SPEECH_URL, runRoutineSpeech, speechModels, synthesize, type SpeechDeps } from '../speech';
+import { OPENROUTER_SPEECH_URL, runRoutineSpeech, speakReplyInCloud, speechModels, synthesize, type ReplyNative, type SpeechDeps } from '../speech';
 
 /** ADR 0024: cloud voices through OpenRouter, with the device as fallback. Texts are made up. */
 const list = {
@@ -115,5 +115,48 @@ describe('runRoutineSpeech', () => {
 
   it('keeps the reason when the notice stays quiet', async () => {
     expect((await runRoutineSpeech(run, native('Sem fone ou carro conectado: não falou'), deps())).detail).toBe('Sem fone ou carro conectado: não falou');
+  });
+});
+
+describe('speakReplyInCloud', () => {
+  const native = (over: Partial<ReplyNative> = {}): ReplyNative => ({
+    getSpeechConfig: () => ({ engine: 'cloud', fallback: '', cloudModel: 'm', cloudVoice: 'v' }),
+    getReplySpeech: () => ({ enabled: true }),
+    replySpeechQuiet: () => null,
+    replySpeechText: (r) => r.toUpperCase(),
+    playReplySpeech: jest.fn(async () => 'played'),
+    speakReplyFallback: jest.fn(async () => 'Falou'),
+    ...over,
+  });
+
+  it('plays the cloud audio of the cleaned text', async () => {
+    const n = native();
+    const f = okFetch();
+    await speakReplyInCloud('oi', n, deps({ fetch: f }));
+    expect(JSON.parse((f.mock.calls[0] as unknown as [string, { body: string }])[1].body).input).toBe('OI');
+    expect(n.playReplySpeech).toHaveBeenCalledWith('file:///cache/a.mp3');
+    expect(n.speakReplyFallback).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing out when off, on a device voice, or when the route is closed', async () => {
+    for (const n of [
+      native({ getReplySpeech: () => ({ enabled: false }) }),
+      native({ getSpeechConfig: () => ({ engine: '', fallback: '', cloudModel: '', cloudVoice: '' }) }),
+      native({ replySpeechQuiet: () => 'No alto-falante: não falou' }),
+    ]) {
+      const f = okFetch();
+      await speakReplyInCloud('oi', n, deps({ fetch: f }));
+      expect(f).not.toHaveBeenCalled();
+      expect(n.speakReplyFallback).not.toHaveBeenCalled();
+    }
+  });
+
+  it('falls back to the device when the cloud fails or does not play', async () => {
+    const a = native();
+    await speakReplyInCloud('oi', a, deps({ key: null }));
+    expect(a.speakReplyFallback).toHaveBeenCalledWith('oi');
+    const b = native({ playReplySpeech: jest.fn(async () => 'failed') });
+    await speakReplyInCloud('oi', b, deps());
+    expect(b.speakReplyFallback).toHaveBeenCalledWith('oi');
   });
 });
