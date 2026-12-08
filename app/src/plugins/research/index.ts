@@ -1,6 +1,7 @@
 import type { Plugin } from '@/core/plugin';
 import { ResearchView } from './ResearchView';
 import { RESEARCH_SKILLS } from './skills';
+import { RESEARCH_COMMANDS } from './commands';
 import { researchTools } from './tools';
 
 /**
@@ -17,5 +18,6 @@ export const researchPlugin: Plugin = {
   enabledByDefault: false,
   tools: researchTools(),
   skills: RESEARCH_SKILLS,
+  commands: RESEARCH_COMMANDS,
   view: { title: 'Pesquisa', group: 'agent', Component: ResearchView },
 };

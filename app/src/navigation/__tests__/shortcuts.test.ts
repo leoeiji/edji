@@ -27,7 +27,7 @@ const OPTIONS = shortcutOptions(ALL);
 
 describe('shortcutOptions', () => {
   it('offers groups with more than one screen, then every screen but the chat and the fixed ones', () => {
-    expect(OPTIONS.map((o) => o.key)).toEqual(['group:agent', 'skills', 'mcp', 'usage', 'memory', 'tone', 'nutrition', 'routines', 'finance']);
+    expect(OPTIONS.map((o) => o.key)).toEqual(['group:agent', 'skills', 'mcp', 'commands', 'usage', 'memory', 'tone', 'nutrition', 'routines', 'finance']);
   });
 
   it('leaves out Saúde while it has only Nutrição, since the two would open the same screen', () => {

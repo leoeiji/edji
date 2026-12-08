@@ -11,6 +11,7 @@ import type {
   TurnStartResult,
 } from '@/agent/hooks';
 import type { ComponentSpec, Surface } from './a2ui/types';
+import type { PluginCommand } from './commands';
 import type { PluginSkill } from './skills/types';
 
 /** What a plugin's tools and views receive. */
@@ -160,6 +161,8 @@ export type Plugin = {
   tools?: Tool<any>[];
   /** Skills the agent can load while this plugin is on (ADR 0010). Read-only for the user. */
   skills?: PluginSkill[];
+  /** Requests to the agent the person can type as `/name` while this plugin is on (ADR 0036). */
+  commands?: PluginCommand[];
   view?: PluginView;
   /** Components its tools draw in chat screens (ADR 0016). */
   components?: PluginComponent[];

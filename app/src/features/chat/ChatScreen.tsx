@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import type { SharedContent } from '../../../modules/edji-assistant';
 import { chatRows, type ChatRow } from '@/core/chatView';
+import { COMMAND_SURFACE, type Command, type CommandAction } from '@/core/commands';
 import { shareDraft } from '@/core/share';
-import { fetchOpenRouterModels } from '@/agent/openrouter';
-import { contextNow, contextWindow, conversationUsage, lastChatStep, replies, type ContextNow } from '@/core/usageView';
+import { conversationUsage, replies, type ContextNow } from '@/core/usageView';
 import type { AppUpdate } from '@/hooks/useAppUpdate';
 import { space } from '@/theme';
 import { Edji, Text, useKeyboardInset } from '@/ui';
@@ -19,6 +19,7 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { UsageSheet } from './components/UsageSheet';
 import { useAttachments } from './useAttachments';
 import { useChat } from './useChat';
+import { useConversationContext } from './useConversationContext';
 
 type Props = {
   conversationId: number | null;
@@ -37,6 +38,10 @@ type Props = {
   onContext?(context: ContextNow | null): void;
   /** Each new value opens "Esta conversa": the header's ring tapped. */
   openUsage?: number;
+  /** What `/` offers in the composer (ADR 0036). */
+  commands: readonly Command[];
+  /** An app action typed in the composer; the shell runs it. */
+  onCommand(action: CommandAction, args: string): void;
 };
 
 /**
@@ -56,6 +61,8 @@ export function ChatScreen({
   onOutgoingTaken,
   onContext,
   openUsage,
+  commands,
+  onCommand,
 }: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
   const attachments = useAttachments();
@@ -87,18 +94,7 @@ export function ChatScreen({
   useEffect(() => {
     if (openUsage) setSheetOpen(true);
   }, [openUsage]);
-  const last = useMemo(() => lastChatStep(steps), [steps]);
-  const [modelWindow, setModelWindow] = useState<number | null>(null);
-  useEffect(() => {
-    let alive = true;
-    contextWindow(last, fetchOpenRouterModels).then((n) => alive && setModelWindow(n));
-    return () => {
-      alive = false;
-    };
-  }, [last?.provider, last?.model]);
-  const context = useMemo(() => contextNow(steps, modelWindow), [steps, modelWindow]);
-  useEffect(() => onContext?.(context), [context]);
-  useEffect(() => () => onContext?.(null), []);
+  const context = useConversationContext(steps, onContext);
   const stepsByReply = useMemo(() => new Map(replies(steps).map((r) => [r.messageId, r.steps])), [steps]);
   // Inverted list: newest at the bottom, and it stays there as the reply grows.
   const rows = useMemo(() => chatRows(messages, live).reverse(), [messages, live]);
@@ -172,7 +168,19 @@ export function ChatScreen({
           keyboardShouldPersistTaps="handled"
         />
       )}
-      <Composer busy={busy} attachments={attachments} draft={draft} onSend={send} onStop={stop} onOpenSettings={onOpenSettings} />
+      <Composer
+        busy={busy}
+        attachments={attachments}
+        draft={draft}
+        onSend={send}
+        onStop={stop}
+        onOpenSettings={onOpenSettings}
+        commands={commands}
+        onCommand={onCommand}
+        onPrompt={(command, typed, expanded) =>
+          send('', [], { type: 'action', surfaceId: COMMAND_SURFACE, name: command.name, label: typed, context: { prompt: expanded } })
+        }
+      />
       {sheetOpen && detail === null && (
         <ConversationSheet context={context} usage={conversationUsage(steps)} onReply={setDetail} onClose={() => setSheetOpen(false)} />
       )}

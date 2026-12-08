@@ -1,3 +1,4 @@
+import { COMMAND_SURFACE } from '../commands';
 import type { ActionPart, ButtonComponent, Component, ComponentSpec, Surface } from './types';
 
 /** The label of a button: the text of its `Text` child. */
@@ -53,6 +54,7 @@ export function surfaceText(surface: Surface, specs: readonly ComponentSpec[] = 
  * they saw plus the event the screen declared.
  */
 export function actionText(a: ActionPart): string {
+  if (a.surfaceId === COMMAND_SURFACE) return String(a.context?.prompt ?? a.label);
   const context = a.context && Object.keys(a.context).length ? `, contexto ${JSON.stringify(a.context)}` : '';
   return `[A pessoa tocou no botão "${a.label}" da tela ${a.surfaceId} (evento ${a.name}${context}).]`;
 }

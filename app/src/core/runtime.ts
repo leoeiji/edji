@@ -38,6 +38,8 @@ import { NEEDS_CHAT, mcpTools } from './mcp/tools';
 import { catalogText, listSkills } from './skills/catalog';
 import { SKILLS_MIGRATIONS, SKILLS_SCHEMA_ID } from './skills/store';
 import { skillTools } from './skills/tools';
+import { commandTools } from './commandTools';
+import { COMMANDS_MIGRATIONS, COMMANDS_SCHEMA_ID } from './userCommands';
 import { skillDisplayName, type Skill } from './skills/types';
 import { USAGE_MIGRATIONS, USAGE_SCHEMA_ID, usageRecorder } from './usage';
 import { createModel } from '@/agent/models';
@@ -58,6 +60,7 @@ export function ensureReady(): Promise<void> {
     await applyMigrations(db, CHAT_SCHEMA_ID, CHAT_MIGRATIONS);
     await applyMigrations(db, USAGE_SCHEMA_ID, USAGE_MIGRATIONS);
     await applyMigrations(db, SKILLS_SCHEMA_ID, SKILLS_MIGRATIONS);
+    await applyMigrations(db, COMMANDS_SCHEMA_ID, COMMANDS_MIGRATIONS);
     await applyMigrations(db, MCP_SCHEMA_ID, MCP_MIGRATIONS);
     await migratePlugins(db, PLUGINS);
   })();
@@ -124,6 +127,7 @@ export async function agentTools(
   const bound = await Promise.all([
     ...plugins.map((p) => bind(p.id, p.tools ?? [])),
     bind('skills', skillTools(PLUGINS)),
+    bind('commands', commandTools(PLUGINS)),
     ...(screens ? [bind('ui', uiTools())] : []),
   ]);
   return bound.flat();

@@ -1,6 +1,7 @@
 import type { Plugin } from '@/core/plugin';
 import { FinanceView } from './FinanceView';
 import { FINANCE_SKILLS } from './skills';
+import { FINANCE_COMMANDS } from './commands';
 import { FINANCE_MIGRATIONS } from './store';
 import { financeTools } from './tools';
 
@@ -17,6 +18,7 @@ export const financePlugin: Plugin = {
   enabledByDefault: true,
   tools: financeTools(),
   skills: FINANCE_SKILLS,
+  commands: FINANCE_COMMANDS,
   view: { title: 'Finanças', Component: FinanceView },
   migrations: FINANCE_MIGRATIONS,
 };

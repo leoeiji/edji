@@ -3,6 +3,7 @@ import type { Plugin } from '@/core/plugin';
 import { ensureSystemRoutines } from './moments';
 import { RoutinesView } from './RoutinesView';
 import { ROUTINE_SKILLS } from './skills';
+import { ROUTINE_COMMANDS } from './commands';
 import { routineTools, wakeTool } from './tools';
 
 /**
@@ -16,6 +17,7 @@ export const routinesPlugin: Plugin = {
   enabledByDefault: true,
   tools: [...routineTools(), wakeTool()],
   skills: ROUTINE_SKILLS,
+  commands: ROUTINE_COMMANDS,
   view: { title: 'Rotinas', Component: RoutinesView },
   // Off means off: the native engine stops firing, not just the tab and tools.
   onEnabledChange: async (enabled) => {
