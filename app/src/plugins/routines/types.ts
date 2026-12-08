@@ -39,8 +39,12 @@ export type Trigger =
   | { kind: 'bluetooth'; event: 'connected' | 'disconnected'; device: BluetoothDevice }
   | { kind: 'wifi'; event: 'connected' | 'disconnected'; ssid: string }
   | { kind: 'place'; event: 'enter' | 'exit'; placeId: string }
-  /** `at` is local time, `HH:mm`. No days means every day. */
-  | { kind: 'time'; at: string; days: Weekday[] }
+  /**
+   * `at` is local time, `HH:mm`. No days means every day. `cron` (5 fields, local time,
+   * at most 24 runs a day) replaces both for several times a day: then `at` is only
+   * its first time of day and `days` is empty.
+   */
+  | { kind: 'time'; at: string; days: Weekday[]; cron?: string }
   /**
    * A notification posted by one app. Never "every app". Filtering by text is
    * a `match` step. Its text stays on the device unless an action sends it.

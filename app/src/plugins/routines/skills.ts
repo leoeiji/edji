@@ -17,6 +17,7 @@ export const ROUTINE_SKILLS: PluginSkill[] = [
       '2. Gatilho, sem inventar ids nem formatos:',
       '- Bluetooth, Wi-Fi ou lugar: routines__find_target. Lugar ainda não salvo: peça que a pessoa esteja lá e use routines__save_place.',
       '- Horário: hora HH:MM e dias da semana (vazio = todo dia).',
+      '- Vários horários no dia ("às 8h, 12h e 18h") ou agendas mais ricas ("dias úteis às 9h30", "dia 1 de cada mês"): uma rotina só, com gatilho time e cron de 5 campos (minuto hora dia-do-mês mês dia-da-semana, hora local, até 24 disparos por dia), ex.: "0 8,12,18 * * *". Rode routines__cron antes para conferir a descrição e as próximas execuções; nunca crie uma rotina por horário.',
       '- Notificação: ache o app com routines__find_app e leia um exemplo real com routines__sample_notifications. Sem exemplo na tela, peça que a pessoa cole um ou espere chegar o próximo.',
       '- Só de algumas pessoas ("as da minha namorada", "do meu chefe"): ponha os nomes em senders, copiando notification_sender de routines__sample_notifications (ou pergunte como o contato está salvo). Um app por rotina; dois apps, duas rotinas.',
       '- Antes de um evento da agenda: gatilho calendar com minutesBefore; o título, a hora e o local chegam como input.event_title, input.event_start e input.event_location.',

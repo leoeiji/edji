@@ -1,3 +1,4 @@
+import { describeCronText } from './cron';
 import type { Action, Condition, RoutineDraft, Step, Trigger, Weekday } from './types';
 
 /** Resolves names the routine only references by id. */
@@ -68,7 +69,7 @@ export function describeTrigger(trigger: Trigger, ctx: DescribeContext): string 
       return trigger.event === 'enter' ? `Ao chegar em ${place}` : `Ao sair de ${place}`;
     }
     case 'time':
-      return `${describeDays(trigger.days)} às ${trigger.at}`;
+      return trigger.cron ? capitalize(describeCronText(trigger.cron)) : `${describeDays(trigger.days)} às ${trigger.at}`;
     case 'notification':
       return trigger.senders?.length
         ? `Ao chegar notificação do ${trigger.appLabel} de ${joinPt(trigger.senders)}`
@@ -121,6 +122,10 @@ export function describeAction(action: Action): string {
     case 'run_tool':
       return `executar ${action.tool}`;
   }
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function describeDays(days: Weekday[]): string {

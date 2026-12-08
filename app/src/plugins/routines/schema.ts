@@ -1,4 +1,5 @@
 import type { Tool, ValueSchema } from '@/core/plugin';
+import { firstTime, parseCron } from './cron';
 import {
   AFTER_SIGNALS,
   MAX_AFTER_MIN,
@@ -143,6 +144,11 @@ function parseTrigger(input: unknown, ctx: DraftContext): Trigger {
       return { kind: 'place', event, placeId };
     }
     case 'time': {
+      if (input.cron !== undefined && input.cron !== null && input.cron !== '') {
+        const cron = parseCron(input.cron);
+        if (!cron.ok) throw new DraftError(cron.reason);
+        return { kind: 'time', at: firstTime(cron.spec), days: [], cron: cron.expression };
+      }
       const at = typeof input.at === 'string' ? input.at.trim() : '';
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) throw new DraftError(DRAFT_ERRORS.badTime);
       return { kind: 'time', at, days: parseDays(input.days) };

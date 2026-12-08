@@ -3,7 +3,7 @@ import type { Plugin } from '@/core/plugin';
 import { ensureSystemRoutines } from './moments';
 import { RoutinesView } from './RoutinesView';
 import { ROUTINE_SKILLS } from './skills';
-import { routineTools, wakeTool } from './tools';
+import { cronTool, routineTools, wakeTool } from './tools';
 
 /**
  * Routines: a trigger and the actions it runs, created by the agent (ADR 0005).
@@ -14,7 +14,7 @@ export const routinesPlugin: Plugin = {
   name: 'Rotinas',
   version: '1',
   enabledByDefault: true,
-  tools: [...routineTools(), wakeTool()],
+  tools: [...routineTools(), wakeTool(), cronTool()],
   skills: ROUTINE_SKILLS,
   view: { title: 'Rotinas', Component: RoutinesView },
   // Off means off: the native engine stops firing, not just the tab and tools.

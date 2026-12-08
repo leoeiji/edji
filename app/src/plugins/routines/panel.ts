@@ -1,4 +1,5 @@
 import type { IconName } from '@/ui';
+import { describeCronText } from './cron';
 import type { PermissionId } from '@/core/permissions';
 import { describeAction, type DescribeContext } from './describe';
 import type { Action, Routine, RoutineFailure, RoutineRun, Trigger, Weekday } from './types';
@@ -59,7 +60,7 @@ export function shortTrigger(t: Trigger, ctx: DescribeContext): string {
       return t.event === 'enter' ? `Chegar em ${place}` : `Sair de ${place}`;
     }
     case 'time':
-      return `${t.at}, ${shortDays(t.days)}`;
+      return t.cron ? describeCronText(t.cron) : `${t.at}, ${shortDays(t.days)}`;
     case 'notification':
       return `Notificação ${t.appLabel}`;
     case 'calendar':
