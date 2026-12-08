@@ -435,6 +435,16 @@ class EdjiAssistantModule : Module() {
             Speaker.setConfig(context, SpeechConfig(engine, fallback, cloudModel, cloudVoice))
         }
 
+        // Spoken replies of the voice session: on/off, speaker allowed, Bluetooth addresses (empty = any).
+        Function("getReplySpeech") {
+            val c = Speaker.replyConfig(context)
+            mapOf("enabled" to c.enabled, "speaker" to c.speaker, "devices" to c.devices.sorted())
+        }
+
+        Function("setReplySpeech") { enabled: Boolean, speaker: Boolean, devices: List<String> ->
+            Speaker.setReplyConfig(context, SpeakRules.ReplyConfig(enabled, speaker, devices.toSet()))
+        }
+
         AsyncFunction("speechEngines") { Speaker.engines(context) }
 
         /** "Ouvir exemplo" with a device engine; the detail says how it went. */
@@ -458,6 +468,26 @@ class EdjiAssistantModule : Module() {
             RoutineEngine.setPaused(context, paused)
             RoutineEngine.sync(context)
         }
+
+        // Bluetooth discovery and exploration (ADR 0042): on demand, read-only, with timeouts.
+
+        AsyncFunction("discoverDevices") { options: Map<String, Any?>, promise: Promise ->
+            DeviceExplorer.discover(context, options, promise)
+        }
+
+        AsyncFunction("connectedDevices") { promise: Promise -> DeviceExplorer.connected(context, promise) }
+
+        AsyncFunction("probeSdp") { address: String, timeoutMs: Double, promise: Promise ->
+            DeviceExplorer.probeSdp(context, address, timeoutMs.toLong(), promise)
+        }
+
+        AsyncFunction("probeGatt") { address: String, timeoutMs: Double, promise: Promise ->
+            DeviceExplorer.probeGatt(context, address, timeoutMs.toLong(), promise)
+        }
+
+        AsyncFunction("probeAudio") { address: String -> DeviceExplorer.probeAudio(context, address) }
+
+        AsyncFunction("cancelDeviceProbes") { DeviceExplorer.cancelAll() }
 
         // Signal log (ADR 0018)
 

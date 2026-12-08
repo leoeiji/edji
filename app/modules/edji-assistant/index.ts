@@ -87,6 +87,7 @@ type EdjiAssistantNative = {
   openExternal(uri: string, pkg: string | null): 'opened' | 'no_app' | 'blocked';
 } & RoutinesNative &
   SignalsNative &
+  DevicesNative &
   EngineNative &
   CalendarNative &
   UpdateNative;
@@ -209,6 +210,20 @@ type EngineNative = {
 };
 
 /**
+ * Bluetooth discovery and exploration (ADR 0042). Every call has its own
+ * timeout; none writes to a device. Statuses: `ok`, `timeout`, `denied`
+ * (missing Android permission), `busy`, `failed`, `unavailable`.
+ */
+type DevicesNative = {
+  discoverDevices(options: import('../../src/plugins/devices/types').DiscoverOptions): Promise<{ status: import('../../src/plugins/devices/types').ProbeStatus; devices: import('../../src/plugins/devices/types').RawDevice[] }>;
+  connectedDevices(): Promise<{ status: import('../../src/plugins/devices/types').ProbeStatus; devices: import('../../src/plugins/devices/types').RawDevice[] }>;
+  probeSdp(address: string, timeoutMs: number): Promise<import('../../src/plugins/devices/types').SdpResult>;
+  probeGatt(address: string, timeoutMs: number): Promise<import('../../src/plugins/devices/types').GattResult>;
+  probeAudio(address: string): Promise<import('../../src/plugins/devices/types').AudioResult>;
+  cancelDeviceProbes(): Promise<void>;
+};
+
+/**
  * The signal log (ADR 0018), in `edji-signals.db`, which only the native side
  * opens. Recording follows the Contexto plugin's switch.
  */
@@ -300,6 +315,9 @@ type RoutinesNative = {
   /** Voice of the `speak` action (ADR 0024). `engine`: a device engine's package, "" for the system default, or `cloud`. */
   getSpeechConfig(): SpeechConfig;
   setSpeechConfig(engine: string, fallback: string, cloudModel: string, cloudVoice: string): void;
+  /** Spoken replies of the voice session: `devices` are Bluetooth addresses, empty = any. */
+  getReplySpeech(): ReplySpeech;
+  setReplySpeech(enabled: boolean, speaker: boolean, devices: string[]): void;
   /** Speech engines installed on the device. */
   speechEngines(): Promise<{ name: string; label: string }[]>;
   /** "Ouvir exemplo" with a device engine, ignoring headset rules. Resolves with a short detail. */
@@ -348,6 +366,7 @@ export type PendingRoutineRun = AgentRoutineRun | RoutineToolRun | RoutineSpeech
 
 export type SttConfig = { engine: string; cloudModel: string };
 
+export type ReplySpeech = { enabled: boolean; speaker: boolean; devices: string[] };
 export type SpeechConfig = { engine: string; fallback: string; cloudModel: string; cloudVoice: string };
 
 /**

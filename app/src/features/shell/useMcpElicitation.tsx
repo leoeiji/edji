@@ -22,19 +22,30 @@ export function useMcpElicitation(): React.ReactNode {
       title={`${current.server} pede confirmação`}
       footer={
         <Stack gap="sm">
-          <Button label="Permitir" onPress={() => answerElicitation(current.id, 'accept')} full />
+          {current.choice ? (
+            current.choice.options.map((o) => (
+              <Button key={o.value} role="secondary" label={o.label} onPress={() => answerElicitation(current.id, 'accept', o.value)} full />
+            ))
+          ) : (
+            <Button label="Permitir" onPress={() => answerElicitation(current.id, 'accept')} full />
+          )}
           <Button role="secondary" label="Recusar" onPress={() => answerElicitation(current.id, 'decline')} full />
         </Stack>
       }
     >
       <Text>{current.message}</Text>
-      {current.fields.length > 0 && (
+      {current.choice && (
+        <Text variant="caption" color="muted">
+          {current.choice.title}
+        </Text>
+      )}
+      {!current.choice && current.fields.length > 0 && (
         <Text variant="caption" color="muted">
           O formulário do servidor tem: {current.fields.join(', ')}. O Edji responde com os valores padrão.
         </Text>
       )}
       <Text variant="caption" color="muted">
-        A resposta vai só para esse servidor. Recusar impede essa chamada.
+        A resposta vai só para esse servidor. As opções "sempre" ficam guardadas pelo servidor, não pelo Edji.
       </Text>
     </Sheet>
   );
