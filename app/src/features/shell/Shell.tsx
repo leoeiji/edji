@@ -7,10 +7,6 @@ import { getDb } from '@/core/db';
 import { openTarget } from '@/core/events';
 import { ensureReady } from '@/core/runtime';
 import { ChatScreen } from '@/features/chat/ChatScreen';
-import { McpScreen } from '@/features/mcp/McpScreen';
-import { PermissionsScreen } from '@/features/permissions/PermissionsScreen';
-import { SettingsScreen } from '@/features/settings/SettingsScreen';
-import { SkillsScreen } from '@/features/skills/SkillsScreen';
 import { useAppUpdate } from '@/hooks/useAppUpdate';
 import type { DeepLink } from '@/navigation/deepLink';
 import { destinationsFor, HOME } from '@/navigation/destinations';
@@ -27,6 +23,8 @@ import { useConversations } from './useConversations';
 import { useShortcutBar } from './useShortcutBar';
 import { useDeepLink } from './useDeepLink';
 import { useInbox } from './useInbox';
+import { useChatCommands } from './useChatCommands';
+import { OtherScreen } from './OtherScreen';
 import { useMcpLoginRequests } from './useMcpLoginRequests';
 import { usePlugins } from './usePlugins';
 
@@ -67,6 +65,16 @@ export function Shell({ onReady }: Props) {
     },
     [go],
   );
+
+  // App commands typed in the chat composer (ADR 0037): they act here and never reach the model.
+  const commands = useChatCommands({
+    states,
+    conversationId,
+    hasContext: chatContext !== null,
+    onNew: () => openConversation(null),
+    onUsage: () => setOpenUsage((n) => n + 1),
+    onDeleted: () => setConversationId(null),
+  });
 
   // OPEN_CHAT, a share (ADR 0025, left in the composer) and askEdji (ADR 0029, sent): each opens a new conversation.
   const inbox = useInbox(openConversation);
@@ -116,18 +124,14 @@ export function Shell({ onReady }: Props) {
           onOutgoingTaken={inbox.takeOutgoing}
           onContext={setChatContext}
           openUsage={openUsage}
+          commands={commands.list}
+          onCommand={commands.run}
         />
       );
     }
-    if (active.key === 'settings') return <SettingsScreen plugins={plugins} states={states} onStatesChanged={reload} update={update} />;
-    if (active.key === 'permissions') return <PermissionsScreen />;
-    if (active.key === 'skills') return <SkillsScreen selectedId={skillId} onSelect={setSkillId} />;
-    if (active.key === 'mcp') return <McpScreen />;
-    const plugin = views.find((p) => p.id === active.key);
-    const ctx = contexts[active.key];
-    if (!plugin?.view || !ctx) return null;
-    const PluginView = plugin.view.Component;
-    return <PluginView ctx={ctx} />;
+    return (
+      <OtherScreen screen={active.key} plugins={plugins} states={states} views={views} contexts={contexts} onStatesChanged={reload} update={update} skillId={skillId} onSkill={setSkillId} />
+    );
   };
 
   return (
@@ -152,6 +156,7 @@ export function Shell({ onReady }: Props) {
           longPressHint="Toque longo para editar os atalhos"
         />
       )}
+      {commands.sheets}
       {panelOpen && (
         <SidePanel
           conversations={conversations}

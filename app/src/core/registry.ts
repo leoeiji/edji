@@ -1,4 +1,5 @@
 import { HOOK_NAMES } from '@/agent/hooks';
+import { COMMAND_NAME, commandToolLabel, COMMANDS, MAX_COMMAND_DESCRIPTION, MAX_COMMAND_PROMPT } from './commands';
 import { uiToolLabel } from './a2ui/tools';
 import { PLUGIN_COMPONENT } from './a2ui/types';
 import { mcpToolLabel } from './mcp/names';
@@ -40,6 +41,7 @@ export async function applyEnabledStates(plugins: Plugin[], states: PluginStates
 export function validatePlugins(plugins: Plugin[]): void {
   const ids = new Set<string>();
   const tools = new Set<string>();
+  const commandNames = new Set<string>();
   for (const p of plugins) {
     if (!/^[a-z][a-z0-9_]*$/.test(p.id)) throw new Error(`Invalid plugin id "${p.id}"`);
     if (RESERVED_PLUGIN_IDS.includes(p.id)) throw new Error(`Plugin id "${p.id}" is reserved`);
@@ -82,6 +84,13 @@ export function validatePlugins(plugins: Plugin[]): void {
         throw new Error(`Skill "${p.id}.${s.id}" is over the name, "when" or instructions limit`);
       }
     }
+    for (const c of p.commands ?? []) {
+      if (!COMMAND_NAME.test(c.name)) throw new Error(`Invalid command name "${p.id}: /${c.name}"`);
+      if (COMMANDS.some((a) => a.name === c.name) || commandNames.has(c.name)) throw new Error(`Duplicate command "/${c.name}"`);
+      commandNames.add(c.name);
+      if (!c.description.trim() || !c.prompt.trim()) throw new Error(`Command "/${c.name}" needs a description and a prompt`);
+      if (c.description.length > MAX_COMMAND_DESCRIPTION || c.prompt.length > MAX_COMMAND_PROMPT) throw new Error(`Command "/${c.name}" is over the description or prompt limit`);
+    }
     for (const name of Object.keys(p.hooks ?? {})) {
       if (!(HOOK_NAMES as string[]).includes(name)) throw new Error(`Plugin "${p.id}": unknown hook "${name}"`);
     }
@@ -108,7 +117,7 @@ export function toolDoing(plugins: Plugin[], name: string): string {
 
 export function toolLabel(plugins: Plugin[], name: string): string {
   if (name === 'attachments.read') return 'Anexos · Ler de novo';
-  const skill = skillToolLabel(name) ?? uiToolLabel(name) ?? mcpToolLabel(name);
+  const skill = skillToolLabel(name) ?? commandToolLabel(name) ?? uiToolLabel(name) ?? mcpToolLabel(name);
   if (skill) return skill;
   for (const p of plugins) {
     const t = p.tools?.find((x) => x.name === name);

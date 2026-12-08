@@ -112,6 +112,7 @@ describe('catalog', () => {
     expect(skills.map((s) => [s.id, s.origin.kind, s.editable])).toEqual([
       ['system.write_skill', 'system', false],
       ['system.show_screen', 'system', false],
+      ['system.write_command', 'system', false],
       ['finance.analyze', 'plugin', false],
       ['user.resumo_da_semana', 'user', true],
     ]);

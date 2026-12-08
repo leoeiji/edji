@@ -2,6 +2,7 @@ import type { Plugin } from '@/core/plugin';
 import { memoryHooks } from './hooks';
 import { MemoryView } from './MemoryView';
 import { MEMORY_SKILLS } from './skills';
+import { MEMORY_COMMANDS } from './commands';
 import { MEMORY_MIGRATIONS } from './store';
 import { memoryTools } from './tools';
 
@@ -18,6 +19,7 @@ export const memoryPlugin: Plugin = {
   enabledByDefault: true,
   tools: memoryTools(),
   skills: MEMORY_SKILLS,
+  commands: MEMORY_COMMANDS,
   hooks: memoryHooks(),
   view: { title: 'Memória', group: 'agent', Component: MemoryView },
   migrations: MEMORY_MIGRATIONS,

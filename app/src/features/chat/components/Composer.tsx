@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Attachment } from '@/agent/attachments';
+import { commandQuery, expandPrompt, matchCommands, resolveCommand, type Command, type CommandAction } from '@/core/commands';
 import { mergeDraftText } from '@/core/share';
 import { space } from '@/theme';
-import { Actions, Button, IconButton, Row, Speech, Text, TextField } from '@/ui';
+import { Actions, Button, IconButton, Row, Speech, Text, TextField, Touchable } from '@/ui';
 import type { AttachmentsState } from '../useAttachments';
 import { AttachmentStrip } from './AttachmentStrip';
 import { AttachSheet } from './AttachSheet';
+import { CommandList } from './CommandList';
 
 type Props = {
   busy: boolean;
@@ -14,6 +16,12 @@ type Props = {
   onSend(text: string, attachments: Attachment[]): void;
   onStop(): void;
   onOpenSettings(): void;
+  /** The commands the box can run (ADR 0037), actions first. */
+  commands: readonly Command[];
+  /** An app action was run from the box: it never becomes a message. */
+  onCommand(action: CommandAction, args: string): void;
+  /** A request command: [typed] shows in the chat, the model reads [expanded]. */
+  onPrompt(command: Command, typed: string, expanded: string): void;
   /** Text to add to the box once per id: what another app shared (ADR 0025). */
   draft?: { id: number; text: string } | null;
 };
@@ -22,7 +30,7 @@ type Props = {
  * Text box with attach and send; send turns into stop while a reply streams.
  * Files wait above the box until sent (ADR 0009). No microphone here.
  */
-export function Composer({ busy, attachments, onSend, onStop, onOpenSettings, draft }: Props) {
+export function Composer({ busy, attachments, onSend, onStop, onOpenSettings, commands, onCommand, onPrompt, draft }: Props) {
   const [text, setText] = useState('');
   useEffect(() => {
     if (draft) setText((typed) => mergeDraftText(typed, draft.text));
@@ -31,8 +39,29 @@ export function Composer({ busy, attachments, onSend, onStop, onOpenSettings, dr
   const { items, error, blockedModel } = attachments;
   const canSend = (text.trim().length > 0 || items.length > 0) && !busy && !blockedModel;
 
+  // Suggestions while only a name is typed; with attachments the box is a message.
+  const query = busy || items.length > 0 ? null : commandQuery(text);
+  const suggestions = query === null ? [] : matchCommands(query, commands);
+
+  const run = (command: Command, args: string) => {
+    if (command.kind === 'prompt') {
+      setText('');
+      return onPrompt(command, args ? `/${command.name} ${args}` : `/${command.name}`, expandPrompt(command.prompt, args));
+    }
+    setText(command.action === 'help' ? '/' : '');
+    if (command.action !== 'help') onCommand(command.action, args);
+  };
+
+  const pick = (command: Command) => {
+    // A command that takes an argument waits for it; the rest run at once.
+    if (command.arg) setText(`/${command.name} `);
+    else run(command, '');
+  };
+
   const send = () => {
     if (!canSend) return;
+    const command = items.length === 0 ? resolveCommand(text, commands) : null;
+    if (command) return run(command.command, command.args);
     onSend(text, attachments.take());
     setText('');
   };
@@ -64,8 +93,14 @@ export function Composer({ busy, attachments, onSend, onStop, onOpenSettings, dr
           {error}
         </Text>
       )}
+      {suggestions.length > 0 && <CommandList commands={suggestions} onPick={pick} />}
       <Row align="flex-end">
         <IconButton icon="plus" label="Anexar" onPress={() => setMenu(true)} disabled={busy} />
+        <Touchable accessibilityLabel="Comandos" onPress={() => setText((typed) => (typed === '' ? '/' : typed))} disabled={busy || items.length > 0} style={styles.slash}>
+          <Text variant="mono" color="accent">
+            /
+          </Text>
+        </Touchable>
         <TextField grow multiline maxHeight={140} value={text} onChangeText={setText} placeholder="Mensagem" accessibilityLabel="Mensagem para o Edji" />
         {busy ? (
           <IconButton role="primary" icon="stop" label="Parar resposta" onPress={onStop} />
@@ -81,5 +116,6 @@ export function Composer({ busy, attachments, onSend, onStop, onOpenSettings, dr
 }
 
 const styles = StyleSheet.create({
+  slash: { width: 40, height: 48, alignItems: 'center', justifyContent: 'center' },
   root: { gap: space.md, paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.md },
 });

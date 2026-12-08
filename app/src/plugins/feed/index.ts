@@ -1,6 +1,7 @@
 import type { Plugin } from '@/core/plugin';
 import { FeedView } from './FeedView';
 import { FEED_SKILLS } from './skills';
+import { FEED_COMMANDS } from './commands';
 import { FEED_MIGRATIONS } from './store';
 import { feedTools } from './tools';
 
@@ -20,4 +21,5 @@ export const feedPlugin: Plugin = {
   view: { title: 'Feed', Component: FeedView },
   migrations: FEED_MIGRATIONS,
   skills: FEED_SKILLS,
+  commands: FEED_COMMANDS,
 };
