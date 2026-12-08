@@ -236,7 +236,7 @@ export function controlTools(backend: DeviceBackend, now: () => number = Date.no
     keepOutOfMemory: true,
     description:
       'Faz uma chamada HTTP que muda estado (POST, PUT, DELETE ou PATCH) a um dispositivo da rede local, só em porta que ele anunciou (devices.discover com mdns/ssdp e devices.probe_http) e só em endereço privado. ' +
-      'Para só ler (GET/HEAD) use devices.probe_http. Corpo até 2 KB; cabeçalhos permitidos: Content-Type, Accept, SOAPAction. Sem credenciais.' + ASK,
+      'Para só ler (GET/HEAD) use devices.probe_http. Para UPnP/SOAP use o location e os controlURL que devices.probe_http devolve (não chute o caminho), e mande todos os argumentos da ação (ex.: GetVolume pede InstanceID e Channel). Corpo até 2 KB; cabeçalhos permitidos: Content-Type, Accept, SOAPAction. Sem credenciais.' + ASK,
     parameters: {
       type: 'object',
       properties: {
@@ -267,7 +267,7 @@ export function controlTools(backend: DeviceBackend, now: () => number = Date.no
       if (!g.ok) return g.refusal;
       const lan = g.obs.scan?.device.lan;
       if (!lan || !isPrivateHost(lan.host)) return no('Só dispositivos da rede local descobertos por devices.discover.');
-      const announced = new Set<number>([...lan.services.map((s) => s.port), ...(lan.ssdp?.location ? [portOf(lan.ssdp.location)] : [])]);
+      const announced = new Set<number>([...lan.services.map((s) => s.port), ...(lan.ssdp?.location ? [portOf(lan.ssdp.location)] : []), ...(lan.ssdp?.description?.services ?? []).map((x) => x.port ?? (lan.ssdp?.location ? portOf(lan.ssdp.location) : 80))]);
       if (!announced.has(p.port as number)) return no(REPLIES.explore);
       const target = httpTarget(p)!;
       await g.b.persist(g.d.ref);

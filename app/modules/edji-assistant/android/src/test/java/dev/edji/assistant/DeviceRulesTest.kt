@@ -44,6 +44,16 @@ class DeviceRulesTest {
         assertNull(DeviceRules.parseHttp("not http".toByteArray()))
     }
 
+    @Test fun keepsControlUrlsFromAUpnpDescription() {
+        val xml = "<root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>/upnp/control/RenderingControl1</controlURL></service>" +
+            "<service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>http://192.168.0.2:9197/upnp/control/AVTransport1</controlURL></service>" +
+            "<service><serviceType>x</serviceType><controlURL>javascript:evil</controlURL></service></serviceList></device></root>"
+        @Suppress("UNCHECKED_CAST") val s = DeviceRules.upnpDescription(xml)["services"] as List<Map<String, Any?>>
+        assertEquals(2, s.size)
+        assertEquals("/upnp/control/RenderingControl1", s[0]["controlURL"])
+        assertEquals(9197, s[1]["port"])
+    }
+
     @Test fun readsAUpnpDescription() {
         val xml = "<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Sala</friendlyName>" +
             "<manufacturer>ACME</manufacturer><modelName>TV 5</modelName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType></service></serviceList></device></root>"
