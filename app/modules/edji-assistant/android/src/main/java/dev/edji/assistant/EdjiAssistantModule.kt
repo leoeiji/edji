@@ -511,6 +511,8 @@ class EdjiAssistantModule : Module() {
             DeviceExplorer.rfcomm(context, address, uuid, sendHex, readBytes, readSeconds, timeoutMs.toLong(), promise)
         }
 
+        AsyncFunction("tcpProbe") { request: Map<String, Any?>, promise: Promise -> LanExplorer.tcpProbe(request, promise) }
+        AsyncFunction("udpRequest") { request: Map<String, Any?>, promise: Promise -> LanExplorer.udp(context, request, promise) }
         AsyncFunction("wsRequest") { request: Map<String, Any?>, promise: Promise -> LanExplorer.ws(request, promise) }
         AsyncFunction("httpRequest") { request: Map<String, Any?>, promise: Promise -> LanExplorer.http(request, promise) }
 

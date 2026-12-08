@@ -106,6 +106,15 @@ object DeviceRules {
         ).filterValues { it != null }
     }
 
+    /** UDP may go to a private host, the limited broadcast, a subnet broadcast (.255 of a private net) or local multicast (224.0.0.0/24, 239/8). */
+    fun isLocalUdpTarget(host: String): Boolean {
+        if (host == "255.255.255.255") return true
+        val m = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$").matchEntire(host) ?: return false
+        val n = m.groupValues.drop(1).map { it.toInt() }
+        if (n.any { it > 255 }) return false
+        return isPrivateHost(host) || (n[0] == 224 && n[1] == 0 && n[2] == 0) || n[0] == 239
+    }
+
     /** One decoded WebSocket frame and how many bytes of the buffer it used. */
     class WsFrame(val opcode: Int, val payload: ByteArray, val consumed: Int)
 

@@ -72,11 +72,20 @@ export type AudioResult = { status: ProbeStatus; endpoints: AudioEndpoint[]; pro
 export type WriteResult = { status: ProbeStatus | 'rejected'; gattStatus?: number; bytes: number };
 export type NotifyResult = { status: ProbeStatus | 'rejected'; gattStatus?: number; events: Array<{ afterMs: number; hex: string }> };
 export type RfcommResult = { status: ProbeStatus | 'rejected'; sent: number; receivedHex: string; receivedBytes: number };
-export type HttpRequest = { host: string; port: number; method: string; path: string; headers?: Record<string, string>; body?: string; timeoutMs: number };
-export type HttpResult = { status: ProbeStatus | 'rejected'; httpStatus?: number; headers: Record<string, string>; title?: string; bodyPreview?: string; bytes: number };
+export type HttpRequest = { host: string; port: number; method: string; path: string; headers?: Record<string, string>; body?: string; timeoutMs: number; secure?: boolean; raw?: boolean };
+export type HttpResult = { status: ProbeStatus | 'rejected'; httpStatus?: number; headers: Record<string, string>; title?: string; bodyPreview?: string; rawBody?: string; bytes: number };
 
-export type WsRequest = { host: string; port: number; secure: boolean; path: string; send: string[]; readMessages: number; readMillis: number; timeoutMs: number };
-export type WsResult = { status: ProbeStatus | 'rejected'; messages: string[]; sent: number; bytes: number; closeCode?: number };
+export type WsRequest = {
+  /** `once` (default): connect, send, read, close. `open` keeps the session; `send` and `close` use [sessionId]. */
+  action?: 'once' | 'open' | 'send' | 'close';
+  host: string; port: number; secure: boolean; path: string; headers?: Record<string, string>; sessionId?: string;
+  send: string[]; readMessages: number; readMillis: number; timeoutMs: number;
+};
+export type WsResult = { status: ProbeStatus | 'rejected'; messages: string[]; sent: number; bytes: number; closeCode?: number; closed?: boolean; sessionId?: string };
+export type TcpProbeResult = { status: ProbeStatus | 'rejected'; ports: Array<{ port: number; open: boolean; banner: string }> };
+/** UDP: send [hex] to host:port (private host, broadcast or local multicast), and/or listen on [listenPort] for [listenMillis]. */
+export type UdpRequest = { host?: string; port?: number; hex?: string; listenPort?: number; listenMillis?: number; group?: string };
+export type UdpResult = { status: ProbeStatus | 'rejected'; sent: number; datagrams: Array<{ from: string; hex: string; text: string }> };
 
 export type DiscoverOptions = { transports: Transport[]; seconds: number; include: Array<'bonded' | 'connected' | 'nearby'> };
 
@@ -96,6 +105,9 @@ export interface DeviceBackend {
   http(request: HttpRequest): Promise<HttpResult>;
   /** WebSocket (ws or wss) to a private address only: handshake, send the texts, read messages for a while, close. */
   ws(request: WsRequest): Promise<WsResult>;
+  /** TCP connect and a short banner for each port (up to 20) of a private host. */
+  tcpProbe(host: string, ports: number[]): Promise<TcpProbeResult>;
+  udp(request: UdpRequest): Promise<UdpResult>;
   cancel(): Promise<void>;
 }
 

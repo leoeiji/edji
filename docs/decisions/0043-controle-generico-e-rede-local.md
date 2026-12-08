@@ -50,3 +50,19 @@ Matter (comissionamento), USB, gatilho de rotina novo, controle por rotina, perf
 2. Mac: conferir os nomes dos UUIDs da Apple e o aviso de baixa confiança.
 3. TV ou Chromecast na mesma rede: `discover` com mdns e ssdp, `probe_http`, e uma chamada `http_call` qualquer com aprovação.
 4. Negar a aprovação, usar de uma rotina e escrever num serviço de DFU: tudo deve recusar.
+
+
+## Emenda (0.9.4): ferramental de rede
+
+O aparelho da pessoa é dela; o que protegia era identidade de terceiros, não a rede dela. Por isso:
+
+- **Portas:** `http_call` e `ws_call` aceitam qualquer porta do IPv4 privado do dispositivo. Porta que ele **não anunciou** (mDNS, SSDP, controlURL) sempre pede aprovação, mesmo com `grant`. O agente diz à pessoa IP:porta e o que vai enviar antes de chamar.
+- **`port_probe`:** TCP connect e banner em até 20 portas escolhidas, com aprovação. Sem varredura de faixas.
+- **HTTP completo:** qualquer método, cabeçalhos próprios (Host, Content-Length, Connection, Transfer-Encoding ficam do app), corpo até 8 KB, HTTPS com certificado autoassinado aceito (só IP privado).
+- **`ws_session`:** WebSocket mantido entre chamadas (open, send, close; até 3; fecha sozinho após 60 s ocioso). O alvo é o do `open`.
+- **`udp_send` e `udp_listen`:** IP privado, broadcast e multicast local (224.0.0.x, 239.x); Wake-on-LAN por `wolMac`; até 512 bytes e 10 s; sempre com aprovação.
+- **Cofre:** `devices.secret_set|list|delete`, valores no armazenamento seguro do Android por dispositivo. O modelo escreve `{{secret:nome}}`; o app preenche antes de enviar e põe o placeholder de volta nas respostas. `saveAs` guarda um valor da resposta sem mostrá-lo.
+- **Parse local:** `extract` (JSONPath `$.a.b[0]`, `$..k`; XPath `/a/b`, `//b[@id='x']/@attr`, `text()`) roda no app e devolve só o trecho.
+- **Skill `devices.learn`:** pesquisar, mapear, testar, registrar tentativas, guardar segredos, salvar skill.
+
+Continuam valendo: aprovação, só IP privado, nada em rotina ou turno proativo, log de tudo, nunca firmware. Captura de tráfego de rede sem root não é possível; o GATT subscribe cobre BLE. **Nada disto foi verificado em aparelho.**

@@ -227,133 +227,269 @@ object LanExplorer {
                     (request["headers"] as? Map<String, Any?>).orEmpty().mapValues { it.value.toString() },
                     request["body"] as? String,
                     ((request["timeoutMs"] as? Number)?.toInt() ?: 5000).coerceIn(500, 15000),
+                    request["secure"] == true,
                 )
             } catch (e: Exception) {
                 mapOf("status" to "failed", "headers" to emptyMap<String, String>(), "bytes" to 0)
             }
-            promise.resolve(r.filterKeys { !it.startsWith("_") })
+            val out = r.filterKeys { !it.startsWith("_") }.toMutableMap<String, Any?>()
+            if (request["raw"] == true) (r["_body"] as? String)?.let { out["rawBody"] = it.take(MAX_RESPONSE) }
+            promise.resolve(out)
         }
     }
 
+    // ---- Sockets shared by HTTPS and WebSocket
+
+    /**
+     * Connects to a private host; with [secure], over TLS without checking the certificate:
+     * home devices serve self-signed ones, and the host is a private IPv4 address.
+     */
+    private fun openSocket(host: String, port: Int, secure: Boolean, timeoutMs: Int): Socket {
+        val raw = Socket()
+        raw.connect(InetSocketAddress(host, port), timeoutMs)
+        if (!secure) return raw
+        val trustAll = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = emptyArray()
+        })
+        val ctx = javax.net.ssl.SSLContext.getInstance("TLS")
+        ctx.init(null, trustAll, java.security.SecureRandom())
+        raw.soTimeout = timeoutMs
+        return (ctx.socketFactory.createSocket(raw, host, port, true) as javax.net.ssl.SSLSocket).also { it.startHandshake() }
+    }
+
+    // ---- TCP probe
+
+    /** TCP connect and a short passive banner for each port (at most 20), on a private host. */
     @Suppress("UNCHECKED_CAST")
-    fun ws(request: Map<String, Any?>, promise: Promise) {
+    fun tcpProbe(request: Map<String, Any?>, promise: Promise) {
         work.execute {
+            val host = (request["host"] as? String).orEmpty()
+            val ports = (request["ports"] as? List<Any?>).orEmpty().mapNotNull { (it as? Number)?.toInt() }.filter { it in 1..65535 }.distinct().take(20)
+            val timeoutMs = ((request["timeoutMs"] as? Number)?.toInt() ?: 800).coerceIn(200, 3000)
+            if (!DeviceRules.isPrivateHost(host) || ports.isEmpty()) {
+                promise.resolve(mapOf("status" to "rejected", "ports" to emptyList<Any>()))
+                return@execute
+            }
+            val results = ports.map { port ->
+                try {
+                    Socket().use { s ->
+                        s.connect(InetSocketAddress(host, port), timeoutMs)
+                        s.soTimeout = 300
+                        val buf = ByteArray(128)
+                        val n = try { s.getInputStream().read(buf) } catch (_: SocketTimeoutException) { 0 }
+                        val banner = if (n > 0) DeviceRules.wsText(buf.copyOf(n), 100) else ""
+                        mapOf<String, Any?>("port" to port, "open" to true, "banner" to banner)
+                    }
+                } catch (_: Exception) {
+                    mapOf<String, Any?>("port" to port, "open" to false, "banner" to "")
+                }
+            }
+            promise.resolve(mapOf("status" to "ok", "ports" to results))
+        }
+    }
+
+    // ---- UDP
+
+    /** Send one datagram (and listen for replies for [listenMillis]); or only listen when there is no payload. */
+    fun udp(context: Context, request: Map<String, Any?>, promise: Promise) {
+        work.execute {
+            val lock = context.applicationContext.getSystemService(WifiManager::class.java)?.createMulticastLock("edji-udp")?.apply { setReferenceCounted(false) }
+            val empty = mapOf<String, Any?>("datagrams" to emptyList<Any>(), "sent" to 0)
             val r = try {
-                wsRun(
-                    (request["host"] as? String).orEmpty(),
-                    (request["port"] as? Number)?.toInt() ?: 0,
-                    request["secure"] == true,
-                    (request["path"] as? String).orEmpty(),
-                    (request["send"] as? List<Any?>).orEmpty().map { it.toString() },
-                    ((request["readMessages"] as? Number)?.toInt() ?: 5).coerceIn(1, 20),
-                    ((request["readMillis"] as? Number)?.toInt() ?: 5000).coerceIn(500, 15000),
-                    ((request["timeoutMs"] as? Number)?.toInt() ?: 5000).coerceIn(500, 15000),
-                )
+                val host = (request["host"] as? String).orEmpty()
+                val port = (request["port"] as? Number)?.toInt() ?: 0
+                val hex = request["hex"] as? String
+                val listenPort = (request["listenPort"] as? Number)?.toInt()
+                val listenMillis = ((request["listenMillis"] as? Number)?.toInt() ?: 0).coerceIn(0, 10000)
+                val group = request["group"] as? String
+                val payload = hex?.let { DeviceRules.hexToBytes(it) }
+                if (payload != null && (payload.size > 512 || !DeviceRules.isLocalUdpTarget(host) || port !in 1..65535)) return@execute promise.resolve(empty + ("status" to "rejected"))
+                if (group != null && !DeviceRules.isLocalUdpTarget(group)) return@execute promise.resolve(empty + ("status" to "rejected"))
+                val found = mutableListOf<Map<String, Any?>>()
+                lock?.acquire()
+                val sock = if (listenPort != null) java.net.MulticastSocket(listenPort) else java.net.MulticastSocket()
+                sock.use { s ->
+                    s.broadcast = true
+                    if (group != null) s.joinGroup(InetAddress.getByName(group))
+                    var sent = 0
+                    if (payload != null) {
+                        s.send(DatagramPacket(payload, payload.size, InetAddress.getByName(host), port))
+                        sent = payload.size
+                    }
+                    val deadline = System.currentTimeMillis() + listenMillis
+                    val buf = ByteArray(1500)
+                    while (listenMillis > 0 && System.currentTimeMillis() < deadline && found.size < 20) {
+                        s.soTimeout = (deadline - System.currentTimeMillis()).toInt().coerceAtLeast(50)
+                        val pkt = DatagramPacket(buf, buf.size)
+                        try { s.receive(pkt) } catch (_: SocketTimeoutException) { break }
+                        val from = pkt.address.hostAddress.orEmpty()
+                        if (!DeviceRules.isPrivateHost(from)) continue
+                        val data = buf.copyOf(pkt.length)
+                        found.add(mapOf("from" to from, "hex" to DeviceRules.bytesToHex(data, 128), "text" to DeviceRules.wsText(data, 200)))
+                    }
+                    mapOf<String, Any?>("status" to "ok", "datagrams" to found, "sent" to sent)
+                }
             } catch (e: Exception) {
-                mapOf("status" to "failed", "messages" to emptyList<String>(), "sent" to 0, "bytes" to 0)
+                empty + ("status" to "failed")
+            } finally {
+                if (lock?.isHeld == true) lock.release()
             }
             promise.resolve(r)
         }
     }
 
-    /**
-     * One WebSocket session: handshake, the texts in order, then reading for [readMillis].
-     * Home devices serve wss with self-signed certificates, so the certificate is not
-     * checked; that is acceptable only because the host is a private IPv4 address.
-     */
-    fun wsRun(host: String, port: Int, secure: Boolean, path: String, send: List<String>, readMessages: Int, readMillis: Int, timeoutMs: Int): Map<String, Any?> {
-        val none = mapOf<String, Any?>("messages" to emptyList<String>(), "sent" to 0, "bytes" to 0)
-        if (!DeviceRules.isPrivateHost(host) || port !in 1..65535 || !Regex("^/[\\x21-\\x7e]{0,199}$").matches(path)) return none + ("status" to "rejected")
-        if (send.size > 8 || send.sumOf { it.length } > 2048) return none + ("status" to "rejected")
+    // ---- WebSocket (one-shot and kept sessions)
+
+    private class WsSession(val sock: Socket, val rnd: java.security.SecureRandom) {
+        val input = sock.getInputStream()
+        val out = sock.getOutputStream()
+        val buf = ByteArray(MAX_RESPONSE + 16)
+        var len = 0
+        @Volatile var last = System.currentTimeMillis()
+    }
+
+    private val wsSessions = ConcurrentHashMap<String, WsSession>()
+    private const val WS_IDLE_MS = 60_000L
+
+    private fun wsReap() {
+        val now = System.currentTimeMillis()
+        for ((id, s) in wsSessions) if (now - s.last > WS_IDLE_MS) { wsSessions.remove(id); try { s.sock.close() } catch (_: Exception) {} }
+    }
+
+    /** Handshake; null when the host did not answer 101. [status] says why. */
+    private fun wsConnect(host: String, port: Int, secure: Boolean, path: String, headers: Map<String, String>, timeoutMs: Int, status: Array<String>): WsSession? {
+        val sock = openSocket(host, port, secure, timeoutMs)
+        sock.soTimeout = 300
+        val rnd = java.security.SecureRandom()
+        val s = WsSession(sock, rnd)
+        val key = android.util.Base64.encodeToString(ByteArray(16).also { rnd.nextBytes(it) }, android.util.Base64.NO_WRAP)
+        val extra = StringBuilder()
+        for ((k, v) in headers) if (Regex("^[A-Za-z0-9-]{1,40}$").matches(k) && !k.equals("host", true) && !k.startsWith("sec-websocket", true) && !k.equals("upgrade", true) && !k.equals("connection", true) && !k.equals("transfer-encoding", true) && Regex("^[A-Za-z0-9-]{1,40}$").matches(k) && !v.contains('\r') && !v.contains('\n')) extra.append("$k: $v\r\n")
+        val head = "GET $path HTTP/1.1\r\nHost: $host:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\nUser-Agent: Edji\r\n$extra\r\n"
+        s.out.write(head.toByteArray(Charsets.ISO_8859_1)); s.out.flush()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var headerEnd = -1
+        while (headerEnd < 0 && System.currentTimeMillis() < deadline && s.len < 8192) {
+            val n = try { s.input.read(s.buf, s.len, 8192 - s.len) } catch (_: SocketTimeoutException) { 0 }
+            if (n < 0) break
+            s.len += n
+            headerEnd = String(s.buf, 0, s.len, Charsets.ISO_8859_1).indexOf("\r\n\r\n")
+        }
+        if (headerEnd < 0) { status[0] = "timeout"; sock.close(); return null }
+        if (!String(s.buf, 0, s.len, Charsets.ISO_8859_1).startsWith("HTTP/1.1 101")) { status[0] = "failed"; sock.close(); return null }
+        val rest = s.len - (headerEnd + 4)
+        System.arraycopy(s.buf, headerEnd + 4, s.buf, 0, rest)
+        s.len = rest
+        return s
+    }
+
+    /** Sends the texts, then reads up to [readMessages] messages for [readMillis]. Returns sent, messages, bytes and the close code, if the host closed. */
+    private fun wsExchange(s: WsSession, send: List<String>, readMessages: Int, readMillis: Int): Map<String, Any?> {
         val messages = mutableListOf<String>()
         var sent = 0
         var bytes = 0
         var closeCode: Int? = null
-        return try {
-            val raw = Socket()
-            raw.connect(InetSocketAddress(host, port), timeoutMs)
-            val s: Socket = if (secure) {
-                val trustAll = arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
-                    override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
-                    override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
-                    override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = emptyArray()
-                })
-                val ctx = javax.net.ssl.SSLContext.getInstance("TLS")
-                ctx.init(null, trustAll, java.security.SecureRandom())
-                (ctx.socketFactory.createSocket(raw, host, port, true) as javax.net.ssl.SSLSocket).also { it.startHandshake() }
-            } else raw
-            s.use { sock ->
-                sock.soTimeout = 300
-                val rnd = java.security.SecureRandom()
-                val keyBytes = ByteArray(16).also { rnd.nextBytes(it) }
-                val key = android.util.Base64.encodeToString(keyBytes, android.util.Base64.NO_WRAP)
-                val head = "GET $path HTTP/1.1\r\nHost: $host:$port\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\nUser-Agent: Edji\r\n\r\n"
-                val out = sock.getOutputStream()
-                out.write(head.toByteArray(Charsets.ISO_8859_1)); out.flush()
-                val input = sock.getInputStream()
-                val buf = ByteArray(MAX_RESPONSE + 16)
-                var len = 0
-                val hsDeadline = System.currentTimeMillis() + timeoutMs
-                var headerEnd = -1
-                while (headerEnd < 0 && System.currentTimeMillis() < hsDeadline && len < 8192) {
-                    val n = try { input.read(buf, len, 8192 - len) } catch (_: SocketTimeoutException) { 0 }
-                    if (n < 0) break
-                    len += n
-                    headerEnd = String(buf, 0, len, Charsets.ISO_8859_1).indexOf("\r\n\r\n")
-                }
-                if (headerEnd < 0) return none + ("status" to "timeout")
-                if (!String(buf, 0, len, Charsets.ISO_8859_1).startsWith("HTTP/1.1 101")) return none + ("status" to "failed")
-                val rest = len - (headerEnd + 4)
-                System.arraycopy(buf, headerEnd + 4, buf, 0, rest)
-                len = rest
-                for (text in send) {
-                    val mask = ByteArray(4).also { rnd.nextBytes(it) }
-                    out.write(DeviceRules.wsEncode(1, text.toByteArray(Charsets.UTF_8), mask)); out.flush()
-                    sent++
-                }
-                val deadline = System.currentTimeMillis() + readMillis
-                while (System.currentTimeMillis() < deadline && messages.size < readMessages) {
-                    val f = DeviceRules.wsDecode(buf, len)
-                    if (f == null) {
-                        if (len >= MAX_RESPONSE) break
-                        val n = try { input.read(buf, len, MAX_RESPONSE - len) } catch (_: SocketTimeoutException) { 0 }
-                        if (n < 0) break
-                        len += n
-                        continue
-                    }
-                    System.arraycopy(buf, f.consumed, buf, 0, len - f.consumed)
-                    len -= f.consumed
-                    bytes += f.payload.size
-                    when (f.opcode) {
-                        1, 2 -> messages.add(DeviceRules.wsText(f.payload))
-                        9 -> out.write(DeviceRules.wsEncode(10, f.payload, ByteArray(4).also { rnd.nextBytes(it) })).also { out.flush() }
-                        8 -> { if (f.payload.size >= 2) closeCode = ((f.payload[0].toInt() and 0xFF) shl 8) or (f.payload[1].toInt() and 0xFF); break }
-                    }
-                }
-                try { out.write(DeviceRules.wsEncode(8, byteArrayOf(0x03, 0xE8.toByte()), ByteArray(4).also { rnd.nextBytes(it) })); out.flush() } catch (_: java.io.IOException) {}
+        var closed = false
+        for (text in send) {
+            s.out.write(DeviceRules.wsEncode(1, text.toByteArray(Charsets.UTF_8), ByteArray(4).also { s.rnd.nextBytes(it) })); s.out.flush()
+            sent++
+        }
+        val deadline = System.currentTimeMillis() + readMillis
+        while (System.currentTimeMillis() < deadline && messages.size < readMessages) {
+            val f = DeviceRules.wsDecode(s.buf, s.len)
+            if (f == null) {
+                if (s.len >= MAX_RESPONSE) break
+                val n = try { s.input.read(s.buf, s.len, MAX_RESPONSE - s.len) } catch (_: SocketTimeoutException) { 0 }
+                if (n < 0) { closed = true; break }
+                s.len += n
+                continue
             }
-            val r = mutableMapOf<String, Any?>("status" to "ok", "messages" to messages, "sent" to sent, "bytes" to bytes)
-            if (closeCode != null) r["closeCode"] = closeCode
-            r
-        } catch (_: SocketTimeoutException) {
-            none + ("status" to "timeout")
-        } catch (_: java.io.IOException) {
-            none + ("status" to "failed")
+            System.arraycopy(s.buf, f.consumed, s.buf, 0, s.len - f.consumed)
+            s.len -= f.consumed
+            bytes += f.payload.size
+            when (f.opcode) {
+                1, 2 -> messages.add(DeviceRules.wsText(f.payload, 2000))
+                9 -> { s.out.write(DeviceRules.wsEncode(10, f.payload, ByteArray(4).also { s.rnd.nextBytes(it) })); s.out.flush() }
+                8 -> {
+                    if (f.payload.size >= 2) closeCode = ((f.payload[0].toInt() and 0xFF) shl 8) or (f.payload[1].toInt() and 0xFF)
+                    closed = true
+                    break
+                }
+            }
+        }
+        s.last = System.currentTimeMillis()
+        val r = mutableMapOf<String, Any?>("status" to "ok", "messages" to messages, "sent" to sent, "bytes" to bytes, "closed" to closed)
+        if (closeCode != null) r["closeCode"] = closeCode
+        return r
+    }
+
+    private fun wsClose(s: WsSession) {
+        try { s.out.write(DeviceRules.wsEncode(8, byteArrayOf(0x03, 0xE8.toByte()), ByteArray(4).also { s.rnd.nextBytes(it) })); s.out.flush() } catch (_: Exception) {}
+        try { s.sock.close() } catch (_: Exception) {}
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun ws(request: Map<String, Any?>, promise: Promise) {
+        work.execute {
+            val none = mapOf<String, Any?>("messages" to emptyList<String>(), "sent" to 0, "bytes" to 0)
+            val r = try {
+                wsReap()
+                val action = (request["action"] as? String) ?: "once"
+                val host = (request["host"] as? String).orEmpty()
+                val port = (request["port"] as? Number)?.toInt() ?: 0
+                val path = (request["path"] as? String).orEmpty()
+                val send = (request["send"] as? List<Any?>).orEmpty().map { it.toString() }
+                val readMessages = ((request["readMessages"] as? Number)?.toInt() ?: 5).coerceIn(1, 20)
+                val readMillis = ((request["readMillis"] as? Number)?.toInt() ?: 5000).coerceIn(300, 15000)
+                val timeoutMs = ((request["timeoutMs"] as? Number)?.toInt() ?: 5000).coerceIn(500, 15000)
+                val headers = (request["headers"] as? Map<String, Any?>).orEmpty().mapValues { it.value.toString() }
+                val id = request["sessionId"] as? String
+                if (send.size > 8 || send.sumOf { it.length } > 2048) none + ("status" to "rejected")
+                else if (action == "close" || action == "send") {
+                    val sid = id ?: return@execute promise.resolve(none + ("status" to "failed"))
+                    val s = wsSessions[sid] ?: return@execute promise.resolve(none + ("status" to "failed"))
+                    if (action == "close") { wsSessions.remove(sid); wsClose(s); none + ("status" to "ok") }
+                    else {
+                        val res = wsExchange(s, send, readMessages, readMillis)
+                        if (res["closed"] == true) { wsSessions.remove(sid); wsClose(s) }
+                        res + ("sessionId" to sid)
+                    }
+                } else {
+                    if (!DeviceRules.isPrivateHost(host) || port !in 1..65535 || !Regex("^/[\\x21-\\x7e]{0,199}$").matches(path)) return@execute promise.resolve(none + ("status" to "rejected"))
+                    if (action == "open" && wsSessions.size >= 3) return@execute promise.resolve(none + ("status" to "busy"))
+                    val why = arrayOf("failed")
+                    val s = wsConnect(host, port, request["secure"] == true, path, headers, timeoutMs, why) ?: return@execute promise.resolve(none + ("status" to why[0]))
+                    val res = wsExchange(s, send, readMessages, readMillis)
+                    if (action == "open" && res["closed"] != true) {
+                        val newId = java.util.UUID.randomUUID().toString().take(8)
+                        wsSessions[newId] = s
+                        res + ("sessionId" to newId)
+                    } else { wsClose(s); res }
+                }
+            } catch (_: SocketTimeoutException) {
+                none + ("status" to "timeout")
+            } catch (_: java.io.IOException) {
+                none + ("status" to "failed")
+            } catch (_: Exception) {
+                none + ("status" to "failed")
+            }
+            promise.resolve(r)
         }
     }
 
     /** One request, no redirects. The body is kept (as `_body`, for in-process readers) and previewed for the model. */
-    fun request(host: String, port: Int, method: String, path: String, headers: Map<String, String>, body: String?, timeoutMs: Int): Map<String, Any?> {
+    fun request(host: String, port: Int, method: String, path: String, headers: Map<String, String>, body: String?, timeoutMs: Int, secure: Boolean = false): Map<String, Any?> {
         val none = mapOf<String, Any?>("headers" to emptyMap<String, String>(), "bytes" to 0)
-        if (!DeviceRules.isPrivateHost(host) || port !in 1..65535 || method !in METHODS || !Regex("^/[\\x21-\\x7e]{0,199}$").matches(path)) return none + ("status" to "rejected")
-        if (body != null && body.length > 2048) return none + ("status" to "rejected")
+        if (!DeviceRules.isPrivateHost(host) || port !in 1..65535 || !Regex("^[A-Z]{3,10}$").matches(method) || !Regex("^/[\\x21-\\x7e]{0,199}$").matches(path)) return none + ("status" to "rejected")
+        if (body != null && body.length > 8192) return none + ("status" to "rejected")
         return try {
-            Socket().use { s ->
-                s.connect(InetSocketAddress(host, port), timeoutMs)
+            openSocket(host, port, secure, timeoutMs).use { s ->
                 s.soTimeout = timeoutMs
                 val payload = body?.toByteArray(Charsets.UTF_8)
                 val head = StringBuilder("$method $path HTTP/1.1\r\nHost: $host:$port\r\nConnection: close\r\nUser-Agent: Edji\r\nAccept: */*\r\n")
-                for ((k, v) in headers) if (!k.equals("host", true) && !k.equals("content-length", true) && !k.equals("connection", true) && !v.contains('\r') && !v.contains('\n')) head.append("$k: $v\r\n")
+                for ((k, v) in headers) if (!k.equals("host", true) && !k.equals("content-length", true) && !k.equals("connection", true) && !k.equals("transfer-encoding", true) && Regex("^[A-Za-z0-9-]{1,40}$").matches(k) && !v.contains('\r') && !v.contains('\n')) head.append("$k: $v\r\n")
                 if (payload != null) head.append("Content-Length: ${payload.size}\r\n")
                 head.append("\r\n")
                 s.getOutputStream().apply {
