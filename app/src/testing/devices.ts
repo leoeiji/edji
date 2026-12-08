@@ -1,3 +1,4 @@
+import { memoryVault } from '@/plugins/devices/vault';
 import type { PluginContext } from '@/core/plugin';
 import { applyMigrations } from '@/core/db';
 import { DEVICES_MIGRATIONS } from '@/plugins/devices/store';
@@ -51,6 +52,8 @@ export function fakeBackend(over: Partial<DeviceBackend> = {}) {
     rfcomm: async (a, u, send) => (calls.push(`rfcomm:${a}:${u}:${send}`), { status: 'ok', sent: send ? send.length / 2 : 0, receivedHex: 'aa55', receivedBytes: 2 }),
     http: async (r) => (calls.push(`http:${r.method}:${r.host}:${r.port}${r.path}`), { status: 'ok', httpStatus: 200, headers: { server: 'Mini/1.0' }, title: 'Painel', bytes: 12 }),
     ws: async (r) => (calls.push(`ws:${r.secure ? 'wss' : 'ws'}:${r.host}:${r.port}${r.path}:${r.send.join('|')}`), { status: 'ok', messages: ['{"event":"ms.channel.connect","data":{"token":"123"}}'], sent: r.send.length, bytes: 60 }),
+    tcpProbe: async (h, ports) => (calls.push(`tcp:${h}:${ports.join(',')}`), { status: 'ok', ports: ports.map((port) => ({ port, open: port === 8001, banner: port === 8001 ? 'HTTP/1.1 200' : '' })) }),
+    udp: async (r) => (calls.push(`udp:${r.host ?? '-'}:${r.port ?? '-'}:${r.hex ?? '-'}:${r.listenPort ?? '-'}`), { status: 'ok', sent: r.hex ? r.hex.length / 2 : 0, datagrams: r.listenPort ? [{ from: '192.168.0.20', hex: 'aa55', text: 'hi' }] : [] }),
     cancel: async () => undefined,
     ...over,
   };
@@ -63,7 +66,8 @@ export async function setupDevices(over: Partial<DeviceBackend> = {}, now = { t:
   await applyMigrations(db as never, 'devices', DEVICES_MIGRATIONS);
   const { backend, calls } = fakeBackend(over);
   const ctx = { db, notifyChanged: jest.fn(), enabledTools: async () => [] } as unknown as PluginContext;
-  const tools = devicesTools(backend, () => now.t);
+  const vault = memoryVault();
+  const tools = devicesTools(backend, () => now.t, vault);
   const tool = (name: string) => tools.find((t) => t.name === name)!;
   const call = async (name: string, params: object = {}, source = 'chat') => {
     const r = await tool(name).run(params, ctx, { callId: 'c', origin: { source } } as never);
@@ -74,5 +78,5 @@ export async function setupDevices(over: Partial<DeviceBackend> = {}, now = { t:
     return { r, body };
   };
   const needs = (name: string, params: object) => tool(name).needsApproval!(params, ctx);
-  return { call, tool, needs, calls, ctx, db, now };
+  return { call, tool, needs, calls, ctx, db, now, vault };
 }

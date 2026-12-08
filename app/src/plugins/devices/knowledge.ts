@@ -152,6 +152,16 @@ export function isPrivateHost(host: string): boolean {
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
 }
 
+/** UDP may go to a private host, the limited broadcast or local multicast (224.0.0.0/24, 239/8). Mirrors DeviceRules.isLocalUdpTarget. */
+export function isLocalUdpTarget(host: string): boolean {
+  if (host === '255.255.255.255') return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b, c] = m.slice(1).map(Number);
+  if (m.slice(1).some((x) => Number(x) > 255)) return false;
+  return isPrivateHost(host) || (a === 224 && b === 0 && c === 0) || a === 239;
+}
+
 /** Characteristics the engine knows how to describe. The ones in [READ_ALLOWLIST] are the only ones it ever reads. */
 export const GATT_CHARACTERISTICS: Record<string, string> = {
   '2a00': 'Device Name',

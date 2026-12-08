@@ -1,3 +1,4 @@
+import type { Vault } from './vault';
 import type { PluginContext, Tool, ToolResult } from '@/core/plugin';
 import { interpret, nextProbes, useCases } from './interpret';
 import { clean, isPrivateHost, lookup, majorClassName } from './knowledge';
@@ -57,7 +58,7 @@ const states = (caps: Capability[]) => {
  * command or reads outside the allowlist. The model works with `deviceRef`,
  * a random handle; the address stays on the device.
  */
-export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () => number = Date.now): Tool<any>[] {
+export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () => number = Date.now, vault?: Vault): Tool<any>[] {
   const book = (ctx: PluginContext) => bookFor(ctx.db, now);
 
   const withDevice = async (ctx: PluginContext, ref: unknown) => {
@@ -358,7 +359,7 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
     },
   };
 
-  return [discover, listConnected, inspect, probeSdp, probeGatt, probeAudio, probeHttp, address, lookupTool, report, listKnown, forget, ...controlTools(backend, now)];
+  return [discover, listConnected, inspect, probeSdp, probeGatt, probeAudio, probeHttp, address, lookupTool, report, listKnown, forget, ...controlTools(backend, now, vault)];
 }
 
 function locationPort(url: string): number {

@@ -71,6 +71,22 @@ class DeviceRulesTest {
         assertEquals("abc", DeviceRules.wsText(DeviceRules.wsDecode(server, server.size)!!.payload))
     }
 
+    @Test fun udpTargetsAreLocalOnly() {
+        assertTrue(DeviceRules.isLocalUdpTarget("192.168.1.20"))
+        assertTrue(DeviceRules.isLocalUdpTarget("255.255.255.255"))
+        assertTrue(DeviceRules.isLocalUdpTarget("239.255.255.250"))
+        assertTrue(DeviceRules.isLocalUdpTarget("224.0.0.251"))
+        assertFalse(DeviceRules.isLocalUdpTarget("8.8.8.8"))
+        assertFalse(DeviceRules.isLocalUdpTarget("224.1.0.1"))
+        assertFalse(DeviceRules.isLocalUdpTarget("example.com"))
+    }
+
+    @Test fun hexRoundTrips() {
+        assertArrayEquals(byteArrayOf(0x0a, 0xff.toByte()), DeviceRules.hexToBytes("0A:ff"))
+        assertNull(DeviceRules.hexToBytes("abc"))
+        assertEquals("0aff", DeviceRules.toHex(byteArrayOf(0x0a, 0xff.toByte())))
+    }
+
     @Test fun readsAUpnpDescription() {
         val xml = "<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Sala</friendlyName>" +
             "<manufacturer>ACME</manufacturer><modelName>TV 5</modelName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType></service></serviceList></device></root>"

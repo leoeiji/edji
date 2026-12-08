@@ -1,5 +1,5 @@
 import { EdjiAssistant } from '../../../modules/edji-assistant';
-import type { DeviceBackend, DiscoverOptions, HttpResult, WsResult, ProbeStatus, RawDevice } from './types';
+import type { DeviceBackend, DiscoverOptions, HttpResult, TcpProbeResult, UdpResult, WsResult, ProbeStatus, RawDevice } from './types';
 
 type Found = { status: ProbeStatus; devices: RawDevice[] };
 
@@ -43,6 +43,12 @@ export const NATIVE_BACKEND: DeviceBackend = {
   },
   async ws(request): Promise<WsResult> {
     return (await EdjiAssistant?.wsRequest?.(request)) ?? { status: 'unavailable', messages: [], sent: 0, bytes: 0 };
+  },
+  async tcpProbe(host, ports): Promise<TcpProbeResult> {
+    return (await EdjiAssistant?.tcpProbe?.({ host, ports, timeoutMs: 800 })) ?? { status: 'unavailable', ports: [] };
+  },
+  async udp(request): Promise<UdpResult> {
+    return (await EdjiAssistant?.udpRequest?.(request)) ?? { status: 'unavailable', sent: 0, datagrams: [] };
   },
   async cancel() {
     await EdjiAssistant?.cancelDeviceProbes?.();

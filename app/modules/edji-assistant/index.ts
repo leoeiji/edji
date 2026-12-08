@@ -229,6 +229,8 @@ type DevicesNative = {
   httpRequest(request: import('../../src/plugins/devices/types').HttpRequest): Promise<import('../../src/plugins/devices/types').HttpResult>;
   /** WebSocket to a private address; anything else comes back `rejected`. */
   wsRequest(request: import('../../src/plugins/devices/types').WsRequest): Promise<import('../../src/plugins/devices/types').WsResult>;
+  tcpProbe(request: { host: string; ports: number[]; timeoutMs: number }): Promise<import('../../src/plugins/devices/types').TcpProbeResult>;
+  udpRequest(request: import('../../src/plugins/devices/types').UdpRequest): Promise<import('../../src/plugins/devices/types').UdpResult>;
   cancelDeviceProbes(): Promise<void>;
 };
 

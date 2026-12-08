@@ -204,11 +204,11 @@ describe('local network', () => {
     expect(ok.r.ok).toBe(true);
     expect(t.calls).toContain('http:POST:192.168.0.20:8080/api/volume?x=1');
     t.now.t += 5000;
-    expect((await t.call('devices.http_call', { ...p, port: 22 })).r.ok).toBe(false);
-    expect((await t.call('devices.http_call', { ...p, method: 'GET' })).r.ok).toBe(false);
-    expect((await t.call('devices.http_call', { ...p, headers: { Authorization: 'x' } })).r.ok).toBe(false);
+    expect((await t.call('devices.http_call', { ...p, headers: { Host: 'x' } })).r.ok).toBe(false);
+    expect((await t.call('devices.http_call', { ...p, headers: { 'X-A': 'a\r\nB: c' } })).r.ok).toBe(false);
+    expect((await t.call('devices.http_call', { ...p, port: 70000 })).r.ok).toBe(false);
     expect((await t.call('devices.http_call', { ...p, path: 'no-slash' })).r.ok).toBe(false);
-    expect((await t.call('devices.http_call', { ...p, body: 'x'.repeat(3000) })).r.ok).toBe(false);
+    expect((await t.call('devices.http_call', { ...p, body: 'x'.repeat(9000) })).r.ok).toBe(false);
   });
 
   it('probe_http exposes the SSDP location and control URLs, and http_call accepts the control URL port', async () => {
@@ -234,9 +234,83 @@ describe('local network', () => {
     expect(ok.body.messages[0]).toContain('token');
     expect(t.calls).toContain('ws:wss:192.168.0.20:8080/api/v2/channels?name=ZWRqaQ==:{"a":1}');
     t.now.t += 5000;
-    expect((await t.call('devices.ws_call', { ...p, port: 22 })).r.ok).toBe(false);
+    expect((await t.call('devices.ws_call', { ...p, port: 70000 })).r.ok).toBe(false);
     expect((await t.call('devices.ws_call', { ...p, path: 'x' })).r.ok).toBe(false);
     expect((await t.call('devices.ws_call', { ...p, send: ['x'.repeat(3000)] })).r.ok).toBe(false);
+  });
+
+  it('any port is reachable, and an unannounced one always asks, even when granted', async () => {
+    const t = await setupDevices();
+    const ref = (await t.call('devices.discover', { transports: ['ssdp'] })).body.devices[0].deviceRef;
+    await t.call('devices.probe_http', { deviceRef: ref });
+    const free = { deviceRef: ref, method: 'GET', port: 8002, secure: true, path: '/api/v2/' };
+    expect(await t.needs('devices.http_call', free)).toBe(true);
+    await t.call('devices.grant', { deviceRef: ref, kind: 'http', target: 'GET :8002/api/v2/', mode: 'allow' });
+    expect(await t.needs('devices.http_call', free)).toBe(true);
+    const announced = { ...free, port: 8080, path: '/x' };
+    await t.call('devices.grant', { deviceRef: ref, kind: 'http', target: 'GET :8080/x', mode: 'allow' });
+    expect(await t.needs('devices.http_call', announced)).toBe(false);
+    t.now.t += 5000;
+    expect((await t.call('devices.http_call', free)).r.ok).toBe(true);
+    expect(t.calls).toContain('http:GET:192.168.0.20:8002/api/v2/');
+  });
+
+  it('secrets are filled in by the app, never shown, and can be saved from a response', async () => {
+    const t = await setupDevices({ http: async () => ({ status: 'ok', httpStatus: 200, headers: {}, bytes: 20, rawBody: '{"data":{"token":"s3cr3t-token"}}', bodyPreview: 'x' }) });
+    const ref = (await t.call('devices.discover', { transports: ['ssdp'] })).body.devices[0].deviceRef;
+    await t.call('devices.probe_http', { deviceRef: ref });
+    t.now.t += 5000;
+    const base = { deviceRef: ref, method: 'POST', port: 8080, path: '/login' };
+    const saved = await t.call('devices.http_call', { ...base, saveAs: { name: 'token', path: '$.data.token' }, extract: '$.data.token' });
+    expect(saved.body.savedSecret).toBe('token');
+    expect(JSON.stringify(saved.body)).not.toContain('s3cr3t-token');
+    expect(saved.body.extracted).toEqual(['{{secret:token}}']);
+    expect((await t.call('devices.secret_list', { deviceRef: ref })).body.secrets).toEqual(['token']);
+    expect(await t.vault.get((await t.tool('devices.secret_list').run({ deviceRef: ref }, t.ctx)) && ref, 'token')).toBe('s3cr3t-token');
+    t.now.t += 5000;
+    const r = await t.call('devices.http_call', { ...base, headers: { Authorization: 'Bearer {{secret:token}}' } });
+    expect(r.r.ok).toBe(true);
+    t.now.t += 5000;
+    expect((await t.call('devices.http_call', { ...base, body: '{{secret:nope}}' })).r.ok).toBe(false);
+  });
+
+  it('port_probe, udp_send (Wake-on-LAN) and udp_listen ask first and respect limits', async () => {
+    const t = await setupDevices();
+    const ref = (await t.call('devices.discover', { transports: ['ssdp'] })).body.devices[0].deviceRef;
+    await t.call('devices.probe_http', { deviceRef: ref });
+    t.now.t += 5000;
+    expect(await t.needs('devices.port_probe', { deviceRef: ref, ports: [8001] })).toBe(true);
+    const pp = await t.call('devices.port_probe', { deviceRef: ref, ports: [8001, 8002] });
+    expect(pp.body.open).toEqual([{ port: 8001, banner: 'HTTP/1.1 200' }]);
+    t.now.t += 5000;
+    expect((await t.call('devices.port_probe', { deviceRef: ref, ports: Array.from({ length: 21 }, (_, i) => i + 1) })).r.ok).toBe(false);
+    const wol = await t.call('devices.udp_send', { deviceRef: ref, wolMac: 'AA:BB:CC:DD:EE:FF' });
+    expect(wol.r.ok).toBe(true);
+    expect(t.calls).toContain(`udp:255.255.255.255:9:${'ff'.repeat(6)}${'aabbccddeeff'.repeat(16)}:-`);
+    t.now.t += 5000;
+    expect((await t.call('devices.udp_send', { deviceRef: ref, host: '8.8.8.8', port: 9, hex: 'aa' })).r.ok).toBe(false);
+    t.now.t += 5000;
+    expect((await t.call('devices.udp_send', { deviceRef: ref, host: '239.255.255.250', port: 1900, hex: 'aa' })).r.ok).toBe(true);
+    t.now.t += 5000;
+    const l = await t.call('devices.udp_listen', { deviceRef: ref, port: 1900, group: '239.255.255.250' });
+    expect(l.body.datagrams[0].from).toBe('192.168.0.20');
+  });
+
+  it('ws_session opens, sends and closes, and send is bound to the opened target', async () => {
+    const seen: string[] = [];
+    const t = await setupDevices({ ws: async (r) => (seen.push(`${r.action}:${r.sessionId ?? ''}`), { status: 'ok', messages: ['ok'], sent: r.send.length, bytes: 2, sessionId: r.action === 'open' ? 'abc12345' : r.sessionId }) });
+    const ref = (await t.call('devices.discover', { transports: ['ssdp'] })).body.devices[0].deviceRef;
+    await t.call('devices.probe_http', { deviceRef: ref });
+    t.now.t += 5000;
+    const open = await t.call('devices.ws_session', { deviceRef: ref, action: 'open', port: 8080, path: '/api' });
+    expect(open.body.sessionId).toBe('abc12345');
+    expect(await t.needs('devices.ws_session', { deviceRef: ref, action: 'send', sessionId: 'abc12345' })).toBe(true);
+    expect(await t.needs('devices.ws_session', { deviceRef: ref, action: 'close', sessionId: 'abc12345' })).toBe(false);
+    expect((await t.call('devices.ws_session', { deviceRef: ref, action: 'send', sessionId: 'abc12345', send: ['{"a":1}'] })).r.ok).toBe(true);
+    expect((await t.call('devices.ws_session', { deviceRef: ref, action: 'send', sessionId: 'nope', send: ['x'] })).r.ok).toBe(false);
+    expect((await t.call('devices.ws_session', { deviceRef: ref, action: 'close', sessionId: 'abc12345' })).r.ok).toBe(true);
+    expect((await t.call('devices.ws_session', { deviceRef: ref, action: 'send', sessionId: 'abc12345', send: ['x'] })).r.ok).toBe(false);
+    expect(seen).toEqual(['open:', 'send:abc12345', 'close:abc12345']);
   });
 
   it('address returns the LAN IP only through devices.address', async () => {
