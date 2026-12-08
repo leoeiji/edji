@@ -1,13 +1,14 @@
 import type { PluginContext, Tool, ToolResult } from '@/core/plugin';
 import { interpret, nextProbes, useCases } from './interpret';
-import { clean, lookup, majorClassName } from './knowledge';
+import { clean, isPrivateHost, lookup, majorClassName } from './knowledge';
 import { NATIVE_BACKEND } from './native';
-import { DeviceBook, type StoredDevice } from './store';
-import type { Capability, DeviceBackend, ProbeKind, ProbeStatus, RawDevice, Transport } from './types';
+import { controlTools } from './control';
+import { bookFor, type StoredDevice } from './store';
+import type { Capability, DeviceBackend, HttpProbe, ProbeKind, ProbeStatus, RawDevice, Transport } from './types';
 
 const DAY = 24 * 60 * 60 * 1000;
 /** How long an `ok` probe is reused before the tool asks to explore again (`refresh: true` skips it). */
-const FRESH: Record<ProbeKind, number> = { sdp: 7 * DAY, gatt: 7 * DAY, audio: DAY };
+const FRESH: Record<ProbeKind, number> = { sdp: 7 * DAY, gatt: 7 * DAY, audio: DAY, http: DAY };
 const SCAN_MIN = 3;
 const SCAN_MAX = 15;
 const SCAN_DEFAULT = 8;
@@ -57,12 +58,7 @@ const states = (caps: Capability[]) => {
  * a random handle; the address stays on the device.
  */
 export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () => number = Date.now): Tool<any>[] {
-  const books = new WeakMap<object, DeviceBook>();
-  const book = (ctx: PluginContext) => {
-    let b = books.get(ctx.db);
-    if (!b) books.set(ctx.db, (b = new DeviceBook(ctx.db, now)));
-    return b;
-  };
+  const book = (ctx: PluginContext) => bookFor(ctx.db, now);
 
   const withDevice = async (ctx: PluginContext, ref: unknown) => {
     const d = typeof ref === 'string' ? await book(ctx).byRef(ref) : null;
@@ -75,22 +71,23 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
     doing: 'Procurando dispositivos',
     keepOutOfMemory: true,
     description:
-      'Procura dispositivos Bluetooth: pareados, conectados e por perto (scan BLE curto; Classic só se pedido, pois gasta bateria). ' +
+      'Procura dispositivos: Bluetooth pareados, conectados e por perto (scan BLE curto; Classic só se pedido, pois gasta bateria) e, se pedido, da rede local (mdns, ssdp). ' +
       'Devolve uma lista com deviceRef (use nos outros tools), nome, tipo, se está pareado/conectado, se já é conhecido e quando foi explorado. ' +
       'Só observa; não conecta nem altera nada. Nunca repita em sequência: o Android limita scans.',
     parameters: {
       type: 'object',
       properties: {
-        transports: { type: 'array', items: { type: 'string', enum: ['ble', 'classic'] }, description: 'Padrão: ["ble"]. "classic" faz discovery Classic (~12 s, gasta mais).' },
+        transports: { type: 'array', items: { type: 'string', enum: ['ble', 'classic', 'mdns', 'ssdp'] }, description: 'Padrão: ["ble"]. "classic" faz discovery Classic (~12 s, gasta mais). "mdns" e "ssdp" olham a rede Wi-Fi local (anúncios multicast); só quando a pessoa fala de TV, caixa, impressora ou aparelho de casa.' },
         seconds: { type: 'integer', description: `Duração do scan, ${SCAN_MIN} a ${SCAN_MAX}. Padrão ${SCAN_DEFAULT}.` },
         include: { type: 'array', items: { type: 'string', enum: ['bonded', 'connected', 'nearby'] }, description: 'Padrão: os três.' },
       },
     },
     async run(p, ctx): Promise<ToolResult> {
-      const transports = (p.transports?.length ? p.transports : ['ble']).filter((t): t is Transport => t === 'ble' || t === 'classic');
+      const transports = (p.transports?.length ? p.transports : ['ble']).filter((t): t is Transport => t === 'ble' || t === 'classic' || t === 'mdns' || t === 'ssdp');
       const include = (p.include?.length ? p.include : ['bonded', 'connected', 'nearby']).filter((i): i is 'bonded' | 'connected' | 'nearby' => ['bonded', 'connected', 'nearby'].includes(i));
       const seconds = clamp(p.seconds, SCAN_MIN, SCAN_MAX, SCAN_DEFAULT);
       const res = await backend.discover({ transports: transports.length ? transports : ['ble'], seconds, include });
+      // Devices from the network are never the person's own by default: they stay in memory until explored.
       const b = book(ctx);
       const out = [];
       for (const raw of res.devices) {
@@ -223,6 +220,40 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
     run: (p, ctx) => probe(ctx, 'audio', p.deviceRef, p.refresh, (addr) => backend.probeAudio(addr)),
   };
 
+  const probeHttp: Tool<{ deviceRef?: string; refresh?: boolean }> = {
+    name: 'devices.probe_http',
+    label: 'Consultar portas HTTP (rede local)',
+    doing: 'Consultando o dispositivo na rede',
+    keepOutOfMemory: true,
+    description:
+      'Faz um GET só de leitura em cada porta que um dispositivo da rede local anunciou (mDNS/SSDP), no máximo 4, e devolve status, servidor e título da página. ' +
+      'Não envia corpo, não segue redirecionamentos e só fala com endereço privado. Para mudar algo use devices.http_call (pede aprovação).',
+    parameters: { type: 'object', properties: { deviceRef: refParam, refresh: refreshParam }, required: ['deviceRef'] },
+    async run(p, ctx) {
+      const d = await withDevice(ctx, p.deviceRef);
+      if (!d) return { ok: false, reply: DEVICE_REPLIES.noRef };
+      const b = book(ctx);
+      const obs = await b.observations(d.ref);
+      const stored = !!(await b.byAddress(d.address));
+      const raw = obs.scan?.device.lan ?? b.sighting(d.ref)?.lan;
+      if (!raw || !isPrivateHost(raw.host)) return { ok: false, reply: 'Este dispositivo não é da rede local (rode devices.discover com mdns ou ssdp).' };
+      const last = stored ? await b.lastProbe(d.ref, 'http') : null;
+      if (last && !p.refresh && now() - last.at < FRESH.http) return { ok: true, reply: json({ deviceRef: d.ref, probe: 'http', cached: true, exploredAt: last.at, result: obs.http?.result }) };
+      const ports = new Map<number, string>();
+      for (const s of raw.services) if (ports.size < 4 && !ports.has(s.port)) ports.set(s.port, '/');
+      const loc = raw.ssdp?.location ? /^https?:\/\/[^/]+(\/.*)?$/.exec(raw.ssdp.location) : null;
+      const locPort = raw.ssdp?.location ? Number(/:(\d+)/.exec(raw.ssdp.location.replace(/^https?:\/\//, ''))?.[1] ?? 80) : null;
+      if (locPort && ports.size < 4 && !ports.has(locPort)) ports.set(locPort, loc?.[1] ?? '/');
+      const probes: HttpProbe['probes'] = [];
+      for (const [port, path] of ports) probes.push({ port, path, result: await backend.http({ host: raw.host, port, method: 'GET', path, timeoutMs: 3000 }) });
+      await b.persist(d.ref);
+      await b.observe(d.ref, 'http', { probes } satisfies HttpProbe);
+      await b.explored(d.ref, 'http', probes.some((x) => x.result.status === 'ok') ? 'ok' : 'failed');
+      ctx.notifyChanged();
+      return { ok: true, reply: json({ deviceRef: d.ref, probe: 'http', cached: false, probes: probes.map((x) => ({ port: x.port, path: x.path, status: x.result.status, httpStatus: x.result.httpStatus, server: x.result.headers.server ? clean(x.result.headers.server, 60) : undefined, title: x.result.title ? clean(x.result.title, 60) : undefined })), note: DEVICE_REPLIES.note }) };
+    },
+  };
+
   const lookupTool: Tool<{ query?: string }> = {
     name: 'devices.lookup',
     label: 'Consultar tabela de protocolos',
@@ -268,7 +299,9 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
           potentialUseCases: useCases(caps),
           nextProbes: nextProbes(obs, d.link, d.bonded),
           history: await b.history(d.ref),
-          limits: ['SDP: só UUIDs, sem atributos', 'GATT: só leituras da allowlist, nenhuma escrita', 'sem codec de áudio'],
+          grants: await b.grants(d.ref),
+          automation: d.bonded ? 'Para rotinas, o gatilho Bluetooth conectou/desconectou existe: use routines.find_target para achar o aparelho pelo nome.' : undefined,
+          limits: ['SDP: só UUIDs, sem atributos', 'GATT: leituras da allowlist; escrita e notificação só pelas tools de controle, com aprovação', 'sem codec de áudio'],
           note: DEVICE_REPLIES.note,
         }),
       };
@@ -304,5 +337,5 @@ export function devicesTools(backend: DeviceBackend = NATIVE_BACKEND, now: () =>
     },
   };
 
-  return [discover, listConnected, inspect, probeSdp, probeGatt, probeAudio, lookupTool, report, listKnown, forget];
+  return [discover, listConnected, inspect, probeSdp, probeGatt, probeAudio, probeHttp, lookupTool, report, listKnown, forget, ...controlTools(backend, now)];
 }

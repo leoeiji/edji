@@ -1,0 +1,70 @@
+package dev.edji.assistant
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DeviceRulesTest {
+
+    @Test fun onlyPrivateIpv4HostsAreReachable() {
+        for (ok in listOf("10.0.0.5", "172.16.1.1", "172.31.255.1", "192.168.0.10", "169.254.3.4")) assertTrue(ok, DeviceRules.isPrivateHost(ok))
+        for (bad in listOf("127.0.0.1", "8.8.8.8", "172.32.0.1", "192.169.0.1", "300.1.1.1", "localhost", "::1", "example.com", "10.0.0")) assertFalse(bad, DeviceRules.isPrivateHost(bad))
+    }
+
+    @Test fun hexRoundTripsAndRejectsOddInput() {
+        assertArrayEquals(byteArrayOf(0x01, 0xFF.toByte()), DeviceRules.hexToBytes("01ff"))
+        assertNull(DeviceRules.hexToBytes("0"))
+        assertNull(DeviceRules.hexToBytes("zz"))
+        assertNull(DeviceRules.hexToBytes(""))
+        assertEquals("01ff", DeviceRules.bytesToHex(byteArrayOf(1, 0xFF.toByte())))
+    }
+
+    @Test fun cleansTextFromHardware() {
+        assertEquals("Fone X", DeviceRules.cleanText("Fone X\n<script>"))
+        assertEquals(10, DeviceRules.cleanText("x".repeat(100), 10).length)
+    }
+
+    @Test fun parsesAPlainHttpResponse() {
+        val raw = "HTTP/1.1 200 OK\r\nServer: Test/1.0\r\nContent-Type: text/html\r\n\r\n<html><title>Painel</title></html>".toByteArray()
+        val p = DeviceRules.parseHttp(raw)!!
+        assertEquals(200, p.status)
+        assertEquals("Test/1.0", p.headers["server"])
+        assertEquals("Painel", DeviceRules.htmlTitle(String(p.body)))
+    }
+
+    @Test fun parsesAChunkedBodyAndRefusesGarbage() {
+        val raw = "HTTP/1.1 404 Not Found\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n3\r\n!!!\r\n0\r\n\r\n".toByteArray()
+        val p = DeviceRules.parseHttp(raw)!!
+        assertEquals(404, p.status)
+        assertEquals("hello!!!", String(p.body))
+        assertNull(DeviceRules.parseHttp("not http".toByteArray()))
+    }
+
+    @Test fun readsAUpnpDescription() {
+        val xml = "<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Sala</friendlyName>" +
+            "<manufacturer>ACME</manufacturer><modelName>TV 5</modelName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType></service></serviceList></device></root>"
+        val d = DeviceRules.upnpDescription(xml)
+        assertEquals("Sala", d["friendlyName"])
+        assertEquals("ACME", d["manufacturer"])
+        assertEquals(listOf("urn:schemas-upnp-org:service:AVTransport:1"), d["serviceTypes"])
+        assertFalse(d.containsKey("modelNumber"))
+    }
+
+    @Test fun readsSsdpHeaders() {
+        val h = DeviceRules.ssdpHeaders("HTTP/1.1 200 OK\r\nST: upnp:rootdevice\r\nLOCATION: http://192.168.0.2:80/d.xml\r\n\r\n")
+        assertEquals("upnp:rootdevice", h["st"])
+        assertEquals("http://192.168.0.2:80/d.xml", h["location"])
+    }
+
+    @Test fun readsThePresentationFormat() {
+        // format uint8 (4), exponent 0, unit 0x27AD (percentage), namespace 1, description 0x0104
+        val p = DeviceRules.presentation(byteArrayOf(4, 0, 0xAD.toByte(), 0x27, 1, 0x04, 0x01))!!
+        assertEquals(4, p["format"])
+        assertEquals(0x27AD, p["unit"])
+        assertEquals(0x0104, p["description"])
+        assertNull(DeviceRules.presentation(byteArrayOf(1, 2)))
+    }
+}

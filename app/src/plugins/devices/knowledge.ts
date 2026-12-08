@@ -60,10 +60,97 @@ export const GATT_SERVICES: Record<string, Known> = {
   '1818': { name: 'Cycling Power', kind: 'sensor' },
   '181a': { name: 'Environmental Sensing', kind: 'sensor' },
   '181d': { name: 'Weight Scale', kind: 'sensor' },
+  '1843': { name: 'Audio Input Control (LE Audio)', kind: 'audio' },
+  '1844': { name: 'Volume Control (LE Audio)', kind: 'audio', note: 'controle de volume do fone; é um serviço de controle, não foi lido nem escrito' },
+  '1845': { name: 'Volume Offset Control (LE Audio)', kind: 'audio' },
+  '1846': { name: 'Coordinated Set Identification (LE Audio)', kind: 'audio', note: 'identifica o aparelho como parte de um par (fone esquerdo/direito)' },
   '184e': { name: 'Audio Stream Control (LE Audio)', kind: 'audio' },
+  '184f': { name: 'Broadcast Audio Scan (LE Audio)', kind: 'audio' },
   '1850': { name: 'Published Audio Capabilities (LE Audio)', kind: 'audio' },
+  '1853': { name: 'Common Audio (LE Audio)', kind: 'audio' },
   'fd6f': { name: 'Exposure Notification', kind: 'other', note: 'serviço de uma entidade registrada, anunciado por celulares' },
+  // UUIDs de 16 bits atribuídos a empresas (faixa 0xFD00–0xFEFF): dizem de quem é o serviço, não o que ele faz.
+  'fe2c': { name: 'Google Fast Pair', kind: 'vendor' },
+  'feaa': { name: 'Eddystone (Google)', kind: 'vendor' },
+  'fe9f': { name: 'Google', kind: 'vendor' },
+  'fe95': { name: 'Xiaomi', kind: 'vendor' },
+  'febe': { name: 'Bose', kind: 'vendor' },
+  'feed': { name: 'Tile', kind: 'vendor' },
+  'fe07': { name: 'Sonos', kind: 'vendor' },
+  'fd5a': { name: 'Samsung Electronics', kind: 'vendor' },
 };
+
+export type Proprietary = { name: string; vendor: string; kind: 'service' | 'characteristic'; documented: boolean; note?: string };
+
+/**
+ * Well-known 128-bit UUIDs of vendors (lowercase, full form). `documented:
+ * false` means the name comes from community reverse engineering, not from a
+ * public spec: the interpreter keeps confidence low for those.
+ */
+export const PROPRIETARY: Record<string, Proprietary> = {
+  '7905f431-b5ce-4e99-a40f-4b1e122d00d0': { name: 'Apple Notification Center Service (ANCS)', vendor: 'Apple', kind: 'service', documented: true },
+  '89d3502b-0f36-433a-8ef4-c502ad55f8dc': { name: 'Apple Media Service (AMS)', vendor: 'Apple', kind: 'service', documented: true },
+  'd0611e78-bbb4-4591-a5f8-487910ae4366': { name: 'Apple Continuity', vendor: 'Apple', kind: 'service', documented: false, note: 'usado por Handoff/Continuity entre aparelhos Apple; não há documentação pública' },
+  '8667556c-9a37-4c91-84ed-54ee27d90049': { name: 'Apple Continuity (característica)', vendor: 'Apple', kind: 'characteristic', documented: false },
+  '9fa480e0-4967-4542-9390-d343dc5d04ae': { name: 'Apple: serviço interno', vendor: 'Apple', kind: 'service', documented: false, note: 'visto em Macs e iPhones; função não identificada, tratar como desconhecido' },
+  'af0badb1-5b99-43cd-917a-a77bc549e3cc': { name: 'Apple: característica interna', vendor: 'Apple', kind: 'characteristic', documented: false, note: 'par do serviço 9fa480e0…; função não identificada' },
+  '6e400001-b5a3-f393-e0a9-e50e24dcca9e': { name: 'Nordic UART Service (NUS)', vendor: 'Nordic Semiconductor', kind: 'service', documented: true, note: 'porta serial sobre BLE; o significado dos bytes depende do produto' },
+  '6e400002-b5a3-f393-e0a9-e50e24dcca9e': { name: 'NUS RX (o host escreve)', vendor: 'Nordic Semiconductor', kind: 'characteristic', documented: true },
+  '6e400003-b5a3-f393-e0a9-e50e24dcca9e': { name: 'NUS TX (o aparelho notifica)', vendor: 'Nordic Semiconductor', kind: 'characteristic', documented: true },
+  'fe2c1233-8366-4814-8eb0-01de32100bea': { name: 'Fast Pair: Model ID', vendor: 'Google', kind: 'characteristic', documented: true },
+  'fe2c1234-8366-4814-8eb0-01de32100bea': { name: 'Fast Pair: Key-based Pairing', vendor: 'Google', kind: 'characteristic', documented: true },
+  'fe2c1235-8366-4814-8eb0-01de32100bea': { name: 'Fast Pair: Passkey', vendor: 'Google', kind: 'characteristic', documented: true },
+  'fe2c1236-8366-4814-8eb0-01de32100bea': { name: 'Fast Pair: Account Key', vendor: 'Google', kind: 'characteristic', documented: true },
+};
+
+export const proprietary = (uuid: string): Proprietary | undefined => PROPRIETARY[uuid.trim().toLowerCase()];
+
+/** mDNS service types (`_x._tcp`) the engine names. */
+export const MDNS_SERVICES: Record<string, Known> = {
+  '_airplay._tcp': { name: 'AirPlay', kind: 'media_receiver' },
+  '_raop._tcp': { name: 'AirPlay (áudio)', kind: 'media_receiver' },
+  '_googlecast._tcp': { name: 'Google Cast', kind: 'media_receiver' },
+  '_spotify-connect._tcp': { name: 'Spotify Connect', kind: 'media_receiver' },
+  '_hap._tcp': { name: 'HomeKit (HAP)', kind: 'smart_home' },
+  '_matter._tcp': { name: 'Matter', kind: 'smart_home' },
+  '_matterc._udp': { name: 'Matter (comissionamento)', kind: 'smart_home' },
+  '_ipp._tcp': { name: 'Impressora (IPP)', kind: 'printer' },
+  '_printer._tcp': { name: 'Impressora (LPD)', kind: 'printer' },
+  '_http._tcp': { name: 'Servidor web', kind: 'web' },
+  '_https._tcp': { name: 'Servidor web (HTTPS)', kind: 'web' },
+  '_smb._tcp': { name: 'Compartilhamento de arquivos (SMB)', kind: 'file_share' },
+  '_ssh._tcp': { name: 'SSH', kind: 'remote_shell' },
+  '_companion-link._tcp': { name: 'Apple Companion Link', kind: 'media_control' },
+  '_adb._tcp': { name: 'Android Debug Bridge', kind: 'remote_shell' },
+  '_androidtvremote2._tcp': { name: 'Android TV Remote', kind: 'media_control' },
+};
+
+/** UPnP device and service types (the part after `urn:schemas-upnp-org:`). */
+export const UPNP_TYPES: Record<string, Known> = {
+  'device:mediarenderer': { name: 'Media Renderer', kind: 'media_receiver' },
+  'device:mediaserver': { name: 'Media Server', kind: 'media_source' },
+  'device:internetgatewaydevice': { name: 'Roteador (IGD)', kind: 'network' },
+  'device:basic': { name: 'Dispositivo básico', kind: 'other' },
+  'service:avtransport': { name: 'AVTransport (tocar mídia)', kind: 'media_control' },
+  'service:renderingcontrol': { name: 'RenderingControl (volume, mudo)', kind: 'media_control' },
+  'service:connectionmanager': { name: 'ConnectionManager', kind: 'media_control' },
+  'service:contentdirectory': { name: 'ContentDirectory (biblioteca)', kind: 'media_source' },
+  'service:switchpower': { name: 'SwitchPower (liga/desliga)', kind: 'power' },
+};
+
+export function upnpKnown(urn: string): Known | undefined {
+  const m = /^urn:schemas-upnp-org:((?:device|service):[a-z0-9_-]+)/i.exec(urn.trim());
+  return m ? UPNP_TYPES[m[1].toLowerCase()] : undefined;
+}
+
+/** Hosts a LAN call may reach: loopback excluded; RFC 1918, link-local and CGNAT-free private IPv4 only. */
+export function isPrivateHost(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number);
+  if ([a, b, c, d].some((n) => n > 255)) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
 
 /** Characteristics the engine knows how to describe. The ones in [READ_ALLOWLIST] are the only ones it ever reads. */
 export const GATT_CHARACTERISTICS: Record<string, string> = {
@@ -132,12 +219,17 @@ export const PROFILE_LABELS: Record<string, string> = {
   le_audio: 'LE Audio',
 };
 
-export type LookupHit = { query: string; kind: 'sdp' | 'gatt_service' | 'gatt_characteristic' | 'company' | 'profile'; name: string; category?: string; note?: string; readableByEdji?: boolean };
+export type LookupHit = { query: string; kind: 'sdp' | 'gatt_service' | 'gatt_characteristic' | 'company' | 'profile' | 'vendor_uuid' | 'mdns' | 'upnp'; name: string; category?: string; note?: string; vendor?: string; documented?: boolean; readableByEdji?: boolean };
 
 /** Offline lookup for `devices.lookup`: a UUID (16 or 128 bit), a company id, or a profile name. */
 export function lookup(query: string): LookupHit[] {
   const q = query.trim().toLowerCase();
   const hits: LookupHit[] = [];
+  const vendor = proprietary(q);
+  if (vendor) hits.push({ query, kind: 'vendor_uuid', name: vendor.name, vendor: vendor.vendor, category: vendor.kind, documented: vendor.documented, note: vendor.note });
+  if (MDNS_SERVICES[q]) hits.push({ query, kind: 'mdns', name: MDNS_SERVICES[q].name, category: MDNS_SERVICES[q].kind });
+  const upnp = upnpKnown(q);
+  if (upnp) hits.push({ query, kind: 'upnp', name: upnp.name, category: upnp.kind });
   const s = shortUuid(q);
   if (SDP_SERVICES[s]) hits.push({ query, kind: 'sdp', name: SDP_SERVICES[s].name, category: SDP_SERVICES[s].kind });
   if (GATT_SERVICES[s]) hits.push({ query, kind: 'gatt_service', name: GATT_SERVICES[s].name, category: GATT_SERVICES[s].kind, note: GATT_SERVICES[s].note });
@@ -160,3 +252,27 @@ export function lookup(query: string): LookupHit[] {
 export function clean(text: string, max = 40): string {
   return text.replace(/[^\p{L}\p{N} ._\-+/()']/gu, '').trim().slice(0, max);
 }
+
+/** `180f` → `0000180f-0000-1000-8000-00805f9b34fb`; a full UUID comes back lowercase. */
+export function fullUuid(uuid: string): string {
+  const u = uuid.trim().toLowerCase();
+  if (/^[0-9a-f]{4}$/.test(u)) return `0000${u}${SIG_BASE}`;
+  if (/^[0-9a-f]{8}$/.test(u)) return `${u}${SIG_BASE}`;
+  return u;
+}
+
+export const UUID_PATTERN = /^([0-9a-f]{4}|[0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/**
+ * Services the engine never writes to, whatever the person approves:
+ * firmware update (DFU/OTA) can brick a device. Not exhaustive: the tool
+ * descriptions tell the agent to never try an update either.
+ */
+export const WRITE_DENYLIST: ReadonlyArray<string> = [
+  'fe59', // Nordic Secure DFU
+  '8ec90001-f315-4f60-9fb8-838830daea50', // Nordic Secure DFU
+  '00001530-1212-efde-1523-785feabcd123', // Nordic legacy DFU
+  '1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0', // Silicon Labs OTA
+];
+
+export const isWriteDenied = (service: string) => WRITE_DENYLIST.includes(shortUuid(service)) || WRITE_DENYLIST.includes(service.trim().toLowerCase());

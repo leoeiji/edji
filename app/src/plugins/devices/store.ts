@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Observations } from './interpret';
+import type { HttpProbe } from './types';
 import type { ProbeKind, RawDevice } from './types';
 import { clean } from './knowledge';
 
@@ -40,6 +41,31 @@ export const DEVICES_MIGRATIONS = [
         status TEXT NOT NULL,
         at INTEGER NOT NULL
       );
+    `,
+  },
+  {
+    // ADR 0043: what the person allowed to run without asking each time, and a log of every control call.
+    version: 2,
+    sql: `
+      CREATE TABLE devices_grant (
+        ref TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        target TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (ref, kind, target)
+      );
+      CREATE TABLE devices_control_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ref TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        target TEXT NOT NULL,
+        payload TEXT,
+        status TEXT NOT NULL,
+        source TEXT,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX devices_control_log_ref ON devices_control_log(ref, at);
     `,
   },
 ];
@@ -94,6 +120,13 @@ export class DeviceBook {
     return null;
   }
 
+  /** The latest raw sighting of a nearby device still in memory. */
+  sighting(ref: string): RawDevice | null {
+    this.prune();
+    for (const v of this.nearby.values()) if (v.ref === ref) return v.raw;
+    return null;
+  }
+
   /** Records a sighting and returns the ref; [persist] writes it to disk. */
   async see(input: RawDevice, persist: boolean): Promise<string> {
     const raw = { ...input, name: input.name ? clean(input.name) || null : null };
@@ -101,7 +134,7 @@ export class DeviceBook {
     const stored = await this.byAddress(raw.address);
     if (stored) {
       await this.db.runAsync('UPDATE devices_device SET name = COALESCE(?, name), link = ?, bonded = ?, last_seen = ? WHERE ref = ?', raw.name, raw.link, raw.bonded ? 1 : 0, t, stored.ref);
-      if (persist) await this.mergeScan(stored.ref, raw);
+      if (persist || raw.lan) await this.mergeScan(stored.ref, raw);
       return stored.ref;
     }
     this.prune();
@@ -137,6 +170,7 @@ export class DeviceBook {
       serviceUuids: union(prev?.serviceUuids, raw.serviceUuids),
       profiles: raw.connected ? union(prev?.profiles, raw.profiles) : (prev?.profiles ?? []).filter((p) => (raw.profiles ?? []).includes(p)),
       deviceClass: raw.deviceClass ?? prev?.deviceClass,
+      ...(raw.lan ? { lan: raw.lan } : {}),
     };
     if (prev && JSON.stringify({ ...prev, rssi: undefined }) === JSON.stringify(merged)) return;
     await this.observe(ref, 'scan', merged);
@@ -164,6 +198,7 @@ export class DeviceBook {
       else if (r.probe === 'sdp') out.sdp = { at: r.at, result: data };
       else if (r.probe === 'gatt') out.gatt = { at: r.at, result: data };
       else if (r.probe === 'audio') out.audio = { at: r.at, result: data };
+      else if (r.probe === 'http') out.http = { at: r.at, result: data as HttpProbe };
     }
     return out;
   }
@@ -180,13 +215,64 @@ export class DeviceBook {
     return (await this.db.getAllAsync<Row>('SELECT * FROM devices_device ORDER BY last_seen DESC')).map(fromRow);
   }
 
+  // ---- control: grants and log (ADR 0043)
+
+  async grantMode(ref: string, kind: string, target: string): Promise<'allow' | 'ask' | null> {
+    const r = await this.db.getFirstAsync<{ mode: 'allow' | 'ask' }>('SELECT mode FROM devices_grant WHERE ref = ? AND kind = ? AND target = ?', ref, kind, target);
+    return r?.mode ?? null;
+  }
+
+  async grant(ref: string, kind: string, target: string, mode: 'allow' | 'ask'): Promise<void> {
+    await this.db.runAsync(
+      `INSERT INTO devices_grant (ref, kind, target, mode, at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(ref, kind, target) DO UPDATE SET mode = excluded.mode, at = excluded.at`,
+      ref, kind, target, mode, this.now(),
+    );
+  }
+
+  async revoke(ref: string, kind?: string, target?: string): Promise<number> {
+    const rows = await this.grants(ref);
+    const hit = rows.filter((g) => (!kind || g.kind === kind) && (!target || g.target === target));
+    for (const g of hit) await this.db.runAsync('DELETE FROM devices_grant WHERE ref = ? AND kind = ? AND target = ?', ref, g.kind, g.target);
+    return hit.length;
+  }
+
+  async grants(ref: string): Promise<Array<{ kind: string; target: string; mode: string; at: number }>> {
+    return this.db.getAllAsync('SELECT kind, target, mode, at FROM devices_grant WHERE ref = ? ORDER BY at DESC', ref);
+  }
+
+  async logControl(ref: string, kind: string, target: string, payload: string | null, status: string, source: string | null): Promise<void> {
+    await this.db.runAsync('INSERT INTO devices_control_log (ref, kind, target, payload, status, source, at) VALUES (?, ?, ?, ?, ?, ?, ?)', ref, kind, target, payload, status, source, this.now());
+  }
+
+  async controlLog(ref: string | null, limit = 20): Promise<Array<{ ref: string; kind: string; target: string; payload: string | null; status: string; source: string | null; at: number }>> {
+    return ref
+      ? this.db.getAllAsync('SELECT ref, kind, target, payload, status, source, at FROM devices_control_log WHERE ref = ? ORDER BY id DESC LIMIT ?', ref, limit)
+      : this.db.getAllAsync('SELECT ref, kind, target, payload, status, source, at FROM devices_control_log ORDER BY id DESC LIMIT ?', limit);
+  }
+
+  async lastControlAt(ref: string): Promise<number | null> {
+    return (await this.db.getFirstAsync<{ at: number }>('SELECT at FROM devices_control_log WHERE ref = ? ORDER BY id DESC LIMIT 1', ref))?.at ?? null;
+  }
+
   async forget(ref: string): Promise<boolean> {
     await this.db.runAsync('PRAGMA foreign_keys = ON');
     const had = await this.db.getFirstAsync('SELECT 1 AS x FROM devices_device WHERE ref = ?', ref);
     await this.db.runAsync('DELETE FROM devices_observation WHERE ref = ?', ref);
     await this.db.runAsync('DELETE FROM devices_exploration WHERE ref = ?', ref);
+    await this.db.runAsync('DELETE FROM devices_grant WHERE ref = ?', ref);
+    await this.db.runAsync('DELETE FROM devices_control_log WHERE ref = ?', ref);
     await this.db.runAsync('DELETE FROM devices_device WHERE ref = ?', ref);
     for (const [k, v] of this.nearby) if (v.ref === ref) this.nearby.delete(k);
     return !!had;
   }
+}
+
+const books = new WeakMap<object, DeviceBook>();
+
+/** One book per database, so the in-memory sightings of a scan are still there when the next tool runs. */
+export function bookFor(db: Db & object, now: () => number = Date.now): DeviceBook {
+  let b = books.get(db);
+  if (!b) books.set(db, (b = new DeviceBook(db, now)));
+  return b;
 }

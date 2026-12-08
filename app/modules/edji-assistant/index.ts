@@ -220,6 +220,13 @@ type DevicesNative = {
   probeSdp(address: string, timeoutMs: number): Promise<import('../../src/plugins/devices/types').SdpResult>;
   probeGatt(address: string, timeoutMs: number): Promise<import('../../src/plugins/devices/types').GattResult>;
   probeAudio(address: string): Promise<import('../../src/plugins/devices/types').AudioResult>;
+  /** mDNS and SSDP on the Wi-Fi network (ADR 0043); devices come with `link: 'lan'`. */
+  discoverLan(options: { mdns: boolean; ssdp: boolean; seconds: number }): Promise<{ status: import('../../src/plugins/devices/types').ProbeStatus; devices: import('../../src/plugins/devices/types').RawDevice[] }>;
+  gattWrite(address: string, service: string, characteristic: string, hex: string, withResponse: boolean, timeoutMs: number): Promise<import('../../src/plugins/devices/types').WriteResult>;
+  gattSubscribe(address: string, service: string, characteristic: string, seconds: number, timeoutMs: number): Promise<import('../../src/plugins/devices/types').NotifyResult>;
+  rfcomm(address: string, uuid: string, sendHex: string | null, readBytes: number, readSeconds: number, timeoutMs: number): Promise<import('../../src/plugins/devices/types').RfcommResult>;
+  /** Plain HTTP/1.1 over a socket to a private address; anything else comes back `rejected`. */
+  httpRequest(request: import('../../src/plugins/devices/types').HttpRequest): Promise<import('../../src/plugins/devices/types').HttpResult>;
   cancelDeviceProbes(): Promise<void>;
 };
 
