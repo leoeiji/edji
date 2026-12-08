@@ -16,6 +16,11 @@ export function onChanged(topic: string, listener: Listener): () => void {
  */
 export const OPEN_CHAT = 'shell:open-chat';
 
+/** Whether anyone listens to [topic]: a request that needs a person is declined at once when nobody can answer. */
+export function hasListeners(topic: string): boolean {
+  return (listeners.get(topic)?.size ?? 0) > 0;
+}
+
 export function emitChanged(topic: string): void {
   listeners.get(topic)?.forEach((l) => l());
 }
