@@ -1,6 +1,7 @@
-import { createMCPClient } from '@ai-sdk/mcp';
+import { ElicitationRequestSchema, createMCPClient } from '@ai-sdk/mcp';
 import { fetch as expoFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
+import { askElicitation } from './elicitation';
 import { wrapClient, type McpConnection, type RawMcpClient } from './client';
 import { oauthAccessToken, type McpOAuthDeps } from './oauth';
 import { mcpOAuthDeps } from './oauthDeps';
@@ -11,7 +12,7 @@ export type McpDeps = {
   loadToken(serverId: string): Promise<string | null>;
   /** Empty removes the token. */
   saveToken(serverId: string, token: string): Promise<void>;
-  connect(server: Pick<McpServer, 'url'>, token: string | null, signal?: AbortSignal): Promise<McpConnection>;
+  connect(server: Pick<McpServer, 'url'> & { name?: string }, token: string | null, signal?: AbortSignal): Promise<McpConnection>;
   /** OAuth sign-in (ADR 0038). A server with OAuth gets its token from here, refreshed, before `loadToken`'s. */
   oauth?: McpOAuthDeps;
 };
@@ -24,7 +25,7 @@ const tokenKey = (serverId: string) => `mcp_token_${serverId}`;
  * headers carry only the token and the call's arguments the server asks for
  * (`Mcp-Param-*`): nothing about the person or the app.
  */
-async function connect(server: Pick<McpServer, 'url'>, token: string | null, signal?: AbortSignal): Promise<McpConnection> {
+async function connect(server: Pick<McpServer, 'url'> & { name?: string }, token: string | null, signal?: AbortSignal): Promise<McpConnection> {
   const client = await createMCPClient({
     transport: {
       type: 'http',
@@ -33,7 +34,13 @@ async function connect(server: Pick<McpServer, 'url'>, token: string | null, sig
       fetch: expoFetch as unknown as typeof globalThis.fetch,
     },
     clientName: 'edji',
+    // Form elicitation (ADR 0039): servers like Google's Gmail withhold content until the client can ask the person.
+    capabilities: { elicitation: { form: {} } },
     ...(signal ? { initializationOptions: { signal } } : {}),
+  });
+  client.onElicitationRequest(ElicitationRequestSchema, async (req) => {
+    const r = await askElicitation(server.name ?? new URL(server.url).host, req.params.message, req.params.requestedSchema);
+    return r.content ? { action: r.action, content: r.content } : { action: r.action };
   });
   return wrapClient(client as unknown as RawMcpClient);
 }

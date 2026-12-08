@@ -25,6 +25,7 @@ import { useDeepLink } from './useDeepLink';
 import { useInbox } from './useInbox';
 import { useChatCommands } from './useChatCommands';
 import { OtherScreen } from './OtherScreen';
+import { useMcpElicitation } from './useMcpElicitation';
 import { useMcpLoginRequests } from './useMcpLoginRequests';
 import { usePlugins } from './usePlugins';
 
@@ -37,6 +38,7 @@ export function Shell({ onReady }: Props) {
   const conversations = useConversations();
   const update = useAppUpdate();
   const mcpLoginSheet = useMcpLoginRequests();
+  const mcpElicitSheet = useMcpElicitation();
   const [current, setCurrent] = useState<string>(HOME.key);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [skillId, setSkillId] = useState<string | null>(null);
@@ -194,6 +196,7 @@ export function Shell({ onReady }: Props) {
         />
       )}
       {mcpLoginSheet}
+      {mcpElicitSheet}
     </SafeAreaView>
   );
 }
