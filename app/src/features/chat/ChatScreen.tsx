@@ -11,6 +11,8 @@ import { Edji, Text, useKeyboardInset } from '@/ui';
 import { Composer } from './components/Composer';
 import { ConversationSheet } from './components/ConversationSheet';
 import { ErrorMessage, NoteMessage, ReplyMessage, ThinkingMessage, UserMessage } from './components/Message';
+import { requestMcpLogin } from '@/core/events';
+import { LOGIN_EVENT } from '@/core/mcp/loginSurface';
 import { Surface } from './components/Surface';
 import { Receipt } from './components/Receipt';
 import { ToolCall } from './components/ToolCall';
@@ -20,6 +22,7 @@ import { UsageSheet } from './components/UsageSheet';
 import { useAttachments } from './useAttachments';
 import { useChat } from './useChat';
 import { useConversationContext } from './useConversationContext';
+import { useLoginResume } from './useLoginResume';
 
 type Props = {
   conversationId: number | null;
@@ -65,6 +68,7 @@ export function ChatScreen({
   onCommand,
 }: Props) {
   const { messages, steps, live, busy, send, tap, decide, undo, stop } = useChat(conversationId, onCreated);
+  useLoginResume(tap);
   const attachments = useAttachments();
   const keyboard = useKeyboardInset();
   const [detail, setDetail] = useState<number | null>(null);
@@ -85,6 +89,9 @@ export function ChatScreen({
     else send(outgoing.text).catch(() => {});
     // Once per request: the id changes with each one.
   }, [outgoing?.id]);
+  /** A request command (ADR 0037): the chat shows what was typed, the model reads the expanded text. */
+  const sendPrompt = (command: Command, typed: string, expanded: string) =>
+    send('', [], { type: 'action', surfaceId: COMMAND_SURFACE, name: command.name, label: typed, context: { prompt: expanded } });
   const list = useRef<FlatList<ChatRow>>(null);
   useEffect(() => {
     // Inverted: the newest message is at offset 0.
@@ -124,13 +131,16 @@ export function ChatScreen({
             surface={item.surface}
             onAction={
               item.active && !busy
-                ? (button, label) =>
+                ? (button, label) => {
+                    // The login card (ADR 0038): the button asks the shell for the login sheet; only a login that worked is a turn.
+                    if (button.action.event.name === LOGIN_EVENT) return requestMcpLogin(String(button.action.event.context?.server ?? ''));
                     tap({
                       surfaceId: item.surface.surfaceId,
                       name: button.action.event.name,
                       label,
                       ...(button.action.event.context ? { context: button.action.event.context } : {}),
-                    })
+                    });
+                  }
                 : undefined
             }
           />
@@ -168,19 +178,7 @@ export function ChatScreen({
           keyboardShouldPersistTaps="handled"
         />
       )}
-      <Composer
-        busy={busy}
-        attachments={attachments}
-        draft={draft}
-        onSend={send}
-        onStop={stop}
-        onOpenSettings={onOpenSettings}
-        commands={commands}
-        onCommand={onCommand}
-        onPrompt={(command, typed, expanded) =>
-          send('', [], { type: 'action', surfaceId: COMMAND_SURFACE, name: command.name, label: typed, context: { prompt: expanded } })
-        }
-      />
+      <Composer busy={busy} attachments={attachments} draft={draft} onSend={send} onStop={stop} onOpenSettings={onOpenSettings} commands={commands} onCommand={onCommand} onPrompt={sendPrompt} />
       {sheetOpen && detail === null && (
         <ConversationSheet context={context} usage={conversationUsage(steps)} onReply={setDetail} onClose={() => setSheetOpen(false)} />
       )}

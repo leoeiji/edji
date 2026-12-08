@@ -1,7 +1,8 @@
 import { getDb } from '@/core/db';
 import { setServerEnabled, setToolAccess, type McpAccess } from '@/core/mcp/store';
 import { deleteServer } from '@/core/mcp/tools';
-import { Actions, BackLink, Button, Card, Confirm, Screen, Section, SwitchItem, Text } from '@/ui';
+import { formatWhen } from '@/core/when';
+import { Actions, BackLink, Button, Card, Confirm, KeyValue, Screen, Section, Stack, SwitchItem, Tag, Text } from '@/ui';
 import type { McpServerWithTools } from '../useMcp';
 import { McpToolRow } from './McpToolRow';
 
@@ -12,10 +13,14 @@ type Props = {
   onEdit(): void;
   onBack(): void;
   onRemoved(): void;
+  /** Opens the login sheet (ADR 0038). */
+  onLogin(): void;
+  /** Drops the OAuth login; the server and each tool's access stay. */
+  onLogout(): void;
 };
 
 /** One server: on/off, the tool list with each tool's access, refresh, edit and remove. */
-export function ServerDetail({ server, refreshing, onRefresh, onEdit, onBack, onRemoved }: Props) {
+export function ServerDetail({ server, refreshing, onRefresh, onEdit, onBack, onRemoved, onLogin, onLogout }: Props) {
   const setAccess = async (name: string, access: McpAccess) => setToolAccess(await getDb(), server.id, name, access);
   const toggle = async (enabled: boolean) => setServerEnabled(await getDb(), server.id, enabled);
 
@@ -33,6 +38,32 @@ export function ServerDetail({ server, refreshing, onRefresh, onEdit, onBack, on
           <Button size="sm" label={refreshing ? 'Lendo...' : 'Atualizar ferramentas'} onPress={onRefresh} loading={refreshing} />
         </Actions>
       </Card>
+
+      <Section title="Login" card={false}>
+        <Card>
+          {server.oauth ? (
+            <Stack gap="sm">
+              <Tag label={server.oauth.needsLogin ? 'Precisa entrar' : 'Conectado por login'} tone={server.oauth.needsLogin ? 'danger' : 'strong'} />
+              <KeyValue label="Permissões" value={server.oauth.scopes.length ? server.oauth.scopes.join(', ') : 'as padrão do servidor'} />
+              <KeyValue label="Entrou em" value={formatWhen(server.oauth.signedInAt)} />
+              <KeyValue label="Acesso guardado" value="no cofre do aparelho" />
+              <Actions>
+                {server.oauth.needsLogin ? <Button size="sm" label="Entrar de novo" onPress={onLogin} /> : null}
+                <Confirm label="Desconectar" confirm="Desconectar" question={`Desconectar o ${server.name}? As ferramentas e as suas escolhas ficam; o login sai do aparelho.`} onConfirm={async () => onLogout()} />
+              </Actions>
+            </Stack>
+          ) : (
+            <Stack gap="sm">
+              <Text variant="caption" color="muted">
+                Este servidor usa token. Se ele aceita login, dá para entrar sem colar nada.
+              </Text>
+              <Actions>
+                <Button role="secondary" size="sm" label="Entrar com login" onPress={onLogin} />
+              </Actions>
+            </Stack>
+          )}
+        </Card>
+      </Section>
 
       <Section title="Ferramentas" footnote="Os selos vêm do próprio servidor e podem estar errados. Na dúvida, use Perguntar.">
         {server.tools.length === 0 ? (

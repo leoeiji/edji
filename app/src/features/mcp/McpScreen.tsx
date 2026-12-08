@@ -6,8 +6,10 @@ import { addServer, updateServer } from '@/core/mcp/store';
 import { refreshServerTools } from '@/core/mcp/tools';
 import { Card, Icon, ListItem, Screen, Section, Text } from '@/ui';
 import { McpServerForm, type ServerDraft } from './components/McpServerForm';
+import { logoutServer } from '@/core/mcp/login';
 import { ServerDetail } from './components/ServerDetail';
 import { useMcp, type McpServerWithTools } from './useMcp';
+import { useMcpLogin } from './useMcpLogin';
 
 type Mode =
   | { kind: 'list' }
@@ -22,6 +24,7 @@ export function McpScreen() {
   const { servers } = useMcp();
   const [mode, setMode] = useState<Mode>({ kind: 'list' });
   const [refreshing, setRefreshing] = useState<string | null>(null);
+  const login = useMcpLogin();
 
   const refresh = async (id: string) => {
     setRefreshing(id);
@@ -41,7 +44,9 @@ export function McpScreen() {
       const server = await addServer(db, draft);
       await DEFAULT_MCP_DEPS.saveToken(server.id, draft.token);
       setMode({ kind: 'detail', id: server.id });
-      void refresh(server.id); // adding is the tap that asks for the list
+      // No token: the server may want a login (ADR 0038). The sheet asks; a server that is open goes straight to the list.
+      if (draft.token.trim()) void refresh(server.id);
+      else void login.start(server.id, { onOpen: () => void refresh(server.id) });
       return null;
     } catch (e) {
       return e instanceof Error ? e.message : 'Não deu para salvar.';
@@ -56,6 +61,7 @@ export function McpScreen() {
       : { name: mode.preset?.name ?? '', url: mode.preset?.url ?? '', token: '' };
     return (
       <Screen>
+        {login.element}
         <McpServerForm
           initial={initial}
           editing={mode.editing !== null}
@@ -70,14 +76,19 @@ export function McpScreen() {
   const selected = mode.kind === 'detail' ? servers.find((s) => s.id === mode.id) : undefined;
   if (selected) {
     return (
-      <ServerDetail
-        server={selected}
-        refreshing={refreshing === selected.id}
-        onRefresh={() => refresh(selected.id)}
-        onEdit={() => setMode({ kind: 'form', editing: selected, preset: null })}
-        onBack={() => setMode({ kind: 'list' })}
-        onRemoved={() => setMode({ kind: 'list' })}
-      />
+      <>
+        <ServerDetail
+          server={selected}
+          refreshing={refreshing === selected.id}
+          onRefresh={() => refresh(selected.id)}
+          onEdit={() => setMode({ kind: 'form', editing: selected, preset: null })}
+          onBack={() => setMode({ kind: 'list' })}
+          onRemoved={() => setMode({ kind: 'list' })}
+          onLogin={() => login.start(selected.id)}
+          onLogout={async () => logoutServer(await getDb(), selected.id)}
+        />
+        {login.element}
+      </>
     );
   }
 
@@ -89,6 +100,7 @@ export function McpScreen() {
   );
   return (
     <Screen>
+      {login.element}
       <Text color="muted">
         Servidores MCP dão novas ferramentas ao agente. Cada ferramenta começa desligada: você escolhe o que ele pode usar e o que precisa da
         sua aprovação.
@@ -100,7 +112,7 @@ export function McpScreen() {
               <ListItem
                 title={s.name}
                 detail={serverLine(s)}
-                detailColor={s.lastError ? 'danger' : 'muted'}
+                detailColor={s.lastError || s.oauth?.needsLogin ? 'danger' : 'muted'}
                 detailLines={2}
                 trailing={<Icon name="right" size={20} color="muted" />}
               />
@@ -117,6 +129,7 @@ export function McpScreen() {
 }
 
 function serverLine(s: McpServerWithTools): string {
+  if (s.oauth?.needsLogin) return 'Precisa entrar: o login expirou';
   if (s.lastError) return s.lastError;
   const on = s.tools.filter((x) => x.access !== 'off').length;
   const tools = s.refreshedAt === null ? 'Ferramentas ainda não lidas' : `${on} de ${s.tools.length} ferramentas em uso`;

@@ -25,6 +25,7 @@ import { useDeepLink } from './useDeepLink';
 import { useInbox } from './useInbox';
 import { useChatCommands } from './useChatCommands';
 import { OtherScreen } from './OtherScreen';
+import { useMcpLoginRequests } from './useMcpLoginRequests';
 import { usePlugins } from './usePlugins';
 
 type Props = { /** Called once the app has something to show. */ onReady(): void };
@@ -35,6 +36,7 @@ export function Shell({ onReady }: Props) {
   const { plugins, states, contexts, views, reload } = usePlugins();
   const conversations = useConversations();
   const update = useAppUpdate();
+  const mcpLoginSheet = useMcpLoginRequests();
   const [current, setCurrent] = useState<string>(HOME.key);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [skillId, setSkillId] = useState<string | null>(null);
@@ -191,6 +193,7 @@ export function Shell({ onReady }: Props) {
           onClose={bar.closeGroup}
         />
       )}
+      {mcpLoginSheet}
     </SafeAreaView>
   );
 }
