@@ -106,14 +106,6 @@ object DeviceRules {
         ).filterValues { it != null }
     }
 
-    fun toHex(b: ByteArray): String = b.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-
-    fun hexToBytes(hex: String): ByteArray? {
-        val h = hex.replace(Regex("[\\s:,-]"), "").lowercase()
-        if (h.isEmpty() || h.length % 2 != 0 || !Regex("^[0-9a-f]+$").matches(h)) return null
-        return ByteArray(h.length / 2) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-    }
-
     /** UDP may go to a private host, the limited broadcast, a subnet broadcast (.255 of a private net) or local multicast (224.0.0.0/24, 239/8). */
     fun isLocalUdpTarget(host: String): Boolean {
         if (host == "255.255.255.255") return true

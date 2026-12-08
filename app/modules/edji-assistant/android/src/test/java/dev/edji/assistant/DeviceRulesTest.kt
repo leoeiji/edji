@@ -81,12 +81,6 @@ class DeviceRulesTest {
         assertFalse(DeviceRules.isLocalUdpTarget("example.com"))
     }
 
-    @Test fun hexRoundTrips() {
-        assertArrayEquals(byteArrayOf(0x0a, 0xff.toByte()), DeviceRules.hexToBytes("0A:ff"))
-        assertNull(DeviceRules.hexToBytes("abc"))
-        assertEquals("0aff", DeviceRules.toHex(byteArrayOf(0x0a, 0xff.toByte())))
-    }
-
     @Test fun readsAUpnpDescription() {
         val xml = "<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Sala</friendlyName>" +
             "<manufacturer>ACME</manufacturer><modelName>TV 5</modelName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType></service></serviceList></device></root>"

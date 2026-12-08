@@ -327,7 +327,7 @@ object LanExplorer {
                         val from = pkt.address.hostAddress.orEmpty()
                         if (!DeviceRules.isPrivateHost(from)) continue
                         val data = buf.copyOf(pkt.length)
-                        found.add(mapOf("from" to from, "hex" to DeviceRules.toHex(data.copyOf(minOf(data.size, 128))), "text" to DeviceRules.wsText(data, 200)))
+                        found.add(mapOf("from" to from, "hex" to DeviceRules.bytesToHex(data, 128), "text" to DeviceRules.wsText(data, 200)))
                     }
                     mapOf<String, Any?>("status" to "ok", "datagrams" to found, "sent" to sent)
                 }
