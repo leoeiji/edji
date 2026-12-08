@@ -300,6 +300,9 @@ type RoutinesNative = {
   /** Voice of the `speak` action (ADR 0024). `engine`: a device engine's package, "" for the system default, or `cloud`. */
   getSpeechConfig(): SpeechConfig;
   setSpeechConfig(engine: string, fallback: string, cloudModel: string, cloudVoice: string): void;
+  /** Spoken replies of the voice session: `devices` are Bluetooth addresses, empty = any. */
+  getReplySpeech(): ReplySpeech;
+  setReplySpeech(enabled: boolean, speaker: boolean, devices: string[]): void;
   /** Speech engines installed on the device. */
   speechEngines(): Promise<{ name: string; label: string }[]>;
   /** "Ouvir exemplo" with a device engine, ignoring headset rules. Resolves with a short detail. */
@@ -348,6 +351,7 @@ export type PendingRoutineRun = AgentRoutineRun | RoutineToolRun | RoutineSpeech
 
 export type SttConfig = { engine: string; cloudModel: string };
 
+export type ReplySpeech = { enabled: boolean; speaker: boolean; devices: string[] };
 export type SpeechConfig = { engine: string; fallback: string; cloudModel: string; cloudVoice: string };
 
 /**

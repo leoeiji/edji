@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { CLOUD_ENGINE } from '@/core/speech';
 import { STT_CLOUD_ENGINE } from '@/core/transcription';
 import { Icon, ListItem, Section, Text } from '@/ui';
+import { replyLabel, useReplySpeech } from '../useReplySpeech';
 import { sttLabel, type Stt } from '../useStt';
 import type { Engine, Voice } from '../useVoice';
 import { ListenCloudSheet, ListenSheet, TranscriptionPickerSheet } from './ListenSheet';
+import { ReplySpeechSheet } from './ReplySpeechSheet';
 import { SpeakSheet } from './SpeakSheet';
 import { VoicePickerSheet } from './VoicePickerSheet';
 
@@ -25,7 +27,7 @@ export function speakLabel(voice: Voice): string {
 }
 
 /** One sheet at a time: a modal over another one misbehaves on Android. */
-type Open = 'speak' | 'speakCloud' | 'listen' | 'listenOptIn' | 'listenCloud' | null;
+type Open = 'speak' | 'reply' | 'speakCloud' | 'listen' | 'listenOptIn' | 'listenCloud' | null;
 
 /**
  * The voice of the Edji, in its own group apart from the text models: how it
@@ -34,6 +36,7 @@ type Open = 'speak' | 'speakCloud' | 'listen' | 'listenOptIn' | 'listenCloud' | 
  */
 export function VoiceSettings({ voice, stt, openRouter }: Props) {
   const [open, setOpen] = useState<Open>(null);
+  const reply = useReplySpeech();
   const close = () => setOpen(null);
   const chevron = <Icon name="right" size={20} color="muted" />;
 
@@ -43,9 +46,11 @@ export function VoiceSettings({ voice, stt, openRouter }: Props) {
         Como o Edji fala os avisos das rotinas e quem transcreve o que você diz na conversa por voz.
       </Text>
       <ListItem title="Fala" detail={speakLabel(voice)} detailLines={1} trailing={chevron} onPress={() => setOpen('speak')} />
+      <ListItem title="Resposta falada" detail={replyLabel(reply.config, reply.paired)} detailLines={1} trailing={chevron} onPress={() => setOpen('reply')} />
       <ListItem title="Ouvir" detail={sttLabel(stt.state)} detailLines={1} trailing={chevron} onPress={() => setOpen('listen')} />
 
       {open === 'speak' && <SpeakSheet voice={voice} openRouter={openRouter} onClose={close} onPickCloud={() => setOpen('speakCloud')} />}
+      {open === 'reply' && <ReplySpeechSheet reply={reply} onClose={close} />}
       {open === 'speakCloud' && (
         <VoicePickerSheet
           voice={voice}

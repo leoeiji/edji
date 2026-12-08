@@ -136,6 +136,54 @@ object Speaker {
         return speakOnDevice(context, text, route, config(context).fallback).detail
     }
 
+    // Spoken replies of the voice session
+
+    fun replyConfig(context: Context): SpeakRules.ReplyConfig {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return SpeakRules.ReplyConfig(
+            enabled = p.getBoolean("reply_enabled", false),
+            speaker = p.getBoolean("reply_speaker", false),
+            devices = p.getStringSet("reply_devices", emptySet()).orEmpty().toSet(),
+        )
+    }
+
+    fun setReplyConfig(context: Context, c: SpeakRules.ReplyConfig) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("reply_enabled", c.enabled)
+            .putBoolean("reply_speaker", c.speaker)
+            .putStringSet("reply_devices", c.devices)
+            .apply()
+    }
+
+    /**
+     * Reads the voice session's final reply aloud when the person chose so and
+     * the sound is leaving through an allowed route ([SpeakRules.replyReason]).
+     * Uses the device engine (the fallback when the cloud voice is chosen).
+     * Call off the main thread.
+     */
+    fun speakReply(context: Context, reply: String) {
+        val app = context.applicationContext
+        val config = replyConfig(app)
+        if (!config.enabled) return
+        val audio = app.getSystemService(AudioManager::class.java)
+        val why = SpeakRules.replyReason(
+            config,
+            output(audio),
+            inCall = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION,
+            ringerNormal = audio.ringerMode == AudioManager.RINGER_MODE_NORMAL,
+        )
+        if (why != null) return AssistantLog.log("voz: resposta: $why")
+        val c = config(app)
+        val out = speakOnDevice(app, SpeakRules.spoken(reply), "preview", if (c.engine == SpeakRules.CLOUD) c.fallback else c.engine)
+        AssistantLog.log("voz: resposta: ${out.detail}")
+    }
+
+    /** Cuts the speech now (a new turn, the session closing). */
+    @Synchronized
+    fun stop() {
+        tts?.stop()
+    }
+
     /** "Ouvir exemplo" with a device engine: ignores the route, the person is holding the phone. */
     @Synchronized
     fun preview(context: Context, engine: String, text: String): String =
@@ -230,6 +278,7 @@ object Speaker {
         created.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) = finished(audio)
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = finished(audio)
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) = finished(audio)
         })
@@ -276,6 +325,17 @@ object Speaker {
         pending.set(0)
         focus?.let { audio.abandonAudioFocusRequest(it) }
         focus = null
+    }
+
+    private fun output(audio: AudioManager): SpeakRules.Output {
+        val bt = mutableSetOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) bt += AudioDeviceInfo.TYPE_BLE_HEADSET
+        val outs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val addresses = outs.filter { it.type in bt }.mapNotNull { it.address.takeIf { a -> a.isNotEmpty() } }.toSet()
+        val anyBt = outs.any { it.type in bt }
+        // A Bluetooth output without a readable address counts as unknown: matches only "any device".
+        val set = if (anyBt && addresses.isEmpty()) setOf("?") else addresses
+        return SpeakRules.Output(set, privateOutput(audio) && !anyBt)
     }
 
     /** Whether sound leaves through a headset, earbuds, a hearing aid or the car, not the phone's speaker. */

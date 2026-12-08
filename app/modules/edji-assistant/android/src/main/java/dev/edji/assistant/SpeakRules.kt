@@ -21,6 +21,45 @@ object SpeakRules {
             else -> null
         }
 
+    /** What the person chose for spoken replies in the voice session. [devices] are Bluetooth addresses; empty = any. */
+    data class ReplyConfig(val enabled: Boolean, val speaker: Boolean, val devices: Set<String>)
+
+    /** Where sound leaves now: active Bluetooth outputs' addresses, and whether any other private output (wired, USB, hearing aid) is on. */
+    data class Output(val bluetooth: Set<String>, val otherPrivate: Boolean)
+
+    /**
+     * Why a reply of the voice session stays unspoken, in Portuguese for the
+     * log, or null when it may be read aloud. Bluetooth plays only if it is one
+     * of the chosen devices (or none was chosen); the phone's speaker only
+     * when [ReplyConfig.speaker] is on and the ringer isn't silent.
+     */
+    fun replyReason(config: ReplyConfig, output: Output, inCall: Boolean, ringerNormal: Boolean): String? =
+        when {
+            !config.enabled -> "Resposta falada desligada"
+            inCall -> "Em ligação: não falou"
+            output.bluetooth.isNotEmpty() ->
+                if (config.devices.isEmpty() || output.bluetooth.any { it in config.devices }) null
+                else "Bluetooth não escolhido: não falou"
+            output.otherPrivate -> null
+            !config.speaker -> "No alto-falante: não falou"
+            !ringerNormal -> "Celular no silencioso: não falou"
+            else -> null
+        }
+
+    /** A reply as it should be heard: no markdown marks, links as their text, code fences dropped. */
+    fun spoken(reply: String, max: Int = REPLY_MAX): String {
+        val t = reply
+            .replace(Regex("```[\\s\\S]*?```"), " ")
+            .replace(Regex("!?\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("(?m)^\\s*(#{1,6}|[-*+]|>|\\d+\\.)\\s+"), "")
+            .replace(Regex("[*_`~#|]+"), "")
+        return clip(t, max)
+    }
+
+    /** A spoken reply is cut here: engines refuse long texts, and nobody listens to a page. */
+    const val REPLY_MAX = 1_200
+
     /** [text] cut to what one spoken notice should take. */
     fun clip(text: String, max: Int = RoutineJson.MAX_SPEAK_LENGTH): String {
         val t = text.trim().replace(Regex("\\s+"), " ")
