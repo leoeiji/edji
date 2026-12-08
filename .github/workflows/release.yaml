@@ -1,6 +1,7 @@
 # Builds the Android APK and publishes it to GitHub Releases with
 # auto-generated release notes. Runs when a version tag is pushed:
 #   git tag v0.0.1 && git push origin v0.0.1
+# The tag is also created by tag-release.yaml when a version bump reaches main.
 # The tag must match "version" in app/package.json, the single source of the
 # app version (app.config.ts reads it). Bump it with `npm version X.Y.Z` in app/.
 # A release candidate (`npm version X.Y.Z-rc.N`, tag vX.Y.Z-rc.N) is published
@@ -18,6 +19,9 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Started by tag-release.yaml, which runs with the ref set to the new tag
+  # (a tag pushed with GITHUB_TOKEN does not trigger the push event above).
+  workflow_dispatch:
 
 permissions:
   contents: read
