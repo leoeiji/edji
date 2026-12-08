@@ -257,10 +257,16 @@ export const GOOGLE_DEFAULT_SCOPES = [
   'https://www.googleapis.com/auth/gmail.compose',
 ];
 
+/** Google wants the full URL: `gmail.modify` → `https://www.googleapis.com/auth/gmail.modify`. OpenID names and URLs stay. */
+export function normalizeGoogleScope(scope: string): string {
+  if (scope.includes('://') || ['openid', 'email', 'profile'].includes(scope)) return scope;
+  return `https://www.googleapis.com/auth/${scope.replace(/^auth\//, '')}`;
+}
+
 /** Puts the person's client and scopes into the discovered metadata (before the consent sheet). */
 export function applyClient(meta: OAuthMetadata, cfg: McpClientConfig | null): OAuthMetadata {
   let scopes = meta.scopes;
-  if (cfg?.scopes.length) scopes = cfg.scopes;
+  if (cfg?.scopes.length) scopes = isGoogleIssuer(meta.issuer) ? cfg.scopes.map(normalizeGoogleScope) : cfg.scopes;
   else if (isGoogleIssuer(meta.issuer)) scopes = GOOGLE_DEFAULT_SCOPES;
   return { ...meta, scopes, ...(cfg?.clientId ? { client: { clientId: cfg.clientId, clientSecret: cfg.clientSecret } } : {}) };
 }
