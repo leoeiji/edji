@@ -132,6 +132,12 @@ describe('launcher icons (ADR 0033)', () => {
     expect(aliases.every((a: any) => a.$['android:targetActivity'] === '.MainActivity')).toBe(true);
   });
 
+  it('keeps MainActivity singleTask so every entry point reuses one task', () => {
+    const m = manifest();
+    addLauncherAliases(m);
+    expect((m.manifest.application[0] as any).activity[0].$['android:launchMode']).toBe('singleTask');
+  });
+
   it('is idempotent and fails loudly without a MainActivity', () => {
     const m = manifest();
     addLauncherAliases(m);

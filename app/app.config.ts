@@ -75,6 +75,8 @@ export function addLauncherAliases(manifest: { manifest: { application?: Record<
   const app = manifest.manifest.application?.[0];
   const main = app?.activity?.find((a: any) => a.$['android:name'] === '.MainActivity');
   if (!app || !main) throw new Error('withLauncherIcons: MainActivity not found in the manifest; update the plugin');
+  // Uma única instância do app: abrir pelo ícone, pelo acesso rápido ou por notificação reaproveita a mesma tarefa.
+  main.$['android:launchMode'] = 'singleTask';
   if (app['activity-alias']?.some((a: any) => a.$['android:name'] === '.MainActivityDefault')) return;
   main['intent-filter'] = (main['intent-filter'] ?? []).filter(
     (f: any) => !f.category?.some((c: any) => c.$['android:name'] === 'android.intent.category.LAUNCHER'),

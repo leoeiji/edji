@@ -248,7 +248,7 @@ object ActionRunner {
             PendingIntent.getActivity(
                 context,
                 it.hashCode(),
-                Intent(Intent.ACTION_VIEW, Uri.parse(it)).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                AppLink.intent(context, it),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
@@ -266,7 +266,7 @@ object ActionRunner {
         val tap = PendingIntent.getActivity(
             context,
             routine.id.hashCode(),
-            Intent(Intent.ACTION_VIEW, Uri.parse("edji://routines")).setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            AppLink.intent(context, "edji://routines"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         post(context, title, "$reason Peça ao Edji para corrigir.", tap, null, id = "failure|${routine.id}".hashCode())
