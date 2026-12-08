@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { Conversation } from '@/core/chatStore';
-import { groupConversations } from '@/core/chatView';
 import { AGENT_GROUP_TITLE, HEALTH_GROUP_TITLE, isFixed, type Destination } from '@/navigation/destinations';
 import { radius, space, useTheme } from '@/theme';
-import { Button, Edji, Icon, Row, Stack, Tag, Text, useBackHandler } from '@/ui';
-import { ConversationItem } from './ConversationItem';
+import { Button, Edji, Icon, Row, Segmented, Tag, Text, useBackHandler } from '@/ui';
+import { ConversationList } from './ConversationList';
 import { PanelItem } from './PanelItem';
 
 type Props = {
@@ -26,10 +25,14 @@ type Props = {
   onEditShortcuts(): void;
 };
 
+type PanelTab = 'chats' | 'menu';
+
 /**
  * Side panel over the current screen, closed by tapping the scrim: new
- * conversation, the saved ones by day, then the plugin views and the fixed
- * screens. Android's back closes it.
+ * conversation and a two-tab switch. "Conversas" is the saved ones by day,
+ * with a search, using the whole height; "Menu" is the plugin views and the
+ * fixed screens, so a long history never pushes them out of reach. Opens on
+ * "Menu" when a screen other than the chat is current. Android's back closes it.
  */
 export function SidePanel(props: Props) {
   const t = useTheme();
@@ -40,7 +43,9 @@ export function SidePanel(props: Props) {
   const fixed = props.destinations.filter(isFixed);
   const [agentOpen, setAgentOpen] = useState(agent.some((d) => d.key === props.activeKey));
   const [healthOpen, setHealthOpen] = useState(health.some((d) => d.key === props.activeKey));
-  const groups = groupConversations(props.conversations, Date.now());
+  const [tab, setTab] = useState<PanelTab>(props.activeKey === null ? 'chats' : 'menu');
+  const current = props.conversations.find((c) => c.id === props.activeConversationId);
+  const count = props.conversations.length;
 
   const barTag = (key: string) => (props.onBar.includes(key) ? <Tag label="na barra" tone="outline" /> : null);
   const groupTrailing = (key: string, open: boolean) => (
@@ -72,50 +77,60 @@ export function SidePanel(props: Props) {
         <View style={styles.newChat}>
           <Button full label="Nova conversa" onPress={props.onNewConversation} />
         </View>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
-          {groups.map((g) => (
-            <Stack key={g.title} gap="xs">
-              <Text variant="caption" color="muted" style={styles.day} accessibilityRole="header">
-                {g.title}
-              </Text>
-              {g.items.map((c) => (
-                <ConversationItem
-                  key={c.id}
-                  conversation={c}
-                  active={c.id === props.activeConversationId}
-                  onOpen={() => props.onOpenConversation(c.id)}
-                  onRename={(title) => props.onRename(c.id, title)}
-                  onDelete={() => props.onDelete(c.id)}
-                />
-              ))}
-            </Stack>
-          ))}
-          <Divider />
-          {agent.length > 0 && (
-            <PanelItem
-              strong
-              label={AGENT_GROUP_TITLE}
-              expanded={agentOpen}
-              onPress={() => setAgentOpen((v) => !v)}
-              trailing={groupTrailing('group:agent', agentOpen)}
-            />
-          )}
-          {agentOpen && agent.map((d) => place(d, true))}
-          {health.length > 0 && (
-            <PanelItem
-              strong
-              label={HEALTH_GROUP_TITLE}
-              expanded={healthOpen}
-              onPress={() => setHealthOpen((v) => !v)}
-              trailing={groupTrailing('group:health', healthOpen)}
-            />
-          )}
-          {healthOpen && health.map((d) => place(d, true))}
-          {plugins.map((d) => place(d))}
-          <Divider />
-          <PanelItem strong label="Editar atalhos" onPress={props.onEditShortcuts} accessibilityHint="Escolhe o que fica na barra de baixo" />
-          {fixed.map((d) => place(d))}
-        </ScrollView>
+        <View style={styles.tabs}>
+          <Segmented
+            options={[
+              { key: 'chats', label: count > 0 ? `Conversas (${count})` : 'Conversas', accessibilityLabel: 'Conversas' },
+              { key: 'menu', label: 'Menu' },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        </View>
+        {tab === 'chats' ? (
+          <ConversationList
+            conversations={props.conversations}
+            activeId={props.activeConversationId}
+            onOpen={props.onOpenConversation}
+            onRename={props.onRename}
+            onDelete={props.onDelete}
+          />
+        ) : (
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.list} keyboardShouldPersistTaps="handled">
+            {current && (
+              <PanelItem
+                label={current.title}
+                onPress={props.onClose}
+                accessibilityHint="Volta à conversa aberta"
+                trailing={<Icon name="right" size={20} color="muted" />}
+              />
+            )}
+            {agent.length > 0 && (
+              <PanelItem
+                strong
+                label={AGENT_GROUP_TITLE}
+                expanded={agentOpen}
+                onPress={() => setAgentOpen((v) => !v)}
+                trailing={groupTrailing('group:agent', agentOpen)}
+              />
+            )}
+            {agentOpen && agent.map((d) => place(d, true))}
+            {health.length > 0 && (
+              <PanelItem
+                strong
+                label={HEALTH_GROUP_TITLE}
+                expanded={healthOpen}
+                onPress={() => setHealthOpen((v) => !v)}
+                trailing={groupTrailing('group:health', healthOpen)}
+              />
+            )}
+            {healthOpen && health.map((d) => place(d, true))}
+            {plugins.map((d) => place(d))}
+            <Divider />
+            <PanelItem strong label="Editar atalhos" onPress={props.onEditShortcuts} accessibilityHint="Escolhe o que fica na barra de baixo" />
+            {fixed.map((d) => place(d))}
+          </ScrollView>
+        )}
       </View>
     </View>
   );
@@ -140,8 +155,8 @@ const styles = StyleSheet.create({
   },
   brand: { paddingHorizontal: space.xl, paddingBottom: space.lg },
   newChat: { paddingHorizontal: space.xl, paddingBottom: space.sm },
+  tabs: { paddingHorizontal: space.xl, paddingBottom: space.sm },
   scroll: { flex: 1 },
   list: { paddingHorizontal: space.md, paddingBottom: space.xxl, gap: space.xs },
-  day: { paddingHorizontal: space.md, paddingTop: space.md },
   divider: { height: 2, marginVertical: space.sm, marginHorizontal: space.md },
 });
