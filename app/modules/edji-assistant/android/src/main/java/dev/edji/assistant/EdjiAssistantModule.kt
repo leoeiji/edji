@@ -469,6 +469,26 @@ class EdjiAssistantModule : Module() {
             RoutineEngine.sync(context)
         }
 
+        // Bluetooth discovery and exploration (ADR 0042): on demand, read-only, with timeouts.
+
+        AsyncFunction("discoverDevices") { options: Map<String, Any?>, promise: Promise ->
+            DeviceExplorer.discover(context, options, promise)
+        }
+
+        AsyncFunction("connectedDevices") { promise: Promise -> DeviceExplorer.connected(context, promise) }
+
+        AsyncFunction("probeSdp") { address: String, timeoutMs: Double, promise: Promise ->
+            DeviceExplorer.probeSdp(context, address, timeoutMs.toLong(), promise)
+        }
+
+        AsyncFunction("probeGatt") { address: String, timeoutMs: Double, promise: Promise ->
+            DeviceExplorer.probeGatt(context, address, timeoutMs.toLong(), promise)
+        }
+
+        AsyncFunction("probeAudio") { address: String -> DeviceExplorer.probeAudio(context, address) }
+
+        AsyncFunction("cancelDeviceProbes") { DeviceExplorer.cancelAll() }
+
         // Signal log (ADR 0018)
 
         /** Records signals (the Contexto plugin is on) or stops; Wi-Fi and places are watched again to match. */

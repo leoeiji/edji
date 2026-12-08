@@ -87,6 +87,7 @@ type EdjiAssistantNative = {
   openExternal(uri: string, pkg: string | null): 'opened' | 'no_app' | 'blocked';
 } & RoutinesNative &
   SignalsNative &
+  DevicesNative &
   EngineNative &
   CalendarNative &
   UpdateNative;
@@ -206,6 +207,20 @@ type EngineNative = {
   engineSnapshot(): Promise<EngineSnapshot>;
   /** Events between [from] and [to] (epoch ms), at most [max] (default 100, up to 500). Empty without the "Agenda" permission. */
   calendarEvents(from: number, to: number, max?: number): Promise<CalendarEvent[]>;
+};
+
+/**
+ * Bluetooth discovery and exploration (ADR 0042). Every call has its own
+ * timeout; none writes to a device. Statuses: `ok`, `timeout`, `denied`
+ * (missing Android permission), `busy`, `failed`, `unavailable`.
+ */
+type DevicesNative = {
+  discoverDevices(options: import('../../src/plugins/devices/types').DiscoverOptions): Promise<{ status: import('../../src/plugins/devices/types').ProbeStatus; devices: import('../../src/plugins/devices/types').RawDevice[] }>;
+  connectedDevices(): Promise<{ status: import('../../src/plugins/devices/types').ProbeStatus; devices: import('../../src/plugins/devices/types').RawDevice[] }>;
+  probeSdp(address: string, timeoutMs: number): Promise<import('../../src/plugins/devices/types').SdpResult>;
+  probeGatt(address: string, timeoutMs: number): Promise<import('../../src/plugins/devices/types').GattResult>;
+  probeAudio(address: string): Promise<import('../../src/plugins/devices/types').AudioResult>;
+  cancelDeviceProbes(): Promise<void>;
 };
 
 /**

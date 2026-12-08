@@ -27,7 +27,11 @@ object DevicePermissions {
                 if (Build.VERSION.SDK_INT >= 33) has(context, Manifest.permission.POST_NOTIFICATIONS)
                 else context.getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
             )
-            "nearby_devices" -> granted(Build.VERSION.SDK_INT < 31 || has(context, Manifest.permission.BLUETOOTH_CONNECT))
+            // Connect and scan are asked together, in one system dialog (ADR 0042).
+            "nearby_devices" -> granted(
+                Build.VERSION.SDK_INT < 31 ||
+                    (has(context, Manifest.permission.BLUETOOTH_CONNECT) && has(context, Manifest.permission.BLUETOOTH_SCAN)),
+            )
             "fine_location" -> granted(has(context, Manifest.permission.ACCESS_FINE_LOCATION))
             "background_location" -> granted(has(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
             "exact_alarms" -> granted(canScheduleExact(context))

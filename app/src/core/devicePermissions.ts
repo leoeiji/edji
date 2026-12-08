@@ -8,7 +8,8 @@ export type PermissionStatuses = Record<PermissionId, PermissionStatus>;
 const ANDROID_RUNTIME: Partial<Record<PermissionId, AndroidPermission | AndroidPermission[]>> = {
   microphone: PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
   notifications: PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
-  nearby_devices: PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+  // Connect for routines and bonded devices, scan for exploring nearby ones (ADR 0042): one "Aparelhos por perto" dialog.
+  nearby_devices: [PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT, PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN],
   fine_location: PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
   // Reading and writing the calendar (ADR 0020), in one dialog.
   calendar: [PermissionsAndroid.PERMISSIONS.READ_CALENDAR, PermissionsAndroid.PERMISSIONS.WRITE_CALENDAR],
