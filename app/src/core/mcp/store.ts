@@ -53,6 +53,8 @@ export type McpServer = {
   name: string;
   url: string;
   enabled: boolean;
+  /** How the server is signed in: a token the person pasted, or OAuth (ADR 0038). */
+  auth: 'bearer' | 'oauth';
   /** When the tool list was last read from the server; null before the first time. */
   refreshedAt: number | null;
   /** Short Portuguese reason the last refresh failed, or null. */
@@ -80,6 +82,7 @@ type ServerRow = {
   name: string;
   url: string;
   enabled: number;
+  auth: string;
   refreshed_at: number | null;
   last_error: string | null;
   created_at: number;
@@ -101,6 +104,7 @@ const toServer = (r: ServerRow): McpServer => ({
   name: r.name,
   url: r.url,
   enabled: r.enabled === 1,
+  auth: r.auth === 'oauth' ? 'oauth' : 'bearer',
   refreshedAt: r.refreshed_at,
   lastError: r.last_error,
   createdAt: r.created_at,
@@ -199,6 +203,12 @@ export async function updateServer(db: SQLiteDatabase, id: string, input: { name
 
 export async function setServerEnabled(db: SQLiteDatabase, id: string, enabled: boolean): Promise<void> {
   await db.runAsync('UPDATE mcp_servers SET enabled = ? WHERE id = ?', enabled ? 1 : 0, id);
+  emitChanged(MCP_TOPIC);
+}
+
+/** Marks how the server signs in (ADR 0038). The credentials themselves live in the secure store. */
+export async function setServerAuth(db: SQLiteDatabase, id: string, auth: 'bearer' | 'oauth'): Promise<void> {
+  await db.runAsync('UPDATE mcp_servers SET auth = ? WHERE id = ?', auth, id);
   emitChanged(MCP_TOPIC);
 }
 

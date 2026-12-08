@@ -44,6 +44,42 @@ export function takeAsk(): string | null {
   return text;
 }
 
+/**
+ * The chat's login card asks the shell to open the MCP login sheet (ADR 0038):
+ * features can't import each other. The server id waits in [takeLoginRequest].
+ */
+export const MCP_LOGIN = 'shell:mcp-login';
+
+let pendingLogin: string | null = null;
+
+export function requestMcpLogin(serverId: string): void {
+  pendingLogin = serverId;
+  emitChanged(MCP_LOGIN);
+}
+
+/** The server a login was asked for, once. */
+export function takeLoginRequest(): string | null {
+  const id = pendingLogin;
+  pendingLogin = null;
+  return id;
+}
+
+/** Emitted once the login worked, so the chat goes on with the turn it was in. */
+export const MCP_LOGGED_IN = 'chat:mcp-logged-in';
+
+let loggedIn: string | null = null;
+
+export function mcpLoggedIn(serverId: string): void {
+  loggedIn = serverId;
+  emitChanged(MCP_LOGGED_IN);
+}
+
+export function takeLoggedIn(): string | null {
+  const id = loggedIn;
+  loggedIn = null;
+  return id;
+}
+
 /** Topic of a screen's pending target: `shell:target:<screen>`. */
 export const targetTopic = (screen: string) => `shell:target:${screen}`;
 
