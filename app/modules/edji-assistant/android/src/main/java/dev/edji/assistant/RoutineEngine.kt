@@ -453,6 +453,12 @@ object RoutineEngine {
      */
     fun runRoutine(context: Context, routine: Routine, input: Map<String, String>, dedupeKey: String?, trace: TraceBranch? = null): RunResult {
         val store = RoutineStore.get(context)
+        if (routine.graph != null) {
+            // A graph routine (ADR 0044): the JS interpreter runs it, calling the native steps and actions back.
+            val queued = ActionRunner.queueGraph(context, routine, input, dedupeKey, trace)
+            AssistantLog.log("rotinas: ${routine.name} → grafo na fila")
+            return RunResult(queued.outcome, queued.detail)
+        }
         val values = when (val r = RoutinePipeline.run(routine.steps, input, EngineEnv(context))) {
             is PipelineResult.Skipped -> {
                 AssistantLog.log("rotinas: ${routine.name} ignorada na etapa ${r.stepId}")

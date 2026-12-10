@@ -10,6 +10,6 @@ object TaskRules {
 
     fun timeoutMs(long: Boolean): Long = if (long) LONG_TIMEOUT_MS else TIMEOUT_MS
 
-    /** Only an `ask_agent` firing that writes a Feed post gets the foreground service. */
-    fun isLong(kind: String, reply: String): Boolean = kind == "ask_agent" && reply == "feed"
+    /** An `ask_agent` firing that writes a Feed post, and a graph run (it may call the agent and the network), get the foreground service. */
+    fun isLong(kind: String, reply: String): Boolean = kind == "graph" || (kind == "ask_agent" && reply == "feed")
 }

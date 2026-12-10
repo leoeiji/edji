@@ -2,7 +2,7 @@
 
 O Edji é um assistente pessoal para Android. Você segura o botão lateral do celular, fala, e a resposta aparece por cima da tela que estava aberta, sem desbloquear nem abrir o app. Seus dados ficam no aparelho. O que vai para a nuvem é só o texto que o modelo precisa ler, e só depois de você colocar sua própria chave.
 
-> **Estado:** em desenvolvimento; versão atual `0.9.4`, com versões de teste (`X.Y.Z-rc.N`) para quem ligar "Versões de teste". O app roda num Galaxy S26 Ultra, mas boa parte dele ainda não foi verificada formalmente no aparelho. Cada decisão registra o que já foi validado e o que ainda não foi ([`docs/decisions/`](docs/decisions/)). O roteiro e as questões em aberto estão no [AGENTS.md](AGENTS.md).
+> **Estado:** em desenvolvimento; versão atual `0.10.0`, com versões de teste (`X.Y.Z-rc.N`) para quem ligar "Versões de teste". O app roda num Galaxy S26 Ultra, mas boa parte dele ainda não foi verificada formalmente no aparelho. Cada decisão registra o que já foi validado e o que ainda não foi ([`docs/decisions/`](docs/decisions/)). O roteiro e as questões em aberto estão no [AGENTS.md](AGENTS.md).
 
 ## O que ele faz
 

@@ -211,6 +211,45 @@ object ActionRunner {
         return enqueue(context, routine, "run_tool", index, "", "silent", payload, input, dedupeKey, "Na fila: $tool", trace)
     }
 
+    /** Queues a graph routine's run for the JS interpreter (ADR 0044); the native steps and actions are called back one by one. */
+    fun queueGraph(context: Context, routine: Routine, input: Map<String, String>, dedupeKey: String?, trace: TraceBranch?): ActionOutcome =
+        enqueue(context, routine, "graph", 0, "", "silent", JSONObject(), input, dedupeKey, "Na fila: grafo", trace)
+
+    /**
+     * The question of an `ask_user` node: a notification with one button per option. A button reaches
+     * [RoutineInternalReceiver] with the run id and the option, which stores the answer and wakes the run.
+     */
+    fun askQuestion(context: Context, routineName: String, runId: Long, question: String, options: List<String>) {
+        if (!canNotify(context)) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Rotinas", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val builder = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_edji_status)
+            .setColor(EdjiColors.PINE)
+            .setContentTitle(routineName)
+            .setContentText(question)
+            .setStyle(Notification.BigTextStyle().bigText(question))
+            .setAutoCancel(true)
+        for ((i, option) in options.take(4).withIndex()) {
+            val intent = Intent(context, RoutineInternalReceiver::class.java).apply {
+                action = RoutineInternalReceiver.ACTION_ANSWER
+                data = Uri.parse("edji-answer://$runId/$i")
+                putExtra(RoutineInternalReceiver.EXTRA_RUN, runId)
+                putExtra(RoutineInternalReceiver.EXTRA_ANSWER, option)
+            }
+            val pi = PendingIntent.getBroadcast(context, (runId.toString() + i).hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            builder.addAction(Notification.Action.Builder(null, option, pi).build())
+        }
+        nm.notify(("question|$runId").hashCode(), builder.build())
+    }
+
+    /** Drops the question's notification once it was answered or timed out. */
+    fun clearQuestion(context: Context, runId: Long) {
+        context.getSystemService(NotificationManager::class.java).cancel(("question|$runId").hashCode())
+    }
+
     /** The dedupe key includes the action index, so two actions of one routine don't cancel each other. */
     private fun enqueue(
         context: Context,
