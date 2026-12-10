@@ -108,9 +108,9 @@ object RoutinePipeline {
      * Validates [raw] steps against the references [available] before them.
      * Returns a clean copy and every reference available after the steps.
      */
-    fun validateSteps(raw: JSONArray?, available: Map<String, Type>, placeIds: Set<String> = emptySet()): Pair<JSONArray, Map<String, Type>> {
+    fun validateSteps(raw: JSONArray?, available: Map<String, Type>, placeIds: Set<String> = emptySet(), max: Int = MAX_STEPS): Pair<JSONArray, Map<String, Type>> {
         val steps = raw ?: JSONArray()
-        if (steps.length() > MAX_STEPS) fail("Uma rotina pode ter no máximo $MAX_STEPS etapas.")
+        if (steps.length() > max) fail("Uma rotina pode ter no máximo $max etapas.")
         val refs = available.toMutableMap()
         val ids = mutableSetOf<String>()
         val clean = JSONArray()
@@ -271,45 +271,54 @@ object RoutinePipeline {
         val unchecked = mutableListOf<String>()
         for ((k, v) in input) values["input.$k"] = v.take(MAX_INPUT_LENGTH)
         for (i in 0 until steps.length()) {
-            val s = steps.getJSONObject(i)
-            val id = s.getString("id")
-            try {
-                if (s.getString("kind") == "when") {
-                    if (env.dry) { unchecked.add(id); continue }
-                    val all = s.getJSONArray("all")
-                    for (c in 0 until all.length()) {
-                        if (!env.holds(all.getJSONObject(c))) return PipelineResult.Skipped(id, "Condição não vale: ${describeCondition(all.getJSONObject(c))}")
-                    }
-                    continue
-                }
-                if (s.getString("kind") == "after") {
-                    if (env.dry) { unchecked.add(id); continue }
-                    val within = s.getInt("withinMin") * 60_000L
-                    when (env.happened(s.getString("signal"), s.getString("subject"), within)) {
-                        null -> return PipelineResult.Skipped(id, "Sem histórico de sinais: ligue o Contexto")
-                        false -> return PipelineResult.Skipped(id, "Não houve ${s.getString("label")} nos últimos ${s.getInt("withinMin")} min")
-                        true -> continue
-                    }
-                }
-                val text = resolve(s.getJSONObject("input").get("text"), values)?.let(::format).orEmpty()
-                when (s.getString("kind")) {
-                    "match" -> if (!text.contains(s.getString("contains"), ignoreCase = true)) {
-                        return noMatch(s, id, "Etapa $id: o texto não contém “${s.getString("contains")}”.")
-                    }
-                    "extract" -> {
-                        val m = Pattern.compile(s.getString("pattern")).matcher(text)
-                        if (!m.find()) return noMatch(s, id, "Etapa $id: a regex não encontrou nada.")
-                        for (name in m.pattern().namedGroups().keys) values["$id.output.$name"] = m.group(name) ?: ""
-                    }
-                    "number" -> values["$id.output.value"] = parseNumber(text, s.getString("format"))
-                        ?: return PipelineResult.Failed(id, "Etapa $id: o texto não é um número.")
-                    else -> return PipelineResult.Failed(id, "Etapa $id: tipo desconhecido.")
-                }
-            } catch (e: Exception) {
-                return PipelineResult.Failed(id, "Etapa $id: algo falhou.")
-            }
+            runStep(steps.getJSONObject(i), values, env, unchecked)?.let { return it }
         }
         return PipelineResult.Completed(values, unchecked)
+    }
+
+    /**
+     * Runs one step on [values], adding its outputs. Null when it passed; otherwise how it ended
+     * ([PipelineResult.Skipped] or [PipelineResult.Failed]). [unchecked] collects the `when` and `after` steps a dry run
+     * can't evaluate. Graph routines (ADR 0044) call this one step at a time from JS, so RE2J still runs every regex.
+     */
+    fun runStep(s: JSONObject, values: MutableMap<String, Any>, env: PipelineEnv, unchecked: MutableList<String>? = null): PipelineResult? {
+        val id = s.getString("id")
+        try {
+            if (s.getString("kind") == "when") {
+                if (env.dry) { unchecked?.add(id); return null }
+                val all = s.getJSONArray("all")
+                for (c in 0 until all.length()) {
+                    if (!env.holds(all.getJSONObject(c))) return PipelineResult.Skipped(id, "Condição não vale: ${describeCondition(all.getJSONObject(c))}")
+                }
+                return null
+            }
+            if (s.getString("kind") == "after") {
+                if (env.dry) { unchecked?.add(id); return null }
+                val within = s.getInt("withinMin") * 60_000L
+                return when (env.happened(s.getString("signal"), s.getString("subject"), within)) {
+                    null -> PipelineResult.Skipped(id, "Sem histórico de sinais: ligue o Contexto")
+                    false -> PipelineResult.Skipped(id, "Não houve ${s.getString("label")} nos últimos ${s.getInt("withinMin")} min")
+                    true -> null
+                }
+            }
+            val text = resolve(s.getJSONObject("input").get("text"), values)?.let(::format).orEmpty()
+            when (s.getString("kind")) {
+                "match" -> if (!text.contains(s.getString("contains"), ignoreCase = true)) {
+                    return noMatch(s, id, "Etapa $id: o texto não contém “${s.getString("contains")}”.")
+                }
+                "extract" -> {
+                    val m = Pattern.compile(s.getString("pattern")).matcher(text)
+                    if (!m.find()) return noMatch(s, id, "Etapa $id: a regex não encontrou nada.")
+                    for (name in m.pattern().namedGroups().keys) values["$id.output.$name"] = m.group(name) ?: ""
+                }
+                "number" -> values["$id.output.value"] = parseNumber(text, s.getString("format"))
+                    ?: return PipelineResult.Failed(id, "Etapa $id: o texto não é um número.")
+                else -> return PipelineResult.Failed(id, "Etapa $id: tipo desconhecido.")
+            }
+            return null
+        } catch (e: Exception) {
+            return PipelineResult.Failed(id, "Etapa $id: algo falhou.")
+        }
     }
 
     /** A condition in short Portuguese, for the reason a `when` step stopped. */

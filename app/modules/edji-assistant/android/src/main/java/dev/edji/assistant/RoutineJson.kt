@@ -34,6 +34,13 @@ object RoutineJson {
     fun validate(draft: JSONObject, placeIds: Set<String>, runExamples: Boolean = true): JSONObject {
         val name = text(draft, "name", 60, "A rotina precisa de um nome.")
         val trigger = trigger(draft.optJSONObject("trigger") ?: fail("Não conheço esse tipo de gatilho."), placeIds)
+        val rawGraph = draft.optJSONObject("graph")
+        if (rawGraph != null) {
+            // A real graph (ADR 0044): the JS side runs it; steps and actions are derived for permissions and descriptions.
+            val checked = GraphJson.validate(rawGraph, trigger.getString("kind"), placeIds)
+            return JSONObject().put("name", name).put("trigger", trigger).put("steps", checked.steps).put("actions", checked.actions)
+                .put("examples", JSONArray()).put("graph", checked.graph)
+        }
         val (steps, refs) = RoutinePipeline.validateSteps(draft.optJSONArray("steps"), RoutinePipeline.inputRefs(trigger.getString("kind")), placeIds)
         val actions = draft.optJSONArray("actions")
         if (actions == null || actions.length() == 0) fail("A rotina precisa de pelo menos uma ação.")
@@ -108,7 +115,7 @@ object RoutineJson {
         return JSONArray(names.toList())
     }
 
-    private fun action(a: JSONObject, refs: Map<String, RoutinePipeline.Type>): JSONObject =
+    fun action(a: JSONObject, refs: Map<String, RoutinePipeline.Type>, graph: Boolean = false): JSONObject =
         when (a.optString("kind")) {
             "open_app" -> JSONObject().put("kind", "open_app").put("packageName", packageName(a)).put("label", text(a, "label", 60, "Falta o app."))
             "notify" -> JSONObject().put("kind", "notify")
@@ -129,7 +136,7 @@ object RoutineJson {
             "sound_mode" -> JSONObject().put("kind", "sound_mode").put("mode", oneOf(a, "mode", setOf("normal", "vibrate", "silent", "dnd")))
             "ask_agent" -> JSONObject().put("kind", "ask_agent")
                 .put("prompt", RoutinePipeline.template(text(a, "prompt", 500, "Falta o pedido para o agente."), refs, "o pedido ao agente"))
-                .put("reply", oneOf(a, "reply", setOf("silent", "notify", "conversation", "feed")))
+                .put("reply", oneOf(a, "reply", if (graph) setOf("silent", "notify", "conversation", "feed", "return") else setOf("silent", "notify", "conversation", "feed")))
             "run_tool" -> {
                 val tool = a.optString("tool").trim()
                 if (!TOOL.matches(tool) || tool.startsWith("routines.")) fail("Esse tool não pode ser usado por uma rotina.")
@@ -285,7 +292,8 @@ object RoutineJson {
      * prompt variables become `{input.*}` references.
      */
     fun migrate(version: Int, trigger: JSONObject, steps: JSONArray, actions: JSONArray): Triple<JSONObject, JSONArray, JSONArray> {
-        if (version >= RoutineStore.SCHEMA_VERSION) return Triple(trigger, steps, actions)
+        // Schema 3 only adds the graph column; 2 → 3 changes nothing in these three.
+        if (version >= 2) return Triple(trigger, steps, actions)
         val newTrigger = JSONObject(trigger.toString())
         val newSteps = JSONArray(steps.toString())
         val filter = newTrigger.optString("textContains").trim()
@@ -333,6 +341,7 @@ object RoutineJson {
             "steps" to toValue(r.steps),
             "actions" to toValue(r.actions),
             "examples" to toValue(r.examples),
+            "graph" to toValue(r.graph),
             "createdBy" to r.createdBy,
             "createdAt" to r.createdAt.toDouble(),
             "updatedAt" to r.updatedAt.toDouble(),

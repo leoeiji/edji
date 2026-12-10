@@ -1,5 +1,5 @@
 import type { PermissionId } from '@/core/permissions';
-import type { Action, RoutineDraft, Trigger } from './types';
+import type { Action, Graph, RoutineDraft, Trigger } from './types';
 
 const TRIGGER_PERMISSIONS: Record<Trigger['kind'], PermissionId[]> = {
   bluetooth: ['nearby_devices'],
@@ -43,7 +43,10 @@ export function requiredPermissions(draft: Pick<RoutineDraft, 'trigger' | 'actio
   return [...new Set(ids)];
 }
 
-/** Whether the routine sends text to the agent, which needs the routines opt-in besides permissions. */
-export function usesNetwork(draft: Pick<RoutineDraft, 'actions'>): boolean {
-  return draft.actions.some((a) => a.kind === 'ask_agent');
+/**
+ * Whether the routine sends text off the device (to the agent, the light model or a web address), which needs the
+ * routines opt-in besides permissions (ADR 0044: the `http` and `classify` nodes count too).
+ */
+export function usesNetwork(draft: Pick<RoutineDraft, 'actions'> & { graph?: Graph | null }): boolean {
+  return draft.actions.some((a) => a.kind === 'ask_agent') || (draft.graph?.nodes.some((n) => n.kind === 'http' || n.kind === 'classify') ?? false);
 }

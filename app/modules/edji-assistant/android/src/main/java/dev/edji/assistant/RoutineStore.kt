@@ -22,6 +22,12 @@ data class Routine(
     val createdAt: Long,
     val updatedAt: Long,
     val lastRunAt: Long?,
+    /**
+     * Schema 3 (ADR 0044): the nodes the JS runtime runs after the trigger. When set, [steps] and [actions] are only
+     * the native-kind nodes in execution order, kept for permissions, geofences and descriptions; the graph is what runs.
+     * Null for a routine stored as a chain, which the engine still runs natively.
+     */
+    val graph: JSONObject? = null,
 )
 
 data class Place(val id: String, val name: String, val latitude: Double, val longitude: Double, val radiusM: Double)
@@ -140,6 +146,7 @@ class RoutineStore private constructor(context: Context) :
         upgradeTo2(db, freshTables = true)
         upgradeTo3(db)
         upgradeTo4(db)
+        upgradeTo5(db)
     }
 
     /** Never drop data: each version only adds to the previous one. */
@@ -147,6 +154,12 @@ class RoutineStore private constructor(context: Context) :
         if (oldVersion < 2) upgradeTo2(db, freshTables = false)
         if (oldVersion < 3) upgradeTo3(db)
         if (oldVersion < 4) upgradeTo4(db)
+        if (oldVersion < 5) upgradeTo5(db)
+    }
+
+    /** Version 5 (ADR 0044): the graph of a schema 3 routine. Rows without one are chains and read as before. */
+    private fun upgradeTo5(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE routines ADD COLUMN graph_json TEXT")
     }
 
     /**
@@ -260,6 +273,7 @@ class RoutineStore private constructor(context: Context) :
             put("actions_json", draft.getJSONArray("actions").toString())
             put("examples_json", draft.optJSONArray("examples")?.toString() ?: "[]")
             put("schema_version", SCHEMA_VERSION)
+            put("graph_json", draft.optJSONObject("graph")?.toString())
         }
 
     fun setEnabled(id: String, enabled: Boolean): Boolean =
@@ -401,8 +415,9 @@ class RoutineStore private constructor(context: Context) :
     fun dueRuns(now: Long = System.currentTimeMillis(), expired: (QueuedRun) -> Unit = {}): List<QueuedRun> {
         val db = writableDatabase
         val stale = db.rawQuery(
-            "SELECT $QUEUE_COLUMNS FROM routine_queue WHERE status = 'pending' AND fired_at < ?",
-            arrayOf((now - QUEUE_TTL_MS).toString()),
+            "SELECT $QUEUE_COLUMNS FROM routine_queue WHERE status = 'pending' AND " +
+                "((kind != 'graph' AND fired_at < ?) OR (kind = 'graph' AND fired_at < ?))",
+            arrayOf((now - QUEUE_TTL_MS).toString(), (now - GRAPH_TTL_MS).toString()),
         ).use { c -> buildList { while (c.moveToNext()) add(queuedAt(c)) } }
         for (run in stale) {
             finish(run.id)
@@ -465,6 +480,41 @@ class RoutineStore private constructor(context: Context) :
             "id = ? AND status = 'pending'",
             arrayOf(id.toString()),
         ) > 0
+
+    /**
+     * Keeps a graph run that stopped on a `wait` or a question (ADR 0044): [state] is what JS needs to go on, and
+     * the run comes back in [dueRuns] at [until], or sooner if [answer] arrives.
+     */
+    fun suspend(id: Long, until: Long, state: JSONObject): Boolean {
+        val run = queued(id) ?: return false
+        val payload = run.payload.put("state", state)
+        return writableDatabase.update(
+            "routine_queue",
+            ContentValues().apply {
+                put("payload_json", payload.toString())
+                put("next_attempt_at", until)
+            },
+            "id = ? AND status = 'pending'",
+            arrayOf(id.toString()),
+        ) > 0
+    }
+
+    /** The person's answer to a graph run's question: stored in its state and the run is due now. False when it is gone or not asking. */
+    fun answer(id: Long, answer: String, now: Long = System.currentTimeMillis()): Boolean {
+        val run = queued(id) ?: return false
+        val waiting = run.payload.optJSONObject("state")?.optJSONObject("waiting") ?: return false
+        if (waiting.optString("kind") != "answer" || waiting.has("answer")) return false
+        waiting.put("answer", answer)
+        return writableDatabase.update(
+            "routine_queue",
+            ContentValues().apply {
+                put("payload_json", run.payload.toString())
+                put("next_attempt_at", now)
+            },
+            "id = ? AND status = 'pending'",
+            arrayOf(id.toString()),
+        ) > 0
+    }
 
     /** Pushes [id] back with a growing delay. Returns when it is due again. */
     fun postpone(id: Long, now: Long = System.currentTimeMillis()): Long? {
@@ -738,13 +788,14 @@ class RoutineStore private constructor(context: Context) :
             createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
             updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at")),
             lastRunAt = c.getColumnIndexOrThrow("last_run_at").let { if (c.isNull(it)) null else c.getLong(it) },
+            graph = c.getColumnIndexOrThrow("graph_json").let { if (c.isNull(it)) null else JSONObject(c.getString(it)) },
         )
     }
 
     companion object {
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
         /** Version of the trigger, step, action and example JSON (`ROUTINE_SCHEMA_VERSION` in JS). */
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
         private const val QUEUE_COLUMNS = "id, routine_id, kind, action_index, prompt, reply, payload_json, input_json, fired_at"
         private const val FAILURE_COLUMNS = "id, routine_id, failed_at, stage, location, reason, input_json"
         const val EXPIRED = "Expirou sem conseguir rodar"
@@ -755,6 +806,9 @@ class RoutineStore private constructor(context: Context) :
         const val DEFAULT_RADIUS_M = 150.0
         /** An `ask_agent` firing gives up after a day without reaching the agent. */
         const val QUEUE_TTL_MS = 24 * 60 * 60 * 1000L
+        /** A graph run may sleep (`wait`, a question to the person): a day for the wait, a day for the answer, and a margin (ADR 0044). */
+        const val GRAPH_TTL_MS = 3 * QUEUE_TTL_MS
+
         /** How long a firing handed to JS stays out of [dueRuns] while it runs; then it is due again. */
         const val CLAIM_MS = 15 * 60_000L
         /** How long the engine remembers a firing it ran, to drop the same signal delivered again. */

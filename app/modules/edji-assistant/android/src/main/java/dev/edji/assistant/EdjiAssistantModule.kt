@@ -284,6 +284,15 @@ class EdjiAssistantModule : Module() {
                 val base = mapOf("id" to it.id.toDouble(), "routineId" to it.routineId, "kind" to it.kind, "firedAt" to it.firedAt.toDouble())
                 if (it.kind == "run_tool") {
                     base + mapOf("tool" to it.payload.optString("tool"), "args" to RoutineJson.toValue(it.payload.optJSONObject("args") ?: JSONObject()))
+                } else if (it.kind == "graph") {
+                    val routine = store.getRoutine(it.routineId)
+                    base + mapOf(
+                        "name" to routine?.name,
+                        "graph" to RoutineJson.toValue(routine?.graph),
+                        "input" to it.input,
+                        "state" to RoutineJson.toValue(it.payload.optJSONObject("state")),
+                        "proactive" to (routine?.createdBy == RoutineJson.EDJI),
+                    )
                 } else if (it.kind == "speak") {
                     base + mapOf("speechId" to it.payload.optString("speech_id"), "text" to it.payload.optString("text"), "route" to it.payload.optString("route", "headset"))
                 } else {
@@ -329,6 +338,68 @@ class EdjiAssistantModule : Module() {
                 store.extendBranch(traceId, run.payload.optInt("branch", 0), nodes, outcome, detail)?.let { store.getTrace(traceId)?.let(RoutineEngine::emitTrace) }
             }
             true
+        }
+
+        /**
+         * One native step of a graph routine (ADR 0044), so RE2J still runs every regex and the conditions read the live
+         * state. [values] is the run's references so far; resolves `{outcome: pass|skip|fail, outputs, reason, unchecked}`.
+         */
+        AsyncFunction("runGraphStep") { step: Map<String, Any?>, values: Map<String, Any?>, dry: Boolean ->
+            val json = JSONObject(step)
+            val current = linkedMapOf<String, Any>()
+            for ((k, v) in values) if (v != null) current[k] = if (v is Number || v is String) v else v.toString()
+            val before = HashMap(current)
+            val unchecked = mutableListOf<String>()
+            val env = if (dry) PipelineEnv.DRY else EngineEnv(context)
+            when (val r = RoutinePipeline.runStep(json, current, env, unchecked)) {
+                null -> mapOf(
+                    "outcome" to "pass",
+                    "outputs" to current.filter { (k, v) -> before[k] != v },
+                    "unchecked" to unchecked.isNotEmpty(),
+                )
+                is PipelineResult.Skipped -> mapOf("outcome" to "skip", "reason" to r.reason)
+                is PipelineResult.Failed -> mapOf("outcome" to "fail", "reason" to r.reason)
+                else -> mapOf("outcome" to "fail", "reason" to "Etapa ${json.optString("id")}: algo falhou.")
+            }
+        }
+
+        /**
+         * A native action of a graph routine: open_app, open_url, notify, speak or sound_mode. [action] is already
+         * validated; its text is filled from [values] here. Resolves `{outcome, detail}`.
+         */
+        AsyncFunction("runNativeAction") { routineId: String, action: Map<String, Any?>, values: Map<String, Any?>, dedupeKey: String? ->
+            val routine = RoutineStore.get(context).getRoutine(routineId) ?: return@AsyncFunction mapOf("outcome" to "failed", "detail" to "A rotina não existe mais")
+            val json = JSONObject(action)
+            require(json.optString("kind") in setOf("open_app", "open_url", "notify", "speak", "sound_mode")) { "Not a native action" }
+            val current = values.filterValues { it != null }.mapValues { (_, v) -> if (v is Number || v is String) v!! else v.toString() }
+            val input = current.filterKeys { it.startsWith("input.") }.mapKeys { it.key.removePrefix("input.") }.mapValues { it.value.toString() }
+            val out = ActionRunner.run(context, routine, json, 0, current, input, dedupeKey)
+            mapOf("outcome" to out.outcome, "detail" to out.detail)
+        }
+
+        /** Keeps a graph run that waits (a `wait` or a question): back in [pendingRoutineRuns] at [until] (epoch ms). */
+        AsyncFunction("suspendRoutineRun") { id: Double, until: Double, state: Map<String, Any?> ->
+            val ok = RoutineStore.get(context).suspend(id.toLong(), until.toLong(), JSONObject(state))
+            if (ok) RoutineEngine.scheduleQueueWakeup(context, until.toLong())
+            ok
+        }
+
+        /** Shows an `ask_user` question as a notification with one button per option. */
+        AsyncFunction("askRoutineQuestion") { id: Double, routineName: String, question: String, options: List<String> ->
+            ActionRunner.askQuestion(context, routineName, id.toLong(), question, options)
+            true
+        }
+
+        AsyncFunction("clearRoutineQuestion") { id: Double -> ActionRunner.clearQuestion(context, id.toLong()); true }
+
+        /** The answer to a graph run's question (from the app; the notification buttons use the receiver). */
+        AsyncFunction("answerRoutineRun") { id: Double, answer: String ->
+            val ok = RoutineStore.get(context).answer(id.toLong(), answer)
+            if (ok) {
+                ActionRunner.clearQuestion(context, id.toLong())
+                if (!EdjiCommandTaskService.start(context, "routine", long = true)) RoutineEngine.scheduleQueueWakeup(context)
+            }
+            ok
         }
 
         /** "O Edji pode falar sozinho" (ADR 0019). Off by default. */
