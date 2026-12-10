@@ -186,6 +186,14 @@ export function describeNode(node: GraphNode, ctx: DescribeContext = NO_NAMES): 
       return 'ler um campo do JSON';
     case 'format':
       return 'montar um texto';
+    case 'count':
+      return 'contar os itens';
+    case 'join':
+      return 'juntar os itens num texto';
+    case 'replace':
+      return `trocar “${node.find}” por “${node.with}”`;
+    case 'math':
+      return `fazer uma conta (${{ add: 'somar', sub: 'subtrair', mul: 'multiplicar', div: 'dividir' }[node.op]})`;
     case 'set_var':
       return `guardar ${node.name}`;
     case 'get_var':

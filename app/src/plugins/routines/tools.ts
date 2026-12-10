@@ -2,9 +2,11 @@ import { EdjiAssistant } from '../../../modules/edji-assistant';
 import { describeMissing, missingPermissions, type PermissionId } from '@/core/permissions';
 import type { ObjectSchema, Tool, ToolResult, ValueSchema } from '@/core/plugin';
 import type { PluginContext } from '@/core/plugin';
+import { proposalSurface } from './cards';
 import { describeCron, nextRuns, parseCron } from './cron';
 import { describeGraph, describeRoutine } from './describe';
-import { dryRun, type DryPath, type GraphEnv } from './graph/run';
+import { dryEnv } from './graph/dry';
+import { dryRun, type DryPath } from './graph/run';
 import { parseOccurredAt } from '@/core/dates';
 import { formatWhen } from '@/core/when';
 import { requiredPermissions, usesNetwork } from './requirements';
@@ -218,7 +220,7 @@ const ACTION_SCHEMA: ValueSchema = {
 const NODE_KINDS = [
   'match', 'extract', 'number', 'when', 'after',
   'open_app', 'open_url', 'notify', 'speak', 'sound_mode', 'ask_agent', 'run_tool',
-  'condition', 'switch', 'foreach', 'limit', 'split', 'json', 'format', 'set_var', 'get_var', 'wait', 'ask_user', 'http', 'classify', 'once', 'stop',
+  'condition', 'switch', 'foreach', 'limit', 'split', 'json', 'format', 'count', 'join', 'replace', 'math', 'set_var', 'get_var', 'wait', 'ask_user', 'http', 'classify', 'once', 'stop',
 ];
 
 const NODE_SCHEMA = obj(
@@ -227,6 +229,7 @@ const NODE_SCHEMA = obj(
     kind: s('Tipo do nó', { enum: NODE_KINDS }),
     next: s('Id do próximo nó (omita para terminar o caminho)'),
     onError: s('Id do nó para onde ir se este falhar (opcional); sem isso a rotina falha'),
+    title: s('Nome curto que a tela mostra, ex.: "Listar e-mails" (opcional, até 40 letras)'),
     branches: obj({}, [], 'Saídas de quem escolhe: condition {true,false}; switch {case_0,case_1,...,default}; foreach {each}; classify {<categoria>,default}'),
   },
   ['id', 'kind'],
@@ -258,7 +261,7 @@ const ROUTINE_SCHEMA = obj(
 const GRAPH_GUIDE =
   'Rotina em grafo (campo graph, em vez de steps/actions): nós ligados por next; condition {mode all|any, rows:[{field:{ref},type text|number|bool|date,op,value}]} ' +
   'sai por branches.true/false; switch {value, cases[]} sai por case_N/default; foreach {items:{ref},max} repete branches.each com <id>.output.item/index; ' +
-  'limit, split {input:{text},separator lines|comma|semicolon}, json {input:{text},path,as text|list}, format {template}, set_var/get_var {name}, ' +
+  'limit, split {input:{text},separator lines|comma|semicolon}, json {input:{text},path,as text|list}, format {template}, count {items:{ref}} (<id>.output.value), join {items:{ref},separator} (text), replace {input:{text},find,with} (text), math {op add|sub|mul|div,a,b: número ou {ref}} (value), set_var/get_var {name}, ' +
   'wait {seconds | until "HH:MM"}, ask_user {question,options[2-4],timeoutMin} (resposta em <id>.output.answer), http {method,url https,body} (status/body), ' +
   'classify {input:{text},labels[2-8]} (sai pela categoria), once {key,withinMin}, stop. ask_agent aceita reply "return" (a resposta vira <id>.output.text); run_tool vira <id>.output.text. ' +
   `Até ${MAX_GRAPH_NODES} nós, sem ciclos. Teste com routines.test: ele mostra os caminhos possíveis.`;
@@ -330,7 +333,11 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
         const { parsed, places } = await parse(b, ctx, params.routine);
         if (!parsed.ok) return { ok: false, reply: parsed.reason };
         const saved = await b.saveRoutine(parsed.draft);
-        return { ok: true, reply: savedNotes(b, saved, places, `Rotina "${saved.name}" criada e ativa (id ${saved.id})`) };
+        return {
+          ok: true,
+          reply: savedNotes(b, saved, places, `Rotina "${saved.name}" criada e ativa (id ${saved.id})`),
+          surface: proposalSurface(saved, false, { placeName: (id) => places.find((p) => p.id === id)?.name }),
+        };
       }),
     },
     {
@@ -347,7 +354,11 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
         if (!parsed.ok) return { ok: false, reply: parsed.reason };
         const saved = await b.updateRoutine(String(params.id), parsed.draft);
         if (!saved) return { ok: false, reply: TOOL_REPLIES.notFound };
-        return { ok: true, reply: savedNotes(b, saved, places, `Rotina "${saved.name}" alterada (id ${saved.id})`) };
+        return {
+          ok: true,
+          reply: savedNotes(b, saved, places, `Rotina "${saved.name}" alterada (id ${saved.id})`),
+          surface: proposalSurface(saved, true, { placeName: (id) => places.find((p) => p.id === id)?.name }),
+        };
       }),
     },
     {
@@ -374,7 +385,7 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
           // The native side checks the graph again (nothing runs); the paths are walked here, on the same steps.
           await b.testRoutine(parsed.draft, [], []);
           const inputs = [...samples, ...(await failureInputs(b, failureIds))];
-          const paths = await Promise.all((inputs.length ? inputs : [{}]).map((input) => dryRun(parsed.draft.graph!, input, dryEnv(b), 8)));
+          const paths = await Promise.all((inputs.length ? inputs : [{}]).map((input) => dryRun(parsed.draft.graph!, input, dryEnv((step, values, dry) => b.runGraphStep(step, values, dry)), 8)));
           return { ok: paths.every((list) => list.every((p) => p.status !== 'failed')), reply: paths.map((list, i) => describePaths(`amostra ${i + 1}`, list)).join('\n') };
         }
         const results = await b.testRoutine(parsed.draft, samples, failureIds);
@@ -572,30 +583,6 @@ function stringValues(o: Record<string, unknown>): Record<string, string> {
 
 function describe(r: Pick<Routine, 'trigger' | 'actions' | 'graph'>, places: Place[]): string {
   return describeRoutine(r, { placeName: (id) => places.find((p) => p.id === id)?.name });
-}
-
-/** A dry run's world (ADR 0044): the native steps answer, nothing else happens and nothing leaves the device. */
-function dryEnv(b: Pick<RoutinesBackend, 'runGraphStep'>): GraphEnv {
-  const never = async (): Promise<never> => {
-    throw new Error('not in a dry run');
-  };
-  return {
-    now: Date.now,
-    dry: true,
-    step: async (step, values) => {
-      const r = await b.runGraphStep(step, values, true);
-      return r.outcome === 'pass' ? { outcome: 'pass', outputs: r.outputs, unchecked: r.unchecked } : r;
-    },
-    action: async () => ({ outcome: 'done', detail: 'teste' }),
-    tool: never,
-    agent: never,
-    classify: never,
-    http: never,
-    getVar: async () => null,
-    setVar: async () => undefined,
-    seen: async () => false,
-    ask: async () => undefined,
-  };
 }
 
 async function failureInputs(b: Pick<RoutinesBackend, 'listFailures'>, ids: number[]): Promise<Record<string, string>[]> {

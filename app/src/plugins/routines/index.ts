@@ -1,6 +1,7 @@
 import { EdjiAssistant, assistantLog } from '../../../modules/edji-assistant';
 import type { Plugin } from '@/core/plugin';
 import { ensureSystemRoutines } from './moments';
+import { ROUTINES_COMPONENTS } from './chatComponents';
 import { RoutinesView } from './RoutinesView';
 import { ROUTINE_SKILLS } from './skills';
 import { ROUTINE_COMMANDS } from './commands';
@@ -21,6 +22,7 @@ export const routinesPlugin: Plugin = {
   skills: ROUTINE_SKILLS,
   commands: ROUTINE_COMMANDS,
   migrations: ROUTINES_MIGRATIONS,
+  components: ROUTINES_COMPONENTS,
   view: { title: 'Rotinas', Component: RoutinesView },
   // Off means off: the native engine stops firing, not just the tab and tools.
   onEnabledChange: async (enabled) => {

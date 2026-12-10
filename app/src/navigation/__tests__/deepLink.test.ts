@@ -19,6 +19,12 @@ describe('parseDeepLink', () => {
     expect(parseDeepLink('edji://feed/abc')).toBeNull();
   });
 
+  it('reads a routine and its test (ADR 0044)', () => {
+    expect(parseDeepLink('edji://routines/abc-1')).toEqual({ kind: 'routine', id: 'abc-1', test: false });
+    expect(parseDeepLink('edji://routines/abc-1/test')).toEqual({ kind: 'routine', id: 'abc-1', test: true });
+    expect(parseDeepLink('edji://routines')).toEqual({ kind: 'screen', screen: 'routines' });
+  });
+
   it('ignores other links', () => {
     expect(parseDeepLink('https://exemplo.com')).toBeNull();
     expect(parseDeepLink('edji://chat/abc/def')).toBeNull();
