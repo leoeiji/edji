@@ -145,6 +145,7 @@ object GraphJson {
             body.put("id", id)
             n.optString("next").trim().takeIf { it.isNotEmpty() }?.let { body.put("next", it) }
             n.optString("onError").trim().takeIf { it.isNotEmpty() }?.let { body.put("onError", it) }
+            n.optString("title").trim().take(40).takeIf { it.isNotEmpty() }?.let { body.put("title", it) }
             val exits = exitsOf(n, kind)
             if (exits.isNotEmpty()) {
                 val given = n.optJSONObject("branches") ?: JSONObject()

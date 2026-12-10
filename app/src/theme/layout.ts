@@ -2,7 +2,7 @@
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const;
 export type Space = keyof typeof space;
 
-export const radius = { corner: 6, control: 24, card: 28, sheet: 36 } as const;
+export const radius = { chip: 8, corner: 6, tile: 11, control: 24, card: 28, sheet: 36 } as const;
 
 /** Smallest touch target. */
 export const TOUCH = 48;

@@ -95,7 +95,7 @@ describe('routines tools', () => {
     const { backend } = fakeBackend(['nearby_devices', 'background_launch']);
     const tools = toolsWith(backend);
     const result = await tools['routines.create'].run({ routine: { name: 'Spotify no carro', trigger: car, actions: [spotify] } }, ctx);
-    expect(result).toEqual({ ok: true, reply: 'Rotina "Spotify no carro" criada e ativa (id r1): Ao conectar em Carro, abrir Spotify.' });
+    expect(result).toEqual({ ok: true, reply: 'Rotina "Spotify no carro" criada e ativa (id r1): Ao conectar em Carro, abrir Spotify.', surface: expect.objectContaining({ surfaceId: 'rotina_r1' }) });
     expect((await tools['routines.list'].run({}, ctx)).reply).toBe('r1 · Spotify no carro · ativa · Ao conectar em Carro, abrir Spotify.');
   });
 
@@ -193,6 +193,7 @@ describe('routines tools', () => {
     expect(result).toEqual({
       ok: true,
       reply: 'Rotina "Gastos do banco" criada e ativa (id r1): Ao chegar notificação do Banco, executar finance.add.',
+      surface: expect.objectContaining({ surfaceId: 'rotina_r1' }),
     });
     expect(backend.saveRoutine.mock.calls[0][0].steps.map((s) => s.id)).toEqual(['extract_from_message', 'amount']);
   });

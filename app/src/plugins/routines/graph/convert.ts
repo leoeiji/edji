@@ -44,7 +44,7 @@ export function asChain(graph: Graph): { steps: Step[]; actions: Action[] } | nu
     if (seen.has(cursor)) return null;
     seen.add(cursor);
     const node = byId.get(cursor);
-    if (!node || !isNative(node.kind) || node.branches || node.onError) return null;
+    if (!node || !isNative(node.kind) || node.branches || node.onError || node.title) return null;
     const { next, branches: _b, onError: _e, ...rest } = node as GraphNode & Record<string, unknown>;
     const isStep = (NATIVE_STEP_KINDS as readonly string[]).includes(node.kind);
     if (isStep) {

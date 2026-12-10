@@ -208,7 +208,7 @@ export const MAX_LOOP_ITEMS = 50;
  * null ends the path); `branches` names the exits of a node that chooses
  * (`true`/`false`, `each`, a label); `onError` takes over when the node fails.
  */
-export type NodeLinks = { next?: string | null; branches?: Record<string, string | null>; onError?: string | null };
+export type NodeLinks = { next?: string | null; branches?: Record<string, string | null>; onError?: string | null; /** The name the graph screen shows ("Listar e-mails"); optional, up to 40 characters. */ title?: string };
 
 /** A comparison row of a `condition` node: [field] [operator] [value] (ADR 0044). */
 export type ConditionRow = {

@@ -326,6 +326,7 @@ function parseNode(raw: Raw, id: string, scope: Refs, ctx: DraftContext, trigger
   if (next) node.next = next;
   const onError = linkOf(raw.onError);
   if (onError) node.onError = onError;
+  if (typeof raw.title === 'string' && raw.title.trim()) node.title = raw.title.trim().slice(0, 40);
   const exits = exitsOf(node);
   const given = isRecord(raw.branches) ? raw.branches : {};
   if (exits.length) {

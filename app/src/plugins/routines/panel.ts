@@ -139,6 +139,10 @@ export function testMessage(name: string): string {
   return `Testa a rotina “${name}” com os exemplos dela e me diz o resultado.`;
 }
 
+export function retryMessage(name: string): string {
+  return `Reprocessa a última falha da rotina “${name}”.`;
+}
+
 export function toggleMessage(name: string, enabled: boolean): string {
   return enabled ? `Desativa a rotina “${name}”.` : `Ativa a rotina “${name}”.`;
 }
