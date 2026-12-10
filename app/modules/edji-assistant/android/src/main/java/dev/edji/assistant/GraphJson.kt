@@ -19,7 +19,7 @@ object GraphJson {
     val STEP_KINDS = setOf("match", "extract", "number", "when", "after")
     val ACTION_KINDS = setOf("open_app", "open_url", "notify", "speak", "sound_mode", "ask_agent", "run_tool")
     val JS_KINDS = setOf(
-        "condition", "switch", "foreach", "limit", "split", "json", "format", "set_var", "get_var", "wait", "ask_user", "http", "classify", "once", "stop",
+        "condition", "switch", "foreach", "limit", "split", "json", "format", "count", "join", "replace", "math", "set_var", "get_var", "wait", "ask_user", "http", "classify", "once", "stop",
     )
 
     /** Fields each JS kind keeps; the rest is dropped from the clean copy. */
@@ -31,6 +31,10 @@ object GraphJson {
         "split" to setOf("input", "separator"),
         "json" to setOf("input", "path", "as"),
         "format" to setOf("template"),
+        "count" to setOf("items"),
+        "join" to setOf("items", "separator"),
+        "replace" to setOf("input", "find", "with"),
+        "math" to setOf("op", "a", "b"),
         "set_var" to setOf("name", "value"),
         "get_var" to setOf("name", "default"),
         "wait" to setOf("seconds", "until"),
@@ -206,8 +210,9 @@ object GraphJson {
             "run_tool" -> listOf("text")
             "foreach" -> listOf("item", "index", "count")
             "limit", "split" -> listOf("items")
+            "count", "math" -> listOf("value")
             "json", "get_var" -> listOf("value")
-            "format" -> listOf("text")
+            "format", "join", "replace" -> listOf("text")
             "ask_user" -> listOf("answer")
             "http" -> listOf("status", "body")
             "classify" -> listOf("label")
@@ -252,6 +257,21 @@ object GraphJson {
             "switch" -> { ref(n.opt("value"), "o nó $id"); strings("cases", 1, 6, "Os casos do nó $id") }
             "foreach" -> { ref(n.opt("items"), "o laço $id"); if (n.has("max")) int("max", 1, MAX_LOOP, "O máximo do laço $id") }
             "limit" -> { ref(n.opt("items"), "o nó $id"); int("count", 1, MAX_LOOP, "O limite do nó $id") }
+            "count" -> ref(n.opt("items"), "o nó $id")
+            "join" -> { ref(n.opt("items"), "o nó $id"); if (n.optString("separator", ", ").length > 10) fail("O separador do nó $id tem até 10 letras.") }
+            "replace" -> {
+                ref(n.optJSONObject("input")?.opt("text") ?: fail("Falta o texto de entrada do nó $id."), "o nó $id")
+                val find = n.optString("find")
+                if (find.isEmpty() || find.length > 100 || n.optString("with").length > 100) fail("O nó $id troca um trecho de 1 a 100 letras por outro de até 100.")
+            }
+            "math" -> {
+                if (n.optString("op") !in setOf("add", "sub", "mul", "div")) fail("O nó $id faz add, sub, mul ou div.")
+                for (side in listOf("a", "b")) {
+                    val v = n.opt(side)
+                    if (v !is Number && v !is JSONObject) fail("Falta o valor $side do nó $id.")
+                    ref(v, "o nó $id")
+                }
+            }
             "split", "json", "classify" -> {
                 val text = n.optJSONObject("input")?.opt("text") ?: fail("Falta o texto de entrada do nó $id.")
                 ref(text, "o nó $id")

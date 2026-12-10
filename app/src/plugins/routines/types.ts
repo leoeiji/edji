@@ -237,6 +237,10 @@ export type JsNode =
   | { id: string; kind: 'split'; input: { text: Ref | Template }; separator: 'lines' | 'comma' | 'semicolon' }
   | { id: string; kind: 'json'; input: { text: Ref | Template }; path: string; as: 'text' | 'list' }
   | { id: string; kind: 'format'; template: string }
+  | { id: string; kind: 'count'; items: Ref }
+  | { id: string; kind: 'join'; items: Ref; separator: string }
+  | { id: string; kind: 'replace'; input: { text: Ref | Template }; find: string; with: string }
+  | { id: string; kind: 'math'; op: 'add' | 'sub' | 'mul' | 'div'; a: Ref | Template | number; b: Ref | Template | number }
   | { id: string; kind: 'set_var'; name: string; value: Value }
   | { id: string; kind: 'get_var'; name: string; default?: string }
   | { id: string; kind: 'wait'; seconds?: number; until?: string }

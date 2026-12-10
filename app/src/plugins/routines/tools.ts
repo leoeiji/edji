@@ -220,7 +220,7 @@ const ACTION_SCHEMA: ValueSchema = {
 const NODE_KINDS = [
   'match', 'extract', 'number', 'when', 'after',
   'open_app', 'open_url', 'notify', 'speak', 'sound_mode', 'ask_agent', 'run_tool',
-  'condition', 'switch', 'foreach', 'limit', 'split', 'json', 'format', 'set_var', 'get_var', 'wait', 'ask_user', 'http', 'classify', 'once', 'stop',
+  'condition', 'switch', 'foreach', 'limit', 'split', 'json', 'format', 'count', 'join', 'replace', 'math', 'set_var', 'get_var', 'wait', 'ask_user', 'http', 'classify', 'once', 'stop',
 ];
 
 const NODE_SCHEMA = obj(
@@ -261,7 +261,7 @@ const ROUTINE_SCHEMA = obj(
 const GRAPH_GUIDE =
   'Rotina em grafo (campo graph, em vez de steps/actions): nós ligados por next; condition {mode all|any, rows:[{field:{ref},type text|number|bool|date,op,value}]} ' +
   'sai por branches.true/false; switch {value, cases[]} sai por case_N/default; foreach {items:{ref},max} repete branches.each com <id>.output.item/index; ' +
-  'limit, split {input:{text},separator lines|comma|semicolon}, json {input:{text},path,as text|list}, format {template}, set_var/get_var {name}, ' +
+  'limit, split {input:{text},separator lines|comma|semicolon}, json {input:{text},path,as text|list}, format {template}, count {items:{ref}} (<id>.output.value), join {items:{ref},separator} (text), replace {input:{text},find,with} (text), math {op add|sub|mul|div,a,b: número ou {ref}} (value), set_var/get_var {name}, ' +
   'wait {seconds | until "HH:MM"}, ask_user {question,options[2-4],timeoutMin} (resposta em <id>.output.answer), http {method,url https,body} (status/body), ' +
   'classify {input:{text},labels[2-8]} (sai pela categoria), once {key,withinMin}, stop. ask_agent aceita reply "return" (a resposta vira <id>.output.text); run_tool vira <id>.output.text. ' +
   `Até ${MAX_GRAPH_NODES} nós, sem ciclos. Teste com routines.test: ele mostra os caminhos possíveis.`;

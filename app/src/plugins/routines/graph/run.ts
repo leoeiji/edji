@@ -340,6 +340,41 @@ export async function runGraph(graph: Graph, state: RunState, env: GraphEnv): Pr
           advance(node.next);
           break;
         }
+        case 'count': {
+          const raw = v[node.items.ref];
+          v[`${node.id}.output.value`] = Array.isArray(raw) ? raw.length : 0;
+          trace(node, 'done');
+          advance(node.next);
+          break;
+        }
+        case 'join': {
+          const raw = v[node.items.ref];
+          v[`${node.id}.output.text`] = Array.isArray(raw) ? raw.map((x) => toText(x)).join(node.separator) : '';
+          trace(node, 'done');
+          advance(node.next);
+          break;
+        }
+        case 'replace': {
+          v[`${node.id}.output.text`] = toText(resolve(node.input.text, v)).split(node.find).join(node.with);
+          trace(node, 'done');
+          advance(node.next);
+          break;
+        }
+        case 'math': {
+          const num = (x: Ref | Template | number) => (typeof x === 'number' ? x : Number(toText(resolve(x, v) ?? '').replace(',', '.')));
+          const a = num(node.a);
+          const b = num(node.b);
+          const out = node.op === 'add' ? a + b : node.op === 'sub' ? a - b : node.op === 'mul' ? a * b : b === 0 ? NaN : a / b;
+          if (!Number.isFinite(out)) {
+            const failure = failed(node, node.op === 'div' && b === 0 ? 'Divisão por zero.' : 'A conta não tem número.');
+            if (failure) return failure;
+            break;
+          }
+          v[`${node.id}.output.value`] = Math.round(out * 1e6) / 1e6;
+          trace(node, 'done');
+          advance(node.next);
+          break;
+        }
         case 'format':
           v[`${node.id}.output.text`] = fill(node.template, v);
           trace(node, 'done');

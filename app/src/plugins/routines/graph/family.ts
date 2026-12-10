@@ -17,6 +17,10 @@ export function familyOf(node: GraphNode): Family {
     case 'split':
     case 'json':
     case 'format':
+    case 'count':
+    case 'join':
+    case 'replace':
+    case 'math':
     case 'set_var':
     case 'get_var':
     case 'limit':
@@ -72,6 +76,10 @@ const TITLES: Partial<Record<GraphNode['kind'], string>> = {
   set_var: 'Guardar valor',
   get_var: 'Ler valor',
   limit: 'Limitar lista',
+  count: 'Contar itens',
+  join: 'Juntar itens',
+  replace: 'Trocar trecho',
+  math: 'Fazer conta',
   http: 'Chamar a web',
   when: 'Só se',
   after: 'Só depois de',
