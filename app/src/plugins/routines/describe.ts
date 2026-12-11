@@ -1,5 +1,5 @@
 import { describeCronText } from './cron';
-import type { Action, Condition, Graph, GraphNode, RoutineDraft, Step, Trigger, Weekday } from './types';
+import type { Action, Condition, RoutineDraft, Step, Trigger, Weekday } from './types';
 
 /** Resolves names the routine only references by id. */
 export type DescribeContext = { placeName(placeId: string): string | undefined };
@@ -12,8 +12,7 @@ const WEEKDAYS: Record<Weekday, string> = { 1: 'seg', 2: 'ter', 3: 'qua', 4: 'qu
  * One Portuguese sentence for a routine, shown in the list and read back in
  * the voice session: "Ao conectar em Carro, abrir Spotify."
  */
-export function describeRoutine(draft: Pick<RoutineDraft, 'trigger' | 'actions'> & { steps?: Step[]; graph?: Graph | null }, ctx: DescribeContext): string {
-  if (draft.graph) return `${describeTrigger(draft.trigger, ctx)}, ${joinPt(describeGraph(draft.graph, ctx))}.`;
+export function describeRoutine(draft: Pick<RoutineDraft, 'trigger' | 'actions'> & { steps?: Step[] }, ctx: DescribeContext): string {
   const conditions = (draft.steps ?? []).flatMap((s) => describeGuard(s, ctx));
   const when = conditions.length ? `, ${joinPt(conditions)}` : '';
   return `${describeTrigger(draft.trigger, ctx)}${when}, ${joinPt(draft.actions.map(describeAction))}.`;
@@ -148,65 +147,4 @@ function linkTarget(url: string): string {
 function joinPt(items: string[]): string {
   if (items.length <= 1) return items.join('');
   return `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`;
-}
-
-/** The nodes of a graph in the order they appear, one short phrase each (ADR 0044). */
-export function describeGraph(graph: Graph, ctx: DescribeContext = NO_NAMES): string[] {
-  return graph.nodes.map((n) => describeNode(n, ctx));
-}
-
-/** One node in Portuguese: "se a condição valer", "esperar 5 min", "chamar api.exemplo.com". */
-export function describeNode(node: GraphNode, ctx: DescribeContext = NO_NAMES): string {
-  switch (node.kind) {
-    case 'match':
-    case 'extract':
-    case 'number':
-    case 'when':
-    case 'after':
-      return describeStep(node, ctx);
-    case 'open_app':
-    case 'open_url':
-    case 'notify':
-    case 'speak':
-    case 'sound_mode':
-    case 'ask_agent':
-    case 'run_tool':
-      return describeAction(node);
-    case 'condition':
-      return `decidir por ${node.rows.length === 1 ? 'uma condição' : `${node.rows.length} condições`}`;
-    case 'switch':
-      return `escolher entre ${node.cases.length} casos`;
-    case 'foreach':
-      return 'repetir para cada item';
-    case 'limit':
-      return `ficar com os ${node.count} primeiros`;
-    case 'split':
-      return 'dividir o texto em itens';
-    case 'json':
-      return 'ler um campo do JSON';
-    case 'format':
-      return 'montar um texto';
-    case 'set_var':
-      return `guardar ${node.name}`;
-    case 'get_var':
-      return `ler ${node.name}`;
-    case 'wait':
-      return node.until ? `esperar até ${node.until}` : `esperar ${describeSeconds(node.seconds ?? 0)}`;
-    case 'ask_user':
-      return `perguntar “${node.question}”`;
-    case 'http':
-      return `chamar ${linkTarget(node.url)}`;
-    case 'classify':
-      return `classificar o texto em ${joinPt(node.labels)}`;
-    case 'once':
-      return 'só uma vez por chave';
-    case 'stop':
-      return 'parar aqui';
-  }
-}
-
-function describeSeconds(seconds: number): string {
-  if (seconds % 3600 === 0 && seconds >= 3600) return `${seconds / 3600} h`;
-  if (seconds % 60 === 0 && seconds >= 60) return `${seconds / 60} min`;
-  return `${seconds} s`;
 }

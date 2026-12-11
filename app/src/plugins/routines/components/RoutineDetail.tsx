@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { EdjiAssistant } from '../../../../modules/edji-assistant';
 import { askEdji } from '@/core/events';
@@ -11,11 +11,8 @@ import { runLabel } from '../format';
 import { deleteMessage, fixMessage, routineIcon, runsThisMonth, statusLine, testMessage, toggleMessage } from '../panel';
 import { placeNameIn } from '../places';
 import { requiredPermissions } from '../requirements';
-import type { GraphNode, Routine } from '../types';
+import type { Routine } from '../types';
 import type { RoutinesData } from '../useRoutines';
-import { GraphView } from './GraphView';
-import { NodeSheet } from './NodeSheet';
-import { RunsView } from './RunsView';
 
 const MAX_SHOWN = 10;
 
@@ -36,9 +33,6 @@ export function RoutineDetail({ routine: r, data, onBack, onChanged }: { routine
   const failures = data.failures.filter((f) => f.routineId === r.id).length;
   const system = r.createdBy === 'edji';
   const who = system ? 'Rotina do sistema' : r.createdBy === 'agent' ? 'Pelo Edji' : 'Por você';
-  const [node, setNode] = useState<GraphNode | null>(null);
-  const [showRuns, setShowRuns] = useState(false);
-  if (showRuns) return <RunsView routine={r} runs={runs} onBack={() => setShowRuns(false)} />;
   return (
     <>
       <BackLink label="Rotinas" onPress={onBack} />
@@ -66,35 +60,24 @@ export function RoutineDetail({ routine: r, data, onBack, onChanged }: { routine
         </View>
       )}
 
-      {r.graph && (
-        <Section title="Como funciona">
-          <GraphView graph={r.graph} trigger={r.trigger} ctx={ctx} onOpen={setNode} />
-        </Section>
-      )}
-      {node && <NodeSheet routine={r} node={node} ctx={ctx} onClose={() => setNode(null)} onSaved={onChanged} />}
-
-      <Section title={r.graph ? 'Detalhes' : 'Como funciona'}>
-        {!r.graph && (
-          <Line label="Quando" icon={routineIcon(r)}>
-            <Text variant="label">{describeTrigger(r.trigger, ctx)}</Text>
-          </Line>
-        )}
-        {!r.graph && r.steps.length > 0 && (
+      <Section title="Como funciona">
+        <Line label="Quando" icon={routineIcon(r)}>
+          <Text variant="label">{describeTrigger(r.trigger, ctx)}</Text>
+        </Line>
+        {r.steps.length > 0 && (
           <Line label="Se" icon="drag">
             {r.steps.map((s) => (
               <Text key={s.id}>{capitalize(describeStep(s, ctx))}</Text>
             ))}
           </Line>
         )}
-        {!r.graph && (
-          <Line label="Faça" icon="note">
-            {r.actions.map((a, i) => (
-              <Text key={i} variant={i === 0 ? 'label' : 'body'}>
-                {capitalize(describeAction(a))}
-              </Text>
-            ))}
-          </Line>
-        )}
+        <Line label="Faça" icon="note">
+          {r.actions.map((a, i) => (
+            <Text key={i} variant={i === 0 ? 'label' : 'body'}>
+              {capitalize(describeAction(a))}
+            </Text>
+          ))}
+        </Line>
         {required.length > 0 && (
           <Line label="Precisa" icon={missing.length ? 'close' : 'check'}>
             {required.map((id) => {
@@ -119,7 +102,7 @@ export function RoutineDetail({ routine: r, data, onBack, onChanged }: { routine
         {runs.length === 0 ? (
           <Text color="muted">Nunca rodou.</Text>
         ) : (
-          runs.slice(0, r.graph ? 3 : MAX_SHOWN).map((run) => {
+          runs.map((run) => {
             const ok = run.outcome === 'done';
             return (
               <Row key={run.id} gap="sm">
@@ -137,7 +120,6 @@ export function RoutineDetail({ routine: r, data, onBack, onChanged }: { routine
       </Section>
 
       <Row gap="sm" wrap>
-        <Button label="Execuções" role="secondary" size="sm" onPress={() => setShowRuns(true)} />
         <Button label="Testar" role="secondary" size="sm" onPress={() => askEdji(testMessage(r.name))} accessibilityHint="Pede ao Edji no chat" />
         <Button
           label={r.enabled ? 'Pausar' : 'Ativar'}

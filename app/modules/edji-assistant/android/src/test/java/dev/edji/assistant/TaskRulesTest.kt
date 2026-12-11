@@ -8,8 +8,7 @@ import org.junit.Test
 class TaskRulesTest {
 
     @Test
-    fun onlyFeedFiringsAndGraphsRunLong() {
-        assertTrue(TaskRules.isLong("graph", "silent"))
+    fun onlyFeedFiringsOfTheAgentRunLong() {
         assertTrue(TaskRules.isLong("ask_agent", "feed"))
         assertFalse(TaskRules.isLong("ask_agent", "conversation"))
         assertFalse(TaskRules.isLong("ask_agent", "notify"))

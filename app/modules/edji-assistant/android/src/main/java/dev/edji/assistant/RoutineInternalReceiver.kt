@@ -26,14 +26,6 @@ class RoutineInternalReceiver : BroadcastReceiver() {
                         RoutineEngine.onPlace(app, placeId, intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false))
                     }
                     ACTION_NETWORK -> RoutineEngine.onNetworkChanged(app)
-                    ACTION_ANSWER -> {
-                        val run = intent.getLongExtra(EXTRA_RUN, 0L)
-                        val answer = intent.getStringExtra(EXTRA_ANSWER).orEmpty()
-                        if (run > 0 && RoutineStore.get(app).answer(run, answer)) {
-                            ActionRunner.clearQuestion(app, run)
-                            if (!EdjiCommandTaskService.start(app, "routine", long = true)) RoutineEngine.scheduleQueueWakeup(app)
-                        }
-                    }
                     ACTION_QUEUE -> if (!EdjiCommandTaskService.start(app, "routine")) RoutineEngine.scheduleQueueWakeup(app)
                 }
             } finally {
@@ -47,9 +39,6 @@ class RoutineInternalReceiver : BroadcastReceiver() {
         const val ACTION_TIMER = "dev.edji.assistant.ENGINE_TIMER"
         const val ACTION_PLACE = "dev.edji.assistant.ROUTINE_PLACE"
         const val ACTION_NETWORK = "dev.edji.assistant.ROUTINE_NETWORK"
-        const val ACTION_ANSWER = "dev.edji.assistant.ROUTINE_ANSWER"
-        const val EXTRA_RUN = "run_id"
-        const val EXTRA_ANSWER = "answer"
         const val ACTION_QUEUE = "dev.edji.assistant.ROUTINE_QUEUE"
     }
 }

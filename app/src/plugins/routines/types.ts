@@ -8,11 +8,9 @@
 /**
  * Version of the routine JSON. Not sent over the bridge: the native side
  * stores it next to the JSON and migrates on read. Bumped when a kind or
- * field changes meaning. 2: steps, references, `run_tool` and examples. 3: a
- * `graph` of nodes replaces the chain of steps and actions (ADR 0044); a
- * stored schema 2 routine is read as a chain graph and keeps running natively.
+ * field changes meaning. 2: steps, references, `run_tool` and examples.
  */
-export const ROUTINE_SCHEMA_VERSION = 3;
+export const ROUTINE_SCHEMA_VERSION = 2;
 
 /** Max actions per routine; they run in order. */
 export const MAX_ACTIONS = 5;
@@ -30,8 +28,7 @@ export const MAX_SPEAK_LENGTH = 300;
 export const MAX_EXAMPLES = 10;
 
 /** Where an `ask_agent` answer goes (ADR 0019, 0030). */
-/** `return` (graph nodes only): the answer becomes the node's `text` output for the next nodes (ADR 0044). */
-export type AgentReply = 'silent' | 'notify' | 'conversation' | 'feed' | 'return';
+export type AgentReply = 'silent' | 'notify' | 'conversation' | 'feed';
 
 /** ISO weekday: 1 = Monday ... 7 = Sunday. */
 export type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -179,13 +176,8 @@ export type ActionKind = Action['kind'];
  */
 export type Example = { input: Record<string, string>; skip?: boolean; outputs?: Record<string, string | number> };
 
-/**
- * What the agent proposes; the native side adds id, dates and `enabled`.
- * With a [graph] (schema 3), `steps` and `actions` are only the native-kind
- * nodes in execution order, derived for permissions and descriptions: the
- * graph is what runs. Without it, the chain runs natively as before.
- */
-export type RoutineDraft = { name: string; trigger: Trigger; steps: Step[]; actions: Action[]; examples: Example[]; graph?: Graph };
+/** What the agent proposes; the native side adds id, dates and `enabled`. */
+export type RoutineDraft = { name: string; trigger: Trigger; steps: Step[]; actions: Action[]; examples: Example[] };
 
 /** A stored routine. New routines start enabled. `edji`: one of the Edji's own moments (ADR 0019). */
 export type Routine = RoutineDraft & {
@@ -196,66 +188,6 @@ export type Routine = RoutineDraft & {
   updatedAt: number;
   lastRunAt: number | null;
 };
-
-/** Max nodes of a graph, and max times one node may run in a firing (loops count each pass). */
-export const MAX_GRAPH_NODES = 30;
-export const MAX_NODE_RUNS = 200;
-/** Max items a `foreach` walks, and the hard cap whatever the node asks. */
-export const MAX_LOOP_ITEMS = 50;
-
-/**
- * What a node does after it runs: `next` is the node that follows (absent or
- * null ends the path); `branches` names the exits of a node that chooses
- * (`true`/`false`, `each`, a label); `onError` takes over when the node fails.
- */
-export type NodeLinks = { next?: string | null; branches?: Record<string, string | null>; onError?: string | null };
-
-/** A comparison row of a `condition` node: [field] [operator] [value] (ADR 0044). */
-export type ConditionRow = {
-  field: Ref;
-  type: FieldType;
-  op: Operator;
-  value?: string | number | Ref;
-  /** Upper bound of `between`. */
-  value2?: string | number | Ref;
-};
-
-export type FieldType = 'text' | 'number' | 'bool' | 'date';
-
-export type Operator =
-  | 'equals' | 'not_equals' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'in_list' | 'not_in_list' | 'is_empty' | 'not_empty'
-  | 'gt' | 'gte' | 'lt' | 'lte' | 'between'
-  | 'is_true' | 'is_false'
-  | 'before' | 'after' | 'is_today';
-
-/** Nodes that only the JS runtime runs (ADR 0044). The native kinds are the existing [Step] and [Action] kinds. */
-export type JsNode =
-  | { id: string; kind: 'condition'; mode: 'all' | 'any'; rows: ConditionRow[] }
-  | { id: string; kind: 'switch'; value: Ref | Template; cases: string[] }
-  | { id: string; kind: 'foreach'; items: Ref; max?: number }
-  | { id: string; kind: 'limit'; items: Ref; count: number }
-  | { id: string; kind: 'split'; input: { text: Ref | Template }; separator: 'lines' | 'comma' | 'semicolon' }
-  | { id: string; kind: 'json'; input: { text: Ref | Template }; path: string; as: 'text' | 'list' }
-  | { id: string; kind: 'format'; template: string }
-  | { id: string; kind: 'set_var'; name: string; value: Value }
-  | { id: string; kind: 'get_var'; name: string; default?: string }
-  | { id: string; kind: 'wait'; seconds?: number; until?: string }
-  | { id: string; kind: 'ask_user'; question: string; options: string[]; timeoutMin: number }
-  | { id: string; kind: 'http'; method: 'GET' | 'POST'; url: string; body?: string }
-  | { id: string; kind: 'classify'; input: { text: Ref | Template }; labels: string[]; hint?: string }
-  | { id: string; kind: 'once'; key: string; withinMin: number }
-  | { id: string; kind: 'stop' };
-
-/** Native steps and actions as graph nodes: the same JSON as before, with an id and links. */
-export type NativeStepNode = Step;
-export type NativeActionNode = Action & { id: string };
-
-export type GraphNode = (NativeStepNode | NativeActionNode | JsNode) & NodeLinks;
-
-/** The nodes of a routine after its trigger; [start] is the first one (null: nothing to do). */
-export type Graph = { start: string | null; nodes: GraphNode[] };
-
-export type GraphNodeKind = GraphNode['kind'];
 
 /** A saved place. Created on the device ("salvar aqui como casa"); the agent never invents coordinates. */
 export type Place = { id: string; name: string; latitude: number; longitude: number; radiusM: number };
