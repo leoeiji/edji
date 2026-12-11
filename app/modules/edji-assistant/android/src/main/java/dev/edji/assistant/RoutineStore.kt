@@ -147,6 +147,17 @@ class RoutineStore private constructor(context: Context) :
         if (oldVersion < 2) upgradeTo2(db, freshTables = false)
         if (oldVersion < 3) upgradeTo3(db)
         if (oldVersion < 4) upgradeTo4(db)
+        if (oldVersion == 5) downgradeFromGraphs(db)
+    }
+
+    /**
+     * Version 6 (rollback of the graph routines, 0.10.2): a device that ran 0.10.0/0.10.1 is on version 5 and cannot
+     * go back to 4 (SQLite would refuse). Graph routines no longer run, so they are disabled (kept, with the unused
+     * `graph_json` column) and their pending runs are dropped. Chains are untouched.
+     */
+    private fun downgradeFromGraphs(db: SQLiteDatabase) {
+        db.execSQL("UPDATE routines SET enabled = 0 WHERE graph_json IS NOT NULL")
+        db.execSQL("DELETE FROM routine_queue WHERE kind = 'graph'")
     }
 
     /**
@@ -742,7 +753,7 @@ class RoutineStore private constructor(context: Context) :
     }
 
     companion object {
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 6
         /** Version of the trigger, step, action and example JSON (`ROUTINE_SCHEMA_VERSION` in JS). */
         const val SCHEMA_VERSION = 2
         private const val QUEUE_COLUMNS = "id, routine_id, kind, action_index, prompt, reply, payload_json, input_json, fired_at"
