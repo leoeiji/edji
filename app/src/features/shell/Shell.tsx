@@ -27,6 +27,7 @@ import { useChatCommands } from './useChatCommands';
 import { OtherScreen } from './OtherScreen';
 import { useMcpLoginRequests } from './useMcpLoginRequests';
 import { usePlugins } from './usePlugins';
+
 type Props = { /** Called once the app has something to show. */ onReady(): void };
 
 /** Header, current screen, bottom bar (ADR 0023) and side panel. Home is the chat; `conversationId` null is a new chat. Owns the in-app update state. */
@@ -95,10 +96,9 @@ export function Shell({ onReady }: Props) {
           return go('skills');
         }
         if (link.kind === 'conversation') return openConversation(link.id);
-        if (link.kind === 'routine' || link.kind === 'post') {
-          const [screen, target] = link.kind === 'post' ? ['feed', String(link.id)] : ['routines', link.test ? `${link.id}/test` : link.id];
-          openTarget(screen, target);
-          return go(screen);
+        if (link.kind === 'post') {
+          openTarget('feed', String(link.id));
+          return go('feed');
         }
         await ensureReady();
         const found = await findVoiceConversation(await getDb(), link.sessionId);

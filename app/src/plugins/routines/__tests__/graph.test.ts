@@ -340,28 +340,6 @@ describe('runGraph', () => {
     expect(env.log).toEqual(['action:say:notify:1', 'action:say:notify:2']);
   });
 
-  it('counts, joins, replaces and does math on the way', async () => {
-    const graph = g([
-      { id: 'lines', kind: 'split', input: { text: { template: 'a\nb\nc' } }, separator: 'lines', next: 'n' },
-      { id: 'n', kind: 'count', items: { ref: 'lines.output.items' }, next: 'm' },
-      { id: 'm', kind: 'math', op: 'mul', a: { ref: 'n.output.value' }, b: 2.5, next: 'j' },
-      { id: 'j', kind: 'join', items: { ref: 'lines.output.items' }, separator: '+', next: 'r' },
-      { id: 'r', kind: 'replace', input: { text: { ref: 'j.output.text' } }, find: '+', with: ' e ', next: 'say' },
-      { id: 'say', kind: 'notify', text: '{r.output.text} = {m.output.value}' },
-    ]);
-    const env = fakeEnv();
-    await runGraph(graph, startState(graph, {}), env);
-    expect(env.log).toEqual(['action:say:notify:a e b e c = 7.5']);
-  });
-
-  it('fails a division by zero and refuses a math node without numbers', async () => {
-    const graph = g([{ id: 'm', kind: 'math', op: 'div', a: 1, b: 0 }]);
-    const out = await runGraph(graph, startState(graph, {}), fakeEnv());
-    expect(out.status === 'failed' && out.detail).toMatch(/zero/);
-    expect(reason({ start: 'm', nodes: [{ id: 'm', kind: 'math', op: 'pow', a: 1, b: 2 }] }, clock)).toMatch(/add, sub, mul ou div/);
-    expect(parse({ start: 'm', nodes: [{ id: 'm', kind: 'math', op: 'add', a: 1, b: 2 }] }, clock).ok).toBe(true);
-  });
-
   it('suspends on wait and goes on after the time, keeping the values', async () => {
     const graph = g([
       { id: 'f', kind: 'format', template: 'olá {input.notification_title}', next: 'w' },

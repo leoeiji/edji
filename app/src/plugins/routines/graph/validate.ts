@@ -43,10 +43,6 @@ export const JS_KINDS = [
   'split',
   'json',
   'format',
-  'count',
-  'join',
-  'replace',
-  'math',
   'set_var',
   'get_var',
   'wait',
@@ -294,13 +290,7 @@ function nodeOutputs(node: GraphNode, scope: Refs): Refs {
       add('value', node.as === 'list' ? 'list' : 'text');
       break;
     case 'format':
-    case 'join':
-    case 'replace':
       add('text', 'text');
-      break;
-    case 'count':
-    case 'math':
-      add('value', 'number');
       break;
     case 'get_var':
       add('value', 'text');
@@ -336,7 +326,6 @@ function parseNode(raw: Raw, id: string, scope: Refs, ctx: DraftContext, trigger
   if (next) node.next = next;
   const onError = linkOf(raw.onError);
   if (onError) node.onError = onError;
-  if (typeof raw.title === 'string' && raw.title.trim()) node.title = raw.title.trim().slice(0, 40);
   const exits = exitsOf(node);
   const given = isRecord(raw.branches) ? raw.branches : {};
   if (exits.length) {
@@ -401,24 +390,6 @@ function parseJsNode(raw: Raw, id: string, refs: Refs, ctx: DraftContext): JsNod
       if (!PATH.test(path)) throw new DraftError(`O caminho do nó ${id} só aceita letras, números, ponto e [índice].`);
       const as = raw.as === undefined ? 'text' : oneOf(raw.as, ['text', 'list'] as const, `O nó ${id} devolve text ou list.`);
       return { id, kind: 'json', input: { text: textIn(raw.input, refs, id) }, path, as };
-    }
-    case 'count':
-      return { id, kind: 'count', items: listRef(raw.items, refs, id, 'items') };
-    case 'join': {
-      const separator = raw.separator === undefined ? ', ' : typeof raw.separator === 'string' && raw.separator.length <= 10 ? raw.separator : null;
-      if (separator === null) throw new DraftError(`O separador do nó ${id} tem até 10 letras.`);
-      return { id, kind: 'join', items: listRef(raw.items, refs, id, 'items'), separator };
-    }
-    case 'replace': {
-      const find = typeof raw.find === 'string' ? raw.find : '';
-      const to = raw.with === undefined ? '' : raw.with;
-      if (!find || find.length > 100 || typeof to !== 'string' || to.length > 100) throw new DraftError(`O nó ${id} troca um trecho de 1 a 100 letras por outro de até 100.`);
-      return { id, kind: 'replace', input: { text: textIn(raw.input, refs, id) }, find, with: to };
-    }
-    case 'math': {
-      const op = oneOf(raw.op, ['add', 'sub', 'mul', 'div'] as const, `O nó ${id} faz add, sub, mul ou div.`);
-      const side = (v: unknown, name: string) => (typeof v === 'number' && Number.isFinite(v) ? v : (parseValue(v, refs, false, `o valor ${name} do nó ${id}`) as Ref | Template));
-      return { id, kind: 'math', op, a: side(raw.a, 'a'), b: side(raw.b, 'b') };
     }
     case 'format':
       return { id, kind: 'format', template: template(raw.template, refs, `o texto do nó ${id}`) };

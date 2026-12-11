@@ -5,21 +5,20 @@ export type IconName =
   | 'plus' | 'send' | 'stop' | 'right' | 'left' | 'down' | 'up' | 'close' | 'menu' | 'camera' | 'gallery' | 'file' | 'book' | 'check' | 'minus'
   | 'chat' | 'apple' | 'wallet' | 'clock' | 'memory' | 'bars' | 'mic' | 'drag' | 'context' | 'grid' | 'plug'
   | 'car' | 'home' | 'card' | 'calendar' | 'sun' | 'bell' | 'phone' | 'wave' | 'note' | 'income'
-  | 'bookmark' | 'bookmarked'
-  | 'zap' | 'db' | 'branch' | 'sparkle' | 'play' | 'feed' | 'retry' | 'archive' | 'tag' | 'shield';
+  | 'bookmark' | 'bookmarked';
 
-type Props = { name: IconName; size?: number; color?: ColorRole; /** A color of its own, for the few icons that carry a category's hue (the graph's nodes). */ tint?: string };
+type Props = { name: IconName; size?: number; color?: ColorRole };
 
 const STROKE = 2.4;
 
 /** Icons drawn with Views on a 24 grid: the app has no SVG (ADR 0014). Decoration: whoever uses one gives the label. */
-export function Icon({ name, size = 24, color = 'text', tint }: Props) {
+export function Icon({ name, size = 24, color = 'text' }: Props) {
   const t = useTheme();
   const k = size / 24;
   return (
     <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden pointerEvents="none">
       {PARTS[name].map((part, i) => (
-        <View key={i} style={draw(part, k, tint ?? t[color])} />
+        <View key={i} style={draw(part, k, t[color])} />
       ))}
     </View>
   );
@@ -91,17 +90,6 @@ const PARTS: Record<IconName, Part[]> = {
   // Save a post (Figma 05, seção 5l): a ribbon with a notch; full when it is saved.
   bookmark: BOOKMARK,
   bookmarked: [{ fill: [7, 4.5, 10, 11.5], r: 1 }, ...BOOKMARK],
-  // The nodes of a routine's graph (ADR 0044, Figma 5m.0).
-  zap: [{ line: [13, 3, 6, 13] }, { line: [6, 13, 12, 13] }, { line: [12, 13, 11, 21] }, { line: [11, 21, 18, 10.5] }, { line: [18, 10.5, 12.5, 10.5] }, { line: [12.5, 10.5, 13, 3] }],
-  db: [{ box: [5, 4, 14, 5], r: 2.5 }, { box: [5, 9.5, 14, 5], r: 2.5, open: true }, { box: [5, 15, 14, 5], r: 2.5, open: true }, { line: [5, 6.5, 5, 17.5] }, { line: [19, 6.5, 19, 17.5] }],
-  branch: [{ box: [4, 3.5, 4.5, 4.5], r: 2.25 }, { box: [4, 16, 4.5, 4.5], r: 2.25 }, { box: [15.5, 5.5, 4.5, 4.5], r: 2.25 }, { line: [6.25, 8, 6.25, 16] }, { line: [17.75, 10, 17.75, 11.5] }, { line: [17.75, 11.5, 6.5, 14.5] }],
-  sparkle: [{ line: [12, 3, 13.5, 10.5] }, { line: [13.5, 10.5, 21, 12] }, { line: [21, 12, 13.5, 13.5] }, { line: [13.5, 13.5, 12, 21] }, { line: [12, 21, 10.5, 13.5] }, { line: [10.5, 13.5, 3, 12] }, { line: [3, 12, 10.5, 10.5] }, { line: [10.5, 10.5, 12, 3] }],
-  play: [{ line: [8, 5, 19, 12] }, { line: [19, 12, 8, 19] }, { line: [8, 19, 8, 5] }],
-  feed: [{ box: [5, 3, 14, 18], r: 3 }, { line: [9, 8, 15, 8] }, { line: [9, 12, 15, 12] }, { line: [9, 16, 12.5, 16] }],
-  retry: [{ box: [5, 5, 14, 14], r: 7 }, { line: [14.5, 2.5, 17.5, 5.5] }, { line: [17.5, 5.5, 14.5, 8.5] }],
-  archive: [{ box: [3.5, 4, 17, 5], r: 1.5 }, { box: [5, 9, 14, 11], r: 1.5, open: true }, { line: [10, 13, 14, 13] }],
-  tag: [{ line: [4, 4, 12, 4] }, { line: [12, 4, 20, 12] }, { line: [20, 12, 12, 20] }, { line: [12, 20, 4, 12] }, { line: [4, 12, 4, 4] }, { fill: [7, 7, 2.5, 2.5], r: 1.25 }],
-  shield: [{ line: [12, 3, 19, 6] }, { line: [19, 6, 19, 12] }, { line: [19, 12, 12, 21] }, { line: [12, 21, 5, 12] }, { line: [5, 12, 5, 6] }, { line: [5, 6, 12, 3] }],
 };
 
 function draw(part: Part, k: number, color: string): ViewStyle {

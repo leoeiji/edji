@@ -1,14 +1,11 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { EdjiAssistant } from '../../../../modules/edji-assistant';
 import { askEdji } from '@/core/events';
-import { familyLook, radius, useTheme } from '@/theme';
-import { Button, Icon, Sheet, Stack, Text, TextField } from '@/ui';
+import { Button, Sheet, Stack, Text, TextField } from '@/ui';
 import { describeNode, type DescribeContext } from '../describe';
-import { FAMILY_NAMES, familyOf, nodeTitle } from '../graph/family';
-import { replaceNode } from '../graph/flow';
-import { nodeIcon } from '../graph/look';
+import { fieldsOf, replaceNode } from '../graph/flow';
 import type { Graph, GraphNode, Routine } from '../types';
-import { saveGraph } from './saveGraph';
+import { ConditionEditor } from './ConditionEditor';
 
 /** The text a node keeps that the person can change here; everything else goes through the chat. */
 const TEXT_FIELDS: Partial<Record<GraphNode['kind'], { key: string; label: string; number?: boolean }>> = {
@@ -22,25 +19,24 @@ const TEXT_FIELDS: Partial<Record<GraphNode['kind'], { key: string; label: strin
 };
 
 /**
- * Settings of one node (Figma 5m.4): its family and name, what it does in a sentence, the field that can change
- * here and "Pedir ao Edji" for the rest. A condition has its own screen (5m.5). Saving goes through the native
- * validation.
+ * The settings of one node (Figma 5m.4): what it does in a sentence, the field that can change here (a condition has
+ * its own editor, Figma 5m.5) and "Pedir ao Edji" for the rest. Saving goes through the native validation.
  */
-export function NodeSheet({ routine, graph, node, ctx, onClose, onSaved }: { routine: Routine; graph: Graph; node: GraphNode; ctx: DescribeContext; onClose(): void; onSaved(): void }) {
-  const t = useTheme();
+export function NodeSheet({ routine, node, ctx, onClose, onSaved }: { routine: Routine; node: GraphNode; ctx: DescribeContext; onClose(): void; onSaved(): void }) {
+  const graph = routine.graph as Graph;
   const [draft, setDraft] = useState<GraphNode>(node);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const field = TEXT_FIELDS[node.kind];
   const changed = JSON.stringify(draft) !== JSON.stringify(node);
-  const family = familyOf(node);
-  const look = familyLook(t, family);
 
   const save = async () => {
+    if (!EdjiAssistant) return;
     setSaving(true);
     setProblem(null);
     try {
-      await saveGraph(routine, replaceNode(graph, draft));
+      const next = replaceNode(graph, draft);
+      await EdjiAssistant.updateRoutine(routine.id, { name: routine.name, trigger: routine.trigger, steps: [], actions: [], examples: [], graph: next });
       onSaved();
       onClose();
     } catch (e) {
@@ -53,7 +49,7 @@ export function NodeSheet({ routine, graph, node, ctx, onClose, onSaved }: { rou
   return (
     <Sheet
       onClose={onClose}
-      title={nodeTitle(node)}
+      title={capitalize(describeNode(node, ctx))}
       footer={
         <Stack gap="sm">
           {problem && <Text color="danger">{problem}</Text>}
@@ -73,16 +69,14 @@ export function NodeSheet({ routine, graph, node, ctx, onClose, onSaved }: { rou
         </Stack>
       }
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <View style={{ width: 38, height: 38, borderRadius: radius.tile, alignItems: 'center', justifyContent: 'center', backgroundColor: look.tile }}>
-          <Icon name={nodeIcon(node, family)} size={20} tint={look.ink} />
-        </View>
-        <Text variant="caption" color="muted">
-          {FAMILY_NAMES[family]}
-        </Text>
-      </View>
-      <Text>{describeNode(node, ctx)}</Text>
-      {field ? (
+      {draft.kind === 'condition' ? (
+        <ConditionEditor
+          mode={draft.mode}
+          rows={draft.rows}
+          fields={fieldsOf(graph, routine.trigger)}
+          onChange={({ mode, rows }) => setDraft({ ...draft, mode, rows })}
+        />
+      ) : field ? (
         <TextField
           label={field.label}
           value={String((draft as unknown as Record<string, unknown>)[field.key] ?? '')}
@@ -100,4 +94,8 @@ export function NodeSheet({ routine, graph, node, ctx, onClose, onSaved }: { rou
       )}
     </Sheet>
   );
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

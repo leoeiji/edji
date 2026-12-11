@@ -208,7 +208,7 @@ export const MAX_LOOP_ITEMS = 50;
  * null ends the path); `branches` names the exits of a node that chooses
  * (`true`/`false`, `each`, a label); `onError` takes over when the node fails.
  */
-export type NodeLinks = { next?: string | null; branches?: Record<string, string | null>; onError?: string | null; /** The name the graph screen shows ("Listar e-mails"); optional, up to 40 characters. */ title?: string };
+export type NodeLinks = { next?: string | null; branches?: Record<string, string | null>; onError?: string | null };
 
 /** A comparison row of a `condition` node: [field] [operator] [value] (ADR 0044). */
 export type ConditionRow = {
@@ -237,10 +237,6 @@ export type JsNode =
   | { id: string; kind: 'split'; input: { text: Ref | Template }; separator: 'lines' | 'comma' | 'semicolon' }
   | { id: string; kind: 'json'; input: { text: Ref | Template }; path: string; as: 'text' | 'list' }
   | { id: string; kind: 'format'; template: string }
-  | { id: string; kind: 'count'; items: Ref }
-  | { id: string; kind: 'join'; items: Ref; separator: string }
-  | { id: string; kind: 'replace'; input: { text: Ref | Template }; find: string; with: string }
-  | { id: string; kind: 'math'; op: 'add' | 'sub' | 'mul' | 'div'; a: Ref | Template | number; b: Ref | Template | number }
   | { id: string; kind: 'set_var'; name: string; value: Value }
   | { id: string; kind: 'get_var'; name: string; default?: string }
   | { id: string; kind: 'wait'; seconds?: number; until?: string }

@@ -31,16 +31,14 @@ Uma rotina era uma cadeia: gatilho, até 5 etapas e até 5 ações, em ordem. Fa
 - **MCP continua fora das rotinas (0013)**. Um grafo só chama tools `routineAction`, nunca `routines.*`; o agente de um nó `ask_agent` recebe só essas tools. Texto de notificação nunca vai ao rastro nem ao registro.
 - Os dois validadores (TS e Kotlin) recusam o que o outro recusaria; o nativo é a fonte da verdade.
 
-Nós de dados novos em `0.10.1` (só JS, validados nos dois lados): `count` (itens → número), `join` (itens → texto), `replace` (trocar trecho) e `math` (add, sub, mul, div). Ficam para depois: `filter`, `sort`, data/hora, aleatório e contador.
-
 ### 5. Agente e telas
 - `routines.create`/`update`/`test` aceitam `graph`. `routines.test` valida no nativo e **percorre todos os caminhos** em teste a seco (condição indecidível, resposta de rede e do modelo viram caminhos separados; nada é executado). Skill nova `routines.build_graph`.
-- Telas (Figma 5m, `0.10.1`): **toda rotina abre como grafo**: as de cadeia (as 9 que já existem) são lidas como grafo só para desenhar (`graphOf`) e continuam nativas; salvar um nó de uma cadeia que continua cadeia (`asChain`) devolve passos e ações, senão grava `graph`. **Lista** (a de sempre), **Rotina** (cabeçalho, Grafo/Execuções, ▶ testa a seco e acende o caminho), **Grafo** (nós coloridos por família, fios com seta, saídas da condição lado a lado), **Ajustes do nó** (folha), **Condição** (tela própria: linhas, E/OU, saídas) e **Execuções** (falha com Reprocessar e o caminho de cada execução). No chat, `routines.create`/`update` devolvem o cartão `routines.Proposal` com "Ver grafo" e "Testar" (`edji://routines/<id>` e `/test`). O nó tem `title` opcional (até 40 letras) que a tela mostra.
+- Telas (Figma 5m): Lista (a de sempre), Chat (o agente propõe), **Grafo** (gatilho e nós em ordem, saídas aninhadas), **Ajustes do nó** (folha: o campo editável, ou "Pedir ao Edji"), **Condição** (linhas campo/operador/valor, E/OU, adicionar, saídas Verdadeiro/Falso) e **Execuções** (por rotina; o caminho de cada uma). Salvar passa pela validação nativa.
 
 ## Adiado ou inviável no Android (documentado, sem bloquear o resto)
 Decisão minha ao implementar, a rever com a pessoa:
 - **Gatilhos**: webhook de entrada (não há servidor; o app é local), SMS recebido e ligação recebida (permissões restritas na Play), app em primeiro plano (exige acessibilidade), nível de bateria (broadcast só em transições, dá para depois), NFC/QR e área de transferência.
-- **Ações**: enviar SMS ou ligar (restrições da Play), ligar/desligar Wi-Fi, Bluetooth ou modo avião (o Android 10+ bloqueia apps), brilho, volume, vibrar, lanterna e tecla de mídia (viáveis, ainda não feitos), nó de código livre (superfície de ataque grande), e-mail (precisa de conector; o `http` e as tools de plugins cobrem), nó MCP (0013).
+- **Ações**: enviar SMS ou ligar (restrições da Play), ligar/desligar Wi-Fi, Bluetooth ou modo avião (o Android 10+ bloqueia apps), brilho e volume (viável, fica para uma segunda leva), nó de código livre (superfície de ataque grande), e-mail (precisa de conector; o `http` e as tools de plugins cobrem), nó MCP (0013).
 - **Estrutura**: paralelismo, juntar caminhos com espera de todos, subrotinas e "esperar até uma data".
 - **Tela**: arrastar para ligar nós e criar um nó do zero (quem monta é o agente); a tela edita um campo de texto/número do nó e as linhas de uma condição.
 
