@@ -24,11 +24,6 @@ export const typography = {
   caption: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
   mono: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 20 },
   /** The bottom bar's labels (ADR 0023): five fit side by side on a narrow phone. */
-  /** The routine graph (ADR 0044): a node's name and mono detail, a tag and a wire's label. */
-  graphName: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 17 },
-  graphDetail: { fontFamily: fonts.diagramMono, fontSize: 10.5, lineHeight: 13 },
-  graphTag: { fontFamily: fonts.diagramMonoMedium, fontSize: 11, lineHeight: 13 },
-  graphEdge: { fontFamily: fonts.diagramMonoMedium, fontSize: 9, lineHeight: 11 },
   tab: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16 },
 } as const satisfies Record<string, TextStyle>;
 

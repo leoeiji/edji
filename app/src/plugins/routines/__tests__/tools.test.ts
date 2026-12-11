@@ -55,7 +55,6 @@ function fakeBackend(granted: PermissionId[] = [], agentAllowed = false) {
     listFailures: jest.fn(async (_routineId: string | null) => failures),
     retryFailure: jest.fn(async (_id: number): Promise<RetryResult | null> => null),
     discardFailure: jest.fn(async (id: number) => failures.some((f) => f.id === id)),
-    runGraphStep: jest.fn(async (_step: object, _values: Record<string, unknown>, _dry: boolean) => ({ outcome: 'pass' as const, outputs: {} as Record<string, string | number>, unchecked: false })),
   };
   return { backend, routines, failures };
 }
@@ -95,7 +94,7 @@ describe('routines tools', () => {
     const { backend } = fakeBackend(['nearby_devices', 'background_launch']);
     const tools = toolsWith(backend);
     const result = await tools['routines.create'].run({ routine: { name: 'Spotify no carro', trigger: car, actions: [spotify] } }, ctx);
-    expect(result).toEqual({ ok: true, reply: 'Rotina "Spotify no carro" criada e ativa (id r1): Ao conectar em Carro, abrir Spotify.', surface: expect.objectContaining({ surfaceId: 'rotina_r1' }) });
+    expect(result).toEqual({ ok: true, reply: 'Rotina "Spotify no carro" criada e ativa (id r1): Ao conectar em Carro, abrir Spotify.' });
     expect((await tools['routines.list'].run({}, ctx)).reply).toBe('r1 · Spotify no carro · ativa · Ao conectar em Carro, abrir Spotify.');
   });
 
@@ -193,7 +192,6 @@ describe('routines tools', () => {
     expect(result).toEqual({
       ok: true,
       reply: 'Rotina "Gastos do banco" criada e ativa (id r1): Ao chegar notificação do Banco, executar finance.add.',
-      surface: expect.objectContaining({ surfaceId: 'rotina_r1' }),
     });
     expect(backend.saveRoutine.mock.calls[0][0].steps.map((s) => s.id)).toEqual(['extract_from_message', 'amount']);
   });
@@ -295,52 +293,5 @@ describe('matchApps', () => {
     expect(matchApps(apps, 'musica').map((a) => a.label)).toEqual(['Música']);
     expect(matchApps(apps, 'SPOTIFY').map((a) => a.label)).toEqual(['Spotify']);
     expect(matchApps(apps, '  ')).toEqual([]);
-  });
-
-  describe('graph routines (ADR 0044)', () => {
-    const urgent = {
-      name: 'Urgente',
-      trigger: { kind: 'notification', packageName: 'com.example.chat', appLabel: 'Chat' },
-      graph: {
-        start: 'urgente',
-        nodes: [
-          {
-            id: 'urgente',
-            kind: 'condition',
-            mode: 'all',
-            rows: [{ field: { ref: 'input.notification_title' }, type: 'text', op: 'contains', value: 'urgente' }],
-            branches: { true: 'esperar', false: null },
-          },
-          { id: 'esperar', kind: 'wait', seconds: 60, next: 'avisar' },
-          { id: 'avisar', kind: 'notify', text: 'Responda {input.notification_sender}' },
-        ],
-      },
-    };
-
-    it('creates a graph routine and reads it back as a sentence', async () => {
-      const { backend } = fakeBackend(['notification_access', 'notifications']);
-      const result = await toolsWith(backend)['routines.create'].run({ routine: urgent }, ctx);
-      expect(result.ok).toBe(true);
-      expect(result.reply).toContain('decidir por uma condição');
-      expect(result.reply).toContain('esperar 1 min');
-      expect(backend.saveRoutine).toHaveBeenCalledWith(expect.objectContaining({ graph: expect.objectContaining({ start: 'urgente' }) }));
-    });
-
-    it('tests a graph by walking its paths, without running anything', async () => {
-      const { backend } = fakeBackend();
-      const result = await toolsWith(backend)['routines.test'].run({ routine: urgent, samples: [{ notification_title: 'URGENTE', notification_sender: 'Ana' }] }, ctx);
-      expect(backend.testRoutine).toHaveBeenCalledWith(expect.anything(), [], []);
-      expect(result.ok).toBe(true);
-      expect(result.reply).toContain('amostra 1, caminho 1: urgente');
-      expect(result.reply).toContain('avisar');
-    });
-
-    it('rejects a graph with a cycle', async () => {
-      const { backend } = fakeBackend();
-      const cyclic = { ...urgent, graph: { start: 'a', nodes: [{ id: 'a', kind: 'stop', next: 'b' }, { id: 'b', kind: 'stop', next: 'a' }] } };
-      const result = await toolsWith(backend)['routines.create'].run({ routine: cyclic }, ctx);
-      expect(result.ok).toBe(false);
-      expect(backend.saveRoutine).not.toHaveBeenCalled();
-    });
   });
 });

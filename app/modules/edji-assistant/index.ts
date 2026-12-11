@@ -3,7 +3,6 @@ import type { PermissionId, PermissionStatus } from '../../src/core/permissions'
 import type { DeviceContext, DeviceSignal, SignalKind } from '../../src/plugins/context/types';
 import type {
   BluetoothDevice,
-  Graph,
   Place,
   RetryResult,
   Routine,
@@ -13,7 +12,6 @@ import type {
   RunOutcome,
   TestCaseResult,
 } from '../../src/plugins/routines/types';
-import type { RunState } from '../../src/plugins/routines/graph/run';
 
 /** PKCE pair and per-attempt values for Sign in with ChatGPT. */
 export type ChatGptPkce = { verifier: string; challenge: string; state: string; nonce: string; hostId: string };
@@ -316,17 +314,6 @@ type RoutinesNative = {
    * as a notification when the routine asked for it, opening [link] (`edji://...`) on tap.
    */
   completeRoutineRun(id: number, outcome: RunOutcome | 'retry', detail: string, notifyText: string | null, link: string | null): Promise<boolean>;
-  /** One native step of a graph routine, so RE2J runs the regex and conditions read the live state (ADR 0044). */
-  runGraphStep(step: object, values: Record<string, unknown>, dry: boolean): Promise<{ outcome: 'pass'; outputs: Record<string, string | number>; unchecked: boolean } | { outcome: 'skip' | 'fail'; reason: string }>;
-  /** A native action (open_app, open_url, notify, speak, sound_mode) of a graph routine. */
-  runNativeAction(routineId: string, action: object, values: Record<string, unknown>, dedupeKey: string | null): Promise<{ outcome: 'done' | 'failed' | 'blocked'; detail: string }>;
-  /** Keeps a graph run waiting (a `wait` or a question); it comes back in [pendingRoutineRuns] at [until] (epoch ms). */
-  suspendRoutineRun(id: number, until: number, state: object): Promise<boolean>;
-  /** Shows an `ask_user` question as a notification with a button per option. */
-  askRoutineQuestion(id: number, routineName: string, question: string, options: string[]): Promise<boolean>;
-  clearRoutineQuestion(id: number): Promise<boolean>;
-  /** The answer to a waiting graph run (from the app). False when it isn't asking. */
-  answerRoutineRun(id: number, answer: string): Promise<boolean>;
   /** Recognizer of the voice session (ADR 0027). `engine`: "" automatic, a recognition service, or `cloud`. */
   getSttConfig(): SttConfig;
   setSttConfig(engine: string, cloudModel: string): void;
@@ -394,20 +381,7 @@ export type RoutineToolRun = { id: number; routineId: string; kind: 'run_tool'; 
 /** A `speak` firing with a cloud voice chosen (ADR 0024): JS fetches the audio and hands it to `playSpeech`. */
 export type RoutineSpeechRun = { id: number; routineId: string; kind: 'speak'; speechId: string; text: string; route: string; firedAt: number };
 
-/** A graph routine's firing (ADR 0044): the JS interpreter runs [graph] from [state] (null on the first go). */
-export type RoutineGraphRun = {
-  id: number;
-  routineId: string;
-  kind: 'graph';
-  name: string | null;
-  graph: Graph | null;
-  input: Record<string, string>;
-  state: RunState | null;
-  proactive: boolean;
-  firedAt: number;
-};
-
-export type PendingRoutineRun = AgentRoutineRun | RoutineToolRun | RoutineSpeechRun | RoutineGraphRun;
+export type PendingRoutineRun = AgentRoutineRun | RoutineToolRun | RoutineSpeechRun;
 
 export type SttConfig = { engine: string; cloudModel: string };
 

@@ -2,16 +2,13 @@ import { EdjiAssistant } from '../../../modules/edji-assistant';
 import { describeMissing, missingPermissions, type PermissionId } from '@/core/permissions';
 import type { ObjectSchema, Tool, ToolResult, ValueSchema } from '@/core/plugin';
 import type { PluginContext } from '@/core/plugin';
-import { proposalSurface } from './cards';
 import { describeCron, nextRuns, parseCron } from './cron';
-import { describeGraph, describeRoutine } from './describe';
-import { dryEnv } from './graph/dry';
-import { dryRun, type DryPath } from './graph/run';
+import { describeRoutine } from './describe';
 import { parseOccurredAt } from '@/core/dates';
 import { formatWhen } from '@/core/when';
 import { requiredPermissions, usesNetwork } from './requirements';
 import { parseRoutineDraft, type DraftResult } from './schema';
-import { MAX_ACTIONS, MAX_EXAMPLES, MAX_GRAPH_NODES, MAX_STEPS, type Graph, type Place, type RetryResult, type Routine, type TestCaseResult } from './types';
+import { MAX_ACTIONS, MAX_EXAMPLES, MAX_STEPS, type Place, type RetryResult, type Routine, type TestCaseResult } from './types';
 
 export const TOOL_REPLIES = {
   unavailable: 'Rotinas só funcionam no app Android do Edji.',
@@ -216,35 +213,6 @@ const ACTION_SCHEMA: ValueSchema = {
   ],
 };
 
-/** A node of a graph (ADR 0044): the step and action fields as before, or one of the logic, data and utility nodes. */
-const NODE_KINDS = [
-  'match', 'extract', 'number', 'when', 'after',
-  'open_app', 'open_url', 'notify', 'speak', 'sound_mode', 'ask_agent', 'run_tool',
-  'condition', 'switch', 'foreach', 'limit', 'split', 'json', 'format', 'count', 'join', 'replace', 'math', 'set_var', 'get_var', 'wait', 'ask_user', 'http', 'classify', 'once', 'stop',
-];
-
-const NODE_SCHEMA = obj(
-  {
-    id: s('snake_case, único no grafo'),
-    kind: s('Tipo do nó', { enum: NODE_KINDS }),
-    next: s('Id do próximo nó (omita para terminar o caminho)'),
-    onError: s('Id do nó para onde ir se este falhar (opcional); sem isso a rotina falha'),
-    title: s('Nome curto que a tela mostra, ex.: "Listar e-mails" (opcional, até 40 letras)'),
-    branches: obj({}, [], 'Saídas de quem escolhe: condition {true,false}; switch {case_0,case_1,...,default}; foreach {each}; classify {<categoria>,default}'),
-  },
-  ['id', 'kind'],
-  'Mais os campos do tipo, como nas etapas e ações (match.input/contains, notify.text, run_tool.tool/input...) e, para os nós novos, os descritos em GRAPH_GUIDE',
-);
-
-const GRAPH_SCHEMA = obj(
-  {
-    start: s('Id do primeiro nó'),
-    nodes: { type: 'array', items: NODE_SCHEMA, minItems: 1, maxItems: MAX_GRAPH_NODES, description: 'Os nós depois do gatilho' },
-  },
-  ['start', 'nodes'],
-  'Use no lugar de steps/actions quando a rotina decide, repete, espera ou pergunta; senão, prefira steps e actions',
-);
-
 const ROUTINE_SCHEMA = obj(
   {
     name: s('Nome curto em português, ex.: "Spotify no carro"'),
@@ -252,19 +220,9 @@ const ROUTINE_SCHEMA = obj(
     steps: { type: 'array', items: STEP_SCHEMA, maxItems: MAX_STEPS, description: 'Opcional; rodam em ordem antes das ações' },
     actions: { type: 'array', items: ACTION_SCHEMA, minItems: 1, maxItems: MAX_ACTIONS },
     examples: { type: 'array', items: EXAMPLE_SCHEMA, maxItems: MAX_EXAMPLES, description: 'Testes da rotina; todos precisam passar' },
-    graph: GRAPH_SCHEMA,
   },
-  ['name', 'trigger'],
+  ['name', 'trigger', 'actions'],
 );
-
-/** Told once in `routines.create`: how a graph routine differs from a chain (ADR 0044). */
-const GRAPH_GUIDE =
-  'Rotina em grafo (campo graph, em vez de steps/actions): nós ligados por next; condition {mode all|any, rows:[{field:{ref},type text|number|bool|date,op,value}]} ' +
-  'sai por branches.true/false; switch {value, cases[]} sai por case_N/default; foreach {items:{ref},max} repete branches.each com <id>.output.item/index; ' +
-  'limit, split {input:{text},separator lines|comma|semicolon}, json {input:{text},path,as text|list}, format {template}, count {items:{ref}} (<id>.output.value), join {items:{ref},separator} (text), replace {input:{text},find,with} (text), math {op add|sub|mul|div,a,b: número ou {ref}} (value), set_var/get_var {name}, ' +
-  'wait {seconds | until "HH:MM"}, ask_user {question,options[2-4],timeoutMin} (resposta em <id>.output.answer), http {method,url https,body} (status/body), ' +
-  'classify {input:{text},labels[2-8]} (sai pela categoria), once {key,withinMin}, stop. ask_agent aceita reply "return" (a resposta vira <id>.output.text); run_tool vira <id>.output.text. ' +
-  `Até ${MAX_GRAPH_NODES} nós, sem ciclos. Teste com routines.test: ele mostra os caminhos possíveis.`;
 
 /** How routines with steps work, told once to the model in `routines.create`. */
 const STEPS_GUIDE =
@@ -294,7 +252,6 @@ export type RoutinesBackend = Pick<
   | 'listFailures'
   | 'retryFailure'
   | 'discardFailure'
-  | 'runGraphStep'
 >;
 
 /** A routine the app ships (ADR 0030): it can be turned on or off, never changed or deleted. */
@@ -321,23 +278,17 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
     {
       name: 'routines.create',
       label: 'Criar rotina',
-      afterSkills: ['routines.create_routine', 'routines.build_graph', 'routines.fix_failure'],
+      afterSkills: ['routines.create_routine', 'routines.fix_failure'],
       description:
         `Cria uma rotina que já nasce ativa: um gatilho, até ${MAX_STEPS} etapas e de 1 a ${MAX_ACTIONS} ações em ordem. ` +
         'Antes, descubra pacotes com routines.find_app e aparelhos, redes ou lugares com routines.find_target. ' +
-        GRAPH_GUIDE +
-        ' ' +
         STEPS_GUIDE,
       parameters: obj({ routine: ROUTINE_SCHEMA }, ['routine']),
       run: withBackend<{ routine?: unknown }>(async (b, params, ctx) => {
         const { parsed, places } = await parse(b, ctx, params.routine);
         if (!parsed.ok) return { ok: false, reply: parsed.reason };
         const saved = await b.saveRoutine(parsed.draft);
-        return {
-          ok: true,
-          reply: savedNotes(b, saved, places, `Rotina "${saved.name}" criada e ativa (id ${saved.id})`),
-          surface: proposalSurface(saved, false, { placeName: (id) => places.find((p) => p.id === id)?.name }),
-        };
+        return { ok: true, reply: savedNotes(b, saved, places, `Rotina "${saved.name}" criada e ativa (id ${saved.id})`) };
       }),
     },
     {
@@ -354,11 +305,7 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
         if (!parsed.ok) return { ok: false, reply: parsed.reason };
         const saved = await b.updateRoutine(String(params.id), parsed.draft);
         if (!saved) return { ok: false, reply: TOOL_REPLIES.notFound };
-        return {
-          ok: true,
-          reply: savedNotes(b, saved, places, `Rotina "${saved.name}" alterada (id ${saved.id})`),
-          surface: proposalSurface(saved, true, { placeName: (id) => places.find((p) => p.id === id)?.name }),
-        };
+        return { ok: true, reply: savedNotes(b, saved, places, `Rotina "${saved.name}" alterada (id ${saved.id})`) };
       }),
     },
     {
@@ -381,13 +328,6 @@ export function routineTools(backend: () => RoutinesBackend | null = () => EdjiA
         if (!parsed.ok) return { ok: false, reply: parsed.reason };
         const samples = Array.isArray(params.samples) ? params.samples.filter(isRecord).map(stringValues) : [];
         const failureIds = Array.isArray(params.failureIds) ? params.failureIds.map(Number).filter(Number.isInteger) : [];
-        if (parsed.draft.graph) {
-          // The native side checks the graph again (nothing runs); the paths are walked here, on the same steps.
-          await b.testRoutine(parsed.draft, [], []);
-          const inputs = [...samples, ...(await failureInputs(b, failureIds))];
-          const paths = await Promise.all((inputs.length ? inputs : [{}]).map((input) => dryRun(parsed.draft.graph!, input, dryEnv((step, values, dry) => b.runGraphStep(step, values, dry)), 8)));
-          return { ok: paths.every((list) => list.every((p) => p.status !== 'failed')), reply: paths.map((list, i) => describePaths(`amostra ${i + 1}`, list)).join('\n') };
-        }
         const results = await b.testRoutine(parsed.draft, samples, failureIds);
         if (results.length === 0) return { ok: false, reply: TOOL_REPLIES.nothingToTest };
         return { ok: results.every((r) => r.outcome !== 'fail'), reply: results.map(describeTestCase).join('\n') };
@@ -581,29 +521,8 @@ function stringValues(o: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v : String(v ?? '')]));
 }
 
-function describe(r: Pick<Routine, 'trigger' | 'actions' | 'graph'>, places: Place[]): string {
+function describe(r: Pick<Routine, 'trigger' | 'actions'>, places: Place[]): string {
   return describeRoutine(r, { placeName: (id) => places.find((p) => p.id === id)?.name });
-}
-
-async function failureInputs(b: Pick<RoutinesBackend, 'listFailures'>, ids: number[]): Promise<Record<string, string>[]> {
-  if (ids.length === 0) return [];
-  return (await b.listFailures(null)).filter((f) => ids.includes(f.id)).map((f) => f.input);
-}
-
-/** One line per path of a graph's dry run, for the model to read. */
-export function describePaths(label: string, paths: DryPath[]): string {
-  return paths
-    .map((p, i) => {
-      const ran = p.trace.map((t) => `${t.id}${t.outcome === 'done' ? '' : ` (${t.outcome}${t.detail ? `: ${t.detail}` : ''})`}`).join(' → ');
-      const end = p.status === 'done' ? 'passou' : p.status === 'skipped' ? `ignorado — ${p.detail}` : p.status === 'suspended' ? 'espera' : `${p.status.toUpperCase()} — ${p.detail}`;
-      return `${label}, caminho ${i + 1}: ${ran || 'nenhum nó'} · ${end}`;
-    })
-    .join('\n');
-}
-
-/** The graph in one line, for lists. */
-export function graphSummary(graph: Graph): string {
-  return describeGraph(graph).join(' → ');
 }
 
 function missingFor(b: RoutinesBackend, ids: PermissionId[]): PermissionId[] {

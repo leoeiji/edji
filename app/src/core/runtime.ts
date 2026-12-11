@@ -46,7 +46,6 @@ import { createModel } from '@/agent/models';
 import type { PluginContext, Tool, ToolResult } from './plugin';
 import { availableTools, enabledPlugins, toolLabel, validatePlugins } from './registry';
 import { loadConnections, loadModelSettings, type ModelSettings } from '@/agent/settings';
-import { runGraphRun } from './graphRuns';
 import { runRoutineSpeech, speakReplyInCloud } from './speech';
 import { transcribe } from './transcription';
 import { readRecording, saveSpeechAudio } from './speechFiles';
@@ -395,16 +394,6 @@ async function runRoutines(long: boolean): Promise<number> {
     let report: RoutineReport;
     if (run.kind === 'run_tool') {
       report = await runRoutineTool(run, hooks);
-    } else if (run.kind === 'graph') {
-      // A graph routine (ADR 0044): interpreted here, with the native steps and actions called back one by one.
-      const done = await runGraphRun(run, {
-        hooks,
-        tool: callRoutineTool,
-        agentTools: (h) => agentTools(routineToolFilter(false, false), h),
-        deliver: (reply) => deliver({ conversationId: null }, reply),
-      });
-      if (!done) continue; // waiting: the native queue brings it back
-      report = done;
     } else if (run.kind === 'speak') {
       const { openrouterKey } = await loadConnections();
       const deps = { fetch: expoFetch as unknown as typeof globalThis.fetch, key: openrouterKey, save: saveSpeechAudio };
@@ -522,7 +511,7 @@ const MAX_NOTIFY_LENGTH = 180;
  * asked in, if it still exists, else the Edji's own. The notification shows
  * the start and opens the conversation.
  */
-async function deliver(run: Pick<AgentRoutineRun, 'conversationId'>, reply: string): Promise<Pick<RoutineReport, 'notifyText' | 'link'>> {
+async function deliver(run: AgentRoutineRun, reply: string): Promise<Pick<RoutineReport, 'notifyText' | 'link'>> {
   const db = await getDb();
   const asked = run.conversationId ? await getConversation(db, run.conversationId) : null;
   const conversation = asked ?? (await edjiConversation(db));
@@ -572,27 +561,6 @@ export async function runRoutineTool(run: Pick<RoutineToolRun, 'id' | 'tool' | '
     return { outcome: 'failed', detail: result.reply.slice(0, MAX_DETAIL_LENGTH), notifyText: null };
   } catch {
     return { outcome: 'failed', detail: `Algo falhou em ${run.tool}`, notifyText: null };
-  }
-}
-
-/**
- * Calls a routine tool and returns its reply too (a graph node reads it as `text`). Same checks as [runRoutineTool]:
- * the plugin may be off or the tool unmarked by now.
- */
-export async function callRoutineTool(
-  run: { id: number; tool: string; args: Record<string, unknown> },
-  hooks: HookDispatcher = NO_HOOKS,
-): Promise<{ ok: boolean; reply: string; notify?: string | null; blocked?: boolean }> {
-  const states = await loadPluginStates(await getDb());
-  const plugin = enabledPlugins(PLUGINS, states).find((p) => p.tools?.some((t) => t.name === run.tool && t.routineAction));
-  const tool = plugin?.tools?.find((t) => t.name === run.tool);
-  if (!plugin || !tool) return { ok: false, blocked: true, reply: `${run.tool} não está disponível (plugin desligado?)` };
-  try {
-    const call = { callId: `routine-${run.id}`, origin: { source: 'routine' as const, routineRunId: run.id } };
-    const result = await withHooks(tool, hooks).run(run.args, await contextFor(plugin.id), call);
-    return { ok: result.ok, reply: result.reply, notify: result.notify ?? null };
-  } catch {
-    return { ok: false, reply: `Algo falhou em ${run.tool}` };
   }
 }
 

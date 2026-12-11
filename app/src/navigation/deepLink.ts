@@ -4,15 +4,13 @@ export type DeepLink =
   | { kind: 'conversation'; id: number }
   | { kind: 'skill'; id: string }
   | { kind: 'voiceConversation'; sessionId: string }
-  | { kind: 'post'; id: number }
-  | { kind: 'routine'; id: string; test: boolean };
+  | { kind: 'post'; id: number };
 
 /**
  * Reads an `edji://` link: `edji://<screen>`, `edji://chat/<id>` or
  * `edji://chat/voice/<sessionId>` (the voice session's "Abrir no Edji") or
  * `edji://skills/<skillId>` (the chat's "Abrir skill") or `edji://feed/<id>`
- * (a post of the Feed, from its notification; ADR 0030) or `edji://routines/<id>` and
- * `edji://routines/<id>/test` (a routine's graph, from the chat card; ADR 0044).
+ * (a post of the Feed, from its notification; ADR 0030).
  * Anything else is null.
  */
 export function parseDeepLink(url: string | null | undefined): DeepLink | null {
@@ -24,8 +22,6 @@ export function parseDeepLink(url: string | null | undefined): DeepLink | null {
   if (skill) return { kind: 'skill', id: skill[1] };
   const post = path.match(/^feed\/(\d+)$/);
   if (post) return { kind: 'post', id: Number(post[1]) };
-  const routine = path.match(/^routines\/([\w-]+)(\/test)?$/);
-  if (routine) return { kind: 'routine', id: routine[1], test: Boolean(routine[2]) };
   const chat = path.match(/^chat\/(\d+)$/);
   if (chat) return { kind: 'conversation', id: Number(chat[1]) };
   if (/^[\w-]+$/.test(path)) return { kind: 'screen', screen: path };

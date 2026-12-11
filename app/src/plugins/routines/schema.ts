@@ -1,7 +1,5 @@
 import type { Tool, ValueSchema } from '@/core/plugin';
 import { firstTime, parseCron } from './cron';
-import { asChain } from './graph/convert';
-import { parseGraph } from './graph/validate';
 import {
   AFTER_SIGNALS,
   MAX_AFTER_MIN,
@@ -85,19 +83,19 @@ export const DRAFT_ERRORS = {
 const BLOCKED_SCHEMES = new Set(['http', 'intent', 'file', 'content', 'javascript', 'data', 'about', 'android-app', 'blob']);
 const SOUND_MODES: SoundMode[] = ['normal', 'vibrate', 'silent', 'dnd'];
 const NAME = '[a-z][a-z0-9_]{0,39}';
-export const ID = new RegExp(`^${NAME}$`);
-export const REF = new RegExp(`^(input\\.${NAME}|${NAME}\\.output\\.${NAME})$`);
+const ID = new RegExp(`^${NAME}$`);
+const REF = new RegExp(`^(input\\.${NAME}|${NAME}\\.output\\.${NAME})$`);
 /** Anything that looks like a variable; it must be a valid reference, so an old `{text}` never passes as plain text. */
-export const PLACEHOLDER = /\{([A-Za-z_][\w.]*)\}/g;
+const PLACEHOLDER = /\{([A-Za-z_][\w.]*)\}/g;
 /** Named groups `(?<name>` or `(?P<name>`; lookbehinds `(?<=`/`(?<!` are left to the native RE2 check. */
 const GROUP = /\(\?P?<([^>=!][^>]*)>/g;
 const PARAM = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
-export type ValueType = 'text' | 'number' | 'list' | 'bool';
+type ValueType = 'text' | 'number';
 /** References available at some point of the routine, with their type. */
-export type Refs = Map<string, ValueType>;
+type Refs = Map<string, ValueType>;
 
-export class DraftError extends Error {}
+class DraftError extends Error {}
 
 /**
  * Checks and normalizes a routine proposed by the agent: trims text, keeps
@@ -111,14 +109,6 @@ export function parseRoutineDraft(input: unknown, ctx: DraftContext): DraftResul
     if (!isRecord(input)) throw new DraftError(DRAFT_ERRORS.notObject);
     const name = text(input.name, MAX_NAME_LENGTH, DRAFT_ERRORS.noName, DRAFT_ERRORS.longName);
     const trigger = parseTrigger(input.trigger, ctx);
-    if (input.graph !== undefined && input.graph !== null) {
-      const parsed = parseGraph(input.graph, ctx, trigger.kind);
-      const examples = parseExamples(input.examples, trigger.kind, parsed.refs);
-      // A plain chain of native nodes is stored as before, so the native engine keeps running it with the app closed.
-      const chain = asChain(parsed.graph);
-      if (chain) return { ok: true, draft: { name, trigger, steps: chain.steps, actions: chain.actions, examples } };
-      return { ok: true, draft: { name, trigger, steps: parsed.steps, actions: parsed.actions, examples, graph: parsed.graph } };
-    }
     const refs: Refs = new Map(TRIGGER_OUTPUTS[trigger.kind].map((o) => [`input.${o}`, 'text']));
     const steps = parseSteps(input.steps, refs, ctx);
     if (!Array.isArray(input.actions) || input.actions.length === 0) throw new DraftError(DRAFT_ERRORS.noActions);
@@ -208,13 +198,6 @@ function parseSteps(input: unknown, refs: Refs, ctx: DraftContext): Step[] {
     if (!ID.test(id) || id === 'input') throw new DraftError(DRAFT_ERRORS.badStepId);
     if (ids.has(id)) throw new DraftError(`O id de etapa ${id} se repete.`);
     ids.add(id);
-    return parseStep(raw, id, refs, ctx);
-  });
-}
-
-/** One step (id already checked), adding its outputs to [refs]. Shared with the graph nodes (ADR 0044). */
-export function parseStep(raw: Record<string, unknown>, id: string, refs: Refs, ctx: DraftContext): Step {
-  {
     if (raw.kind === 'when') return { id, kind: 'when', all: parseConditions(raw.all, id, ctx), onNoMatch: 'skip' };
     if (raw.kind === 'after') return parseAfter(raw, id, ctx);
     if (!isRecord(raw.input)) throw new DraftError(`Falta o texto de entrada da etapa ${id}.`);
@@ -243,7 +226,7 @@ export function parseStep(raw: Record<string, unknown>, id: string, refs: Refs, 
       default:
         throw new DraftError(`Não conheço o tipo da etapa ${id}.`);
     }
-  }
+  });
 }
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -323,7 +306,7 @@ function onNoMatchOf(input: unknown, fallback: OnNoMatch, id: string): OnNoMatch
 }
 
 /** A reference, a template or (when [literals]) a plain string, number or boolean. */
-export function parseValue(input: unknown, refs: Refs, literals: boolean, what: string): Value {
+function parseValue(input: unknown, refs: Refs, literals: boolean, what: string): Value {
   if (isRecord(input) && 'ref' in input) {
     const ref = typeof input.ref === 'string' ? input.ref.trim() : '';
     if (!REF.test(ref) || !refs.has(ref)) throw new DraftError(`A referência ${ref}, usada em ${what}, não existe ou vem depois.`);
@@ -339,7 +322,7 @@ export function parseValue(input: unknown, refs: Refs, literals: boolean, what: 
 }
 
 /** Checks that every `{ref}` placeholder of a template exists at that point. */
-export function template(input: unknown, refs: Refs, what: string, max = MAX_TEMPLATE_LENGTH): string {
+function template(input: unknown, refs: Refs, what: string, max = MAX_TEMPLATE_LENGTH): string {
   const s = typeof input === 'string' ? input : '';
   if (!s.trim()) throw new DraftError(`Falta o texto de ${what}.`);
   if (s.length > max) throw new DraftError(`O texto de ${what} é longo demais.`);
@@ -349,7 +332,7 @@ export function template(input: unknown, refs: Refs, what: string, max = MAX_TEM
   return s;
 }
 
-export function parseAction(input: unknown, refs: Refs, ctx: DraftContext, graph = false): Action {
+function parseAction(input: unknown, refs: Refs, ctx: DraftContext): Action {
   if (!isRecord(input)) throw new DraftError(DRAFT_ERRORS.unknownAction);
   switch (input.kind) {
     case 'open_app':
@@ -376,7 +359,7 @@ export function parseAction(input: unknown, refs: Refs, ctx: DraftContext, graph
       return {
         kind: 'ask_agent',
         prompt: template(prompt, refs, 'o pedido ao agente'),
-        reply: oneOf(input.reply, graph ? (['silent', 'notify', 'conversation', 'feed', 'return'] as const) : (['silent', 'notify', 'conversation', 'feed'] as const), DRAFT_ERRORS.badReply),
+        reply: oneOf(input.reply, ['silent', 'notify', 'conversation', 'feed'] as const, DRAFT_ERRORS.badReply),
       };
     }
     case 'run_tool':
@@ -495,18 +478,18 @@ function packageNameOf(input: unknown): string {
   return name;
 }
 
-export function text(input: unknown, max: number, missing: string, tooLong: string): string {
+function text(input: unknown, max: number, missing: string, tooLong: string): string {
   const s = typeof input === 'string' ? input.trim() : '';
   if (!s) throw new DraftError(missing);
   if (s.length > max) throw new DraftError(tooLong);
   return s;
 }
 
-export function oneOf<T extends string>(input: unknown, options: readonly T[], reason: string): T {
+function oneOf<T extends string>(input: unknown, options: readonly T[], reason: string): T {
   if (typeof input === 'string' && (options as readonly string[]).includes(input)) return input as T;
   throw new DraftError(reason);
 }
 
-export function isRecord(v: unknown): v is Record<string, unknown> {
+function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
